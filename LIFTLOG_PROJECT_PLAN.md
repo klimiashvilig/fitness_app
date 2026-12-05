@@ -1,0 +1,1312 @@
+# LiftLog — Product Specification, Development Plan & Living Status
+
+> **Purpose of this document**  
+> This is the single source of truth for the LiftLog product requirements, technical decisions, implementation tasks, acceptance criteria, and development status. The AI development agent must read this file at the start of every development session and update its status sections as work is completed.
+
+**Product:** LiftLog  
+**Platform:** Android  
+**Primary language:** Kotlin  
+**UI:** Jetpack Compose + Material 3  
+**Minimum Android version:** Android 6.0 (API 23), subject to dependency compatibility validation  
+**Initial user's test device:** Android 12  
+**Data model:** Local-first, offline-capable  
+**Working rule:** Implement one milestone at a time. Build, test, review, and commit each milestone before proceeding.
+
+---
+
+# PART A — PRODUCT REQUIREMENTS
+
+## 1. Product vision
+
+LiftLog is a polished personal strength-training and bodyweight tracker. It should combine the speed of a simple gym logbook with useful long-term performance analytics.
+
+The user must be able to:
+
+- Choose exercises from a built-in library or create custom exercises.
+- Create reusable workout routines or start an empty workout.
+- Log each set individually, with its own weight, actual repetitions, target repetition range, and completion state.
+- Review and edit historical workouts.
+- Track bodyweight measurements over time.
+- View progression charts for individual exercises.
+- Plot distinct target-repetition ranges as separate, color-coded series on the same exercise chart.
+- Export and transfer all data without relying on a cloud account or the original phone.
+
+The application must work offline. The user owns their data. No account, subscription, cloud service, advertising, or analytics service is required for core functionality.
+
+## 2. Product principles and priorities
+
+Use these priorities to resolve trade-offs, in this order:
+
+1. **Data integrity:** never lose, silently alter, or misrepresent historical workout data.
+2. **Fast workout logging:** make entering a set quick, comfortable, and reliable during training.
+3. **Meaningful analytics:** preserve target rep ranges and display comparable performance accurately.
+4. **Data ownership and portability:** the user must be able to create a portable backup and restore it on another device.
+5. **Security and privacy:** protect the database, encryption keys, backups, and exported data.
+6. **Visual quality:** deliver a deliberate, cohesive, accessible interface.
+7. **Optional enhancements:** add convenience features only after the core experience is reliable.
+
+Do not sacrifice requirements above to implement optional features sooner.
+
+## 3. Visual design language
+
+### 3.1 Overall direction
+
+The default design is **Modern Utility**: an understated, editorial fitness journal / premium training instrument. It should feel deliberately designed, functional, legible, and calm—not like a generic AI-generated dashboard or SaaS template.
+
+The app should also support an optional **Retro Gym Logbook** visual style. This must be implemented as a second theme using the same screens, layouts, behavior, and reusable components. Do not fork the application or maintain two separate sets of screens.
+
+Expose two independent preferences:
+
+- **Visual style:** Modern / Retro.
+- **Appearance:** System / Light / Dark.
+
+Implement Modern first. Establish a token-based theme architecture that allows Retro to be added later without rewriting screens. Retro is scheduled for the refinement phase.
+
+### 3.2 Modern Utility palette and treatment
+
+Light palette:
+
+| Token | Value |
+|---|---|
+| Background | `#F5F4F0` |
+| Main surface | `#FFFFFF` |
+| Primary text | `#252925` |
+| Secondary text | `#737970` |
+| Primary accent | `#35634E` |
+| Secondary accent | `#A4B69A` |
+| Divider | Subtle warm gray |
+
+Dark mode should use deep charcoal/green-tinted backgrounds, restrained surface elevation, and readable off-white text. Avoid pure-black surfaces as the default aesthetic. Maintain accessible contrast.
+
+Visual rules:
+
+- System sans-serif / Roboto typography unless a strong technical reason supports a bundled font.
+- Use tabular numerals for weights, reps, sets, dates, and other numerical values.
+- Consistent 4dp-based spacing scale, favoring 4dp and 8dp increments.
+- Mostly 8–12dp corner radii; avoid making every element a pill or highly rounded card.
+- Clear typographic hierarchy, subtle dividers, restrained surfaces, and compact data-dense layouts where useful.
+- Solid, understated buttons with clear labels.
+- Use meaningful icons from a maintained icon set; do not use emoji as interface icons.
+
+### 3.3 Retro Gym Logbook palette and treatment
+
+Light palette:
+
+| Token | Value |
+|---|---|
+| Background | `#F1E8D6` |
+| Main text | `#28251F` |
+| Primary accent | `#C2633C` |
+| Secondary accent | `#68734B` |
+| Additional accent | `#416A7C` |
+
+Visual rules:
+
+- Warm paper-like surfaces, restrained ink-like text, earthy accents.
+- Condensed or characterful headings where practical, paired with a highly readable body typeface.
+- Tabular or monospaced numeric treatment for logged values.
+- More squared corners, approximately 4–8dp.
+- Fine notebook-inspired divider/rule treatments used sparingly.
+- Muted chart grid lines and controlled data-series colors.
+- No faux paper textures or visual effects that reduce legibility.
+
+### 3.4 Avoid
+
+Do not use:
+
+- Purple/blue AI-style gradients.
+- Glassmorphism or translucent floating panels.
+- Glowing/neon elements.
+- Excessive pill-shaped controls or rounded cards.
+- Huge decorative numbers that displace useful information.
+- Unnecessary animations or illustrations.
+- A dashboard made entirely of floating cards.
+- Excessive color variation without semantic meaning.
+
+### 3.5 Accessibility and responsive behavior
+
+- Support Android font scaling and screen readers.
+- Aim for touch targets of at least 48dp.
+- Do not communicate chart-series identity using color alone; include a legend and labels.
+- Ensure chart text and input values remain legible at larger font settings.
+- Adapt to narrow and larger screens without clipping essential controls.
+
+## 4. Android compatibility and technology constraints
+
+### 4.1 Android versions
+
+- **Minimum SDK: API 23 (Android 6.0).**
+- The application must run on the user's Android 12 device.
+- Use the latest stable `compileSdk` and `targetSdk` available in the development environment, unless a documented compatibility or build constraint prevents it.
+- Do not confuse `minSdk`, `compileSdk`, and `targetSdk`. A recent target SDK must not accidentally raise the minimum supported Android version.
+- Validate the minimum SDK requirements of every dependency before adding it.
+- If a required dependency does not support API 23, investigate a maintained alternative and document the trade-off before changing the minimum SDK.
+- Test API 23 compatibility where an emulator is available, plus Android 12 on a representative emulator or physical device.
+
+### 4.2 Preferred stack
+
+| Area | Preferred technology |
+|---|---|
+| Language | Kotlin |
+| UI | Jetpack Compose |
+| Design system | Material 3, customized with LiftLog design tokens |
+| Navigation | AndroidX Navigation for Compose or a suitable maintained alternative |
+| Local database | Room / SQLite |
+| Database encryption | SQLCipher using a maintained Room-compatible integration |
+| App preferences | DataStore |
+| App architecture | MVVM with unidirectional data flow; keep boundaries pragmatic |
+| Background work | WorkManager only when genuinely required |
+| Key protection | Android Keystore |
+| Biometric prompt | AndroidX Biometric |
+| File import/export | Android Storage Access Framework |
+| Charts | A maintained Compose-compatible chart library, selected and verified in Task 0 |
+
+Do not add libraries merely for fashion. Prefer a small, maintainable dependency set. Confirm current APIs, Gradle compatibility, Kotlin compatibility, minimum SDK, and maintenance status before selecting dependencies. Do not invent APIs or Gradle coordinates.
+
+## 5. Main navigation and screens
+
+Use five primary destinations:
+
+1. **Home**
+2. **Train**
+3. **Progress**
+4. **History**
+5. **Settings**
+
+### 5.1 Home
+
+Provide a useful overview without turning the screen into a cluttered dashboard:
+
+- Prominent Start Workout action.
+- Quick access to saved workout routines.
+- Last workout summary.
+- Most recent bodyweight and measurement date.
+- Small bodyweight trend preview.
+- Recent personal records or training highlights.
+- Weekly activity summary.
+
+### 5.2 Train
+
+Allow the user to:
+
+- Start a saved routine.
+- Start an empty workout.
+- Start a workout based on a previous session.
+- Continue an unfinished workout.
+- Create or manage routines.
+
+### 5.3 Progress
+
+Provide two primary sections:
+
+- Exercise progression.
+- Bodyweight progression.
+
+The user must be able to select an exercise and inspect its charts and history.
+
+### 5.4 History
+
+Show completed sessions in reverse chronological order. Each list entry should show date, workout/session name, exercise count, set count, and duration if available. Selecting an entry opens its full details, including all individual sets. Historical sessions can be edited or deleted with appropriate confirmation.
+
+### 5.5 Settings
+
+Include:
+
+- Weight units (kg / lb).
+- Appearance (System / Light / Dark).
+- Visual style (Modern / Retro).
+- Optional app lock and biometric authentication.
+- Backup and restore.
+- Data import/export.
+- Exercise library management.
+- Data deletion controls.
+- About/version information.
+
+## 6. Exercise library and workout routines
+
+### 6.1 Exercise library
+
+Ship with a useful but not enormous predefined exercise list, grouped into categories:
+
+- Chest.
+- Back.
+- Shoulders.
+- Biceps.
+- Triceps.
+- Legs.
+- Glutes.
+- Core.
+- Cardio.
+- Other.
+
+Examples include Bench Press, Incline Bench Press, Dumbbell Fly, Pull-ups, Lat Pulldown, Seated Row, Shoulder Press, Lateral Raises, Barbell Curl, Hammer Curl, Triceps Pushdown, Squat, Leg Press, Leg Extension, Leg Curl, Hip Thrust, Romanian Deadlift, Plank, Crunches, and Hanging Leg Raise.
+
+### 6.2 Custom exercises
+
+Allow users to create, edit, and archive custom exercises. An exercise should contain:
+
+- Stable ID.
+- Name.
+- Category.
+- Optional equipment.
+- Exercise type.
+- Weight-tracking convention.
+- Creation/update timestamps.
+- Active/archived state.
+
+Exercise types should support:
+
+1. Weighted exercises.
+2. Bodyweight exercises, including additional external weight (e.g. weighted pull-ups).
+3. Repetition-only exercises.
+4. Timed exercises as a later enhancement if useful.
+
+For dumbbell exercises, make the weight convention clear: weight of one dumbbell or combined weight. Do not mix conventions in analytics.
+
+### 6.3 Workout routines / templates
+
+A routine is a reusable template, not a completed workout. Example Push Day:
+
+| Exercise | Default sets | Target reps |
+|---|---:|---:|
+| Bench Press | 3 | 6–8 |
+| Incline Dumbbell Press | 3 | 8–10 |
+| Shoulder Press | 3 | 8–10 |
+| Lateral Raises | 3 | 12–15 |
+| Triceps Pushdown | 3 | 10–12 |
+
+Users can create, edit, duplicate, rename, reorder, and delete routines; add/remove exercises; and set default set counts, rep ranges, and optional rest intervals. Editing a routine must never modify previous completed sessions.
+
+## 7. Active workout and set logging
+
+This is one of the highest-priority experiences. Keep it quick and usable during a workout.
+
+### 7.1 Starting a session
+
+Support:
+
+- Start from a routine.
+- Start an empty session.
+- Start based on a previous session.
+- Resume an unfinished session.
+
+The user can add/remove exercises and change their order while training. Runtime changes should not rewrite the original routine unless the user explicitly edits the routine separately.
+
+### 7.2 Individual set logging
+
+Every set is its own record. Do not assume that all sets of an exercise use the same load or repetitions.
+
+For each set, support:
+
+- Set number/order.
+- Weight (nullable for non-weighted exercises).
+- Actual repetitions (nullable for timed exercises).
+- Target minimum repetitions (nullable).
+- Target maximum repetitions (nullable).
+- Completed state.
+- Warm-up flag.
+- Optional RIR (reps in reserve).
+- Creation/update time as needed.
+
+A set should visually distinguish target reps from actual completed reps.
+
+Example:
+
+| Set | Target range | Actual reps | Weight |
+|---|---|---:|---:|
+| 1 | 4–6 | 6 | 70 kg |
+| 2 | 4–6 | 5 | 70 kg |
+| 3 | 6–8 | 8 | 65 kg |
+
+Users must be able to configure a target range at exercise level and override it for individual sets. The target range actually used must be copied into the historical set record. Do not infer the target range later from actual repetitions.
+
+### 7.3 Fast input and recovery
+
+- Show previous performance for the exercise.
+- Offer to prefill the current exercise using the previous session's values.
+- Provide convenient increment/decrement controls for weight and reps.
+- Tapping a value should allow direct numeric entry.
+- Save changes promptly and reliably; no separate save action for every set.
+- Recover an unfinished workout after process death, app closure, or device interruption.
+- Do not mark a set completed merely because values were entered.
+- Clearly distinguish working sets from warm-up sets.
+- Allow optional notes on the session and individual exercises.
+
+### 7.4 Finishing a session
+
+Record start and completion timestamps. Calculate duration where possible. Present a concise summary with exercises, sets, and newly detected records. Allow an optional final note. Completed sessions remain editable.
+
+## 8. Progress charts and analytics
+
+Use interactive, date-based charts with legible axes, labels, tooltips, and selectable ranges. Provide 1 month, 3 months, 6 months, 1 year, and all-time views where practical.
+
+### 8.1 Exercise progression — mandatory behavior
+
+For a selected exercise:
+
+- Plot weight lifted over time.
+- Plot different target rep ranges as separate series on the same chart.
+- Maintain consistent colors for each range throughout the app.
+- Display a legend; allow series to be hidden/shown if supported by the selected chart library.
+- Show an explicit **Unspecified** series for working sets without a target range. Do not silently combine them with a defined range.
+- Exclude warm-up sets from the main progression chart.
+- Include completed working sets only.
+
+**Aggregation rule:** for each exercise, workout date, and target rep-range bucket, plot the highest weight used in a completed working set. If multiple completed working sets belong to the same range on a date, use the maximum load. Preserve every underlying set in the database.
+
+A chart point tooltip must display at least:
+
+- Date.
+- Weight and unit.
+- Target rep range (or Unspecified).
+- Actual repetitions for the set that produced the plotted maximum.
+
+If two or more sets tie for the maximum, choose a deterministic representative for the tooltip or show the tied sets. Document the choice and test it.
+
+Do not compare different dumbbell weight conventions or incompatible exercise variants as if they were equivalent. If exercise data is not comparable, keep it separate or clearly label the convention.
+
+### 8.2 Additional exercise analytics
+
+Secondary analytics may include:
+
+- Personal best working-set weight per target rep range.
+- Estimated one-repetition maximum, clearly labeled as an estimate.
+- Training volume over time.
+- Working-set count.
+
+Do not let estimated 1RM replace or obscure the primary actual-weight chart.
+
+### 8.3 Bodyweight tracking
+
+Allow manual measurements with:
+
+- Stable measurement ID.
+- Actual measurement date/time.
+- Weight.
+- Optional note.
+- Creation/update timestamps.
+
+Display the latest measurement, date, change from previous measurement, change over selected period, and a date-based chart. Optionally provide a seven-day rolling average. Do not assume measurements occur at the same time of day. Allow editing/deleting measurements.
+
+## 9. History, records, and optional features
+
+### 9.1 History
+
+Every session and exercise detail view must preserve the original sets, loads, target ranges, actual reps, notes, and timestamps.
+
+### 9.2 Personal records
+
+Detect records such as:
+
+- Highest working-set weight within a target rep range.
+- Highest weight for a particular actual rep count, if useful.
+- Estimated 1RM.
+
+Keep records specific to exercise and weight convention. Define record calculation rules and test them.
+
+### 9.3 Optional enhancements — lower priority
+
+After the core experience is complete:
+
+- Rest timer; offer to start it when a set is marked complete, without interrupting the user.
+- Configurable rest intervals.
+- Superset grouping.
+- Workout reminders; notifications must be opt-in.
+- More advanced records and training summaries.
+
+Do not implement social networking, nutrition, cloud synchronization, AI training advice, wearable integration, subscriptions, or public workout databases in the initial release.
+
+## 10. Database and historical data requirements
+
+Use a relational database. The final schema may be improved during Task 0, but it must represent at least these concepts:
+
+### Exercise
+
+- `exercise_id` (UUID, primary key).
+- `name`.
+- `category`.
+- `equipment` (nullable).
+- `exercise_type`.
+- `weight_convention`.
+- `is_custom`.
+- `created_at`.
+- `updated_at`.
+- `is_archived`.
+
+### WorkoutRoutine
+
+- `routine_id` (UUID, primary key).
+- `name`.
+- `description` (nullable).
+- `created_at`.
+- `updated_at`.
+
+### RoutineExercise
+
+- `routine_exercise_id` (UUID or stable primary key).
+- `routine_id` (foreign key).
+- `exercise_id` (foreign key).
+- `exercise_order`.
+- `target_sets`.
+- `default_rep_min` (nullable).
+- `default_rep_max` (nullable).
+- `default_rest_seconds` (nullable).
+
+### WorkoutSession
+
+- `session_id` (UUID, primary key).
+- `routine_id` (nullable reference/snapshot strategy defined in Task 0).
+- `session_name`.
+- `started_at`.
+- `completed_at` (nullable for in-progress session).
+- `notes` (nullable).
+- `created_at`.
+- `updated_at`.
+
+### SessionExercise
+
+- `session_exercise_id` (UUID, primary key).
+- `session_id` (foreign key).
+- `exercise_id` (foreign key or robust historical reference strategy).
+- `exercise_order`.
+- `notes` (nullable).
+
+### SetEntry
+
+- `set_id` (UUID, primary key).
+- `session_exercise_id` (foreign key).
+- `set_number` / order.
+- `weight_kg` (nullable; canonical storage unit to be confirmed in Task 0).
+- `actual_reps` (nullable for timed exercises).
+- `target_rep_min` (nullable).
+- `target_rep_max` (nullable).
+- `is_warmup`.
+- `is_completed`.
+- `rir` (nullable).
+- Relevant timestamps.
+
+### BodyweightMeasurement
+
+- `measurement_id` (UUID, primary key).
+- `measured_at`.
+- `weight_kg` (or a documented canonical unit).
+- `notes` (nullable).
+- `created_at`.
+- `updated_at`.
+
+### Database rules
+
+- Use stable UUIDs for portable record identity.
+- Use a consistent timestamp representation; UTC storage with local-time display is preferred. Preserve the actual measurement/session time.
+- Store measurements in a canonical unit and convert only for display/input boundaries. Do not lose precision through unnecessary rounding.
+- Use appropriate foreign keys, indexes, constraints, and transactions.
+- Archive exercises referenced by historical data rather than deleting them and breaking history.
+- Historical records must not depend on mutable routine definitions.
+- Decide and document how exercise-name/category changes or exercise archival affect historical display.
+- Use versioned Room migrations. Never use destructive migration in production.
+- Derived analytics may be recalculated; source set records are authoritative.
+
+## 11. Local storage, backup, restore, and portability
+
+This is a core requirement, not an optional future convenience.
+
+### 11.1 Local-first behavior
+
+- The database resides in private app storage.
+- All core features work without internet access.
+- No mandatory account, cloud database, or sync provider.
+- Do not upload data automatically.
+- Do not include third-party analytics or advertising SDKs.
+- Request no unnecessary permissions.
+
+### 11.2 Encrypted portable backup
+
+Provide a single portable backup file, with a documented extension such as `.fitlog`, containing all user data needed to reconstruct the app:
+
+- Custom and predefined exercise definitions as appropriate.
+- Workout routines.
+- Workout sessions.
+- Every individual set.
+- Bodyweight measurements.
+- User preferences where appropriate.
+- Backup format version and required metadata.
+
+The portable backup must **not** depend on the source phone's Android Keystore keys. It must be restorable on a different device or future desktop tool using the user's backup passphrase.
+
+Preferred cryptographic design, subject to Task 0 verification:
+
+- Argon2id for passphrase-based key derivation, using a maintained implementation.
+- AES-256-GCM for authenticated encryption.
+- Cryptographically secure random salt and nonce for each backup.
+- KDF parameters, algorithm identifiers, and format version stored in a clearly specified header.
+- No custom cryptographic algorithms.
+- No password or derived key written to logs or stored in plaintext.
+
+If the preferred KDF cannot be implemented reliably on the minimum Android version, propose and document a suitable well-maintained alternative before implementation. Do not silently substitute a weak KDF.
+
+The backup format should be documented well enough for an independent Windows/macOS utility to implement an importer without reverse-engineering the Android app. Prefer a stable, simple, versioned serialization format and a clear distinction between header, encrypted payload, and integrity/authentication data.
+
+### 11.3 Restore and merge
+
+Support:
+
+**Full restore:** Replace the current dataset only after a clear warning and explicit confirmation.
+
+**Merge/import:** Merge records without duplicating matching UUIDs. Define conflict behavior for the same UUID with differing content; do not silently discard data. Present a summary and require user confirmation for destructive/conflicting choices.
+
+Before changing the database:
+
+- Validate the complete backup structure and version.
+- Authenticate/decrypt the complete payload.
+- Validate schema, record relationships, sizes, and field values.
+- Ensure the operation is transactional or uses a safe staging-and-swap strategy.
+- Ensure failed/corrupt imports leave the existing dataset unchanged.
+
+Display a pre-restore summary: backup date, workout count, set count, exercise count, and bodyweight measurement count.
+
+### 11.4 Standard exports
+
+Provide explicit user-initiated:
+
+- Complete JSON export.
+- CSV export of workout sessions/exercises/sets.
+- CSV export of bodyweight measurements.
+- CSV export of exercises and routines where practical.
+
+JSON schema and export format must be versioned/documented. CSVs should open in spreadsheet software. Clearly warn users when they create unencrypted exports.
+
+### 11.5 Transfer mechanism
+
+Use Android's Storage Access Framework / system document picker for creating and opening files. This permits user-selected local folders, USB storage, and optional third-party file providers without the app independently uploading data.
+
+Direct phone-to-phone transfer is not required for the first release. File-based encrypted backup/restore is sufficient.
+
+### 11.6 Backup reminders and data-loss warning
+
+An optional reminder may encourage periodic backups but must not interrupt an active workout. Explain during onboarding/settings that uninstalling, losing, or damaging a device can cause data loss if the user has not exported a backup.
+
+## 12. Security and privacy requirements
+
+Security is a first-class requirement. Do not claim that encryption alone makes the app completely secure.
+
+### 12.1 Database protection
+
+- Use a maintained SQLCipher implementation integrated properly with Room.
+- Generate a cryptographically secure random database key.
+- Protect that key with Android Keystore.
+- Never hardcode keys or store the database key in plaintext.
+- Never log the key, passphrase, decrypted backup content, or sensitive workout data.
+- Understand key invalidation, device credential changes, backup/restore, and app reinstall behavior.
+- Provide a safe and clearly documented recovery/migration story; portable backups are the user-controlled recovery path.
+
+### 12.2 App lock and biometrics
+
+Offer optional app locking using AndroidX Biometric / BiometricPrompt and Android device credential fallback where supported. Use Keystore-backed cryptographic authorization where appropriate.
+
+Biometrics are an access-control mechanism, not an encryption algorithm. Do not make biometric enrollment the sole way to recover data. Handle devices without suitable biometric hardware and API-level differences gracefully.
+
+### 12.3 Android backup and device transfer
+
+Explicitly configure Android cloud backup and device-to-device data-extraction rules. Do not accidentally copy a device-bound encrypted database without a usable corresponding key. Do not assume `android:allowBackup="false"` alone covers all OEM transfer behavior. Verify the manifest and backup/data-extraction XML rules for supported Android versions and document the behavior.
+
+The app's documented portable encrypted backup is the supported cross-device migration mechanism.
+
+### 12.4 Network and component security
+
+- Core app should not require the Internet permission.
+- Disallow cleartext network traffic.
+- Do not expose database or internal components through exported activities/services/providers.
+- Use narrowly scoped, user-selected document access.
+- If direct transfer is added later, use authenticated encrypted communication and temporary pairing credentials.
+
+### 12.5 Import safety
+
+Treat all imported files as untrusted:
+
+- Validate file sizes before parsing.
+- Validate format/version and all fields.
+- Reject malformed, corrupted, or unsupported inputs safely.
+- Prevent path traversal if archive/container formats are used.
+- Do not execute imported content or construct arbitrary SQL from it.
+- Validate numeric ranges, dates, identifiers, relationships, and duplicate IDs.
+- Do not let imports write arbitrary files.
+
+### 12.6 Privacy and release hygiene
+
+- Avoid sensitive data in logs, analytics, and crash reports.
+- Avoid unencrypted temporary exports; remove temporary files when safe.
+- Consider hiding sensitive app previews in the recent-apps screen.
+- Release builds must not expose debugging interfaces or secrets.
+- Keep dependencies maintained and review security fixes.
+- No advertising SDKs or user tracking.
+
+## 13. Performance and reliability
+
+- Remain responsive with years of workout history.
+- Query only the data needed for the current screen/chart; avoid loading an unlimited history into memory unnecessarily.
+- Index commonly queried foreign keys, timestamps, and exercise/session relationships.
+- Persist set changes reliably.
+- Recover in-progress sessions after process death.
+- Use transactions for multi-record operations.
+- Keep migrations tested and non-destructive.
+- Failed imports must not partially alter live data.
+- Do not introduce background services unless required.
+- Avoid unnecessary architecture complexity.
+
+## 14. Out of scope for initial release
+
+Do not implement unless explicitly requested later:
+
+- Social networking or sharing feeds.
+- Online accounts.
+- Cloud database or automatic synchronization.
+- AI workout recommendations.
+- Nutrition/calorie tracking.
+- Wearable integration.
+- Automatic exercise detection.
+- Subscription/payment systems.
+- Public workout database.
+- Full desktop application.
+
+Design the portable backup/data format so future desktop tooling is possible, but do not build that desktop tool in the Android project.
+
+---
+
+# PART B — DEVELOPMENT WORKFLOW
+
+## 15. Mandatory agent operating rules
+
+These rules apply to every task and every development session.
+
+### 15.1 One milestone at a time
+
+- Execute only the next task marked `READY` in Part C, unless the user explicitly requests another task.
+- Never start the next task automatically after completing one.
+- Task 0 is planning only; do not write application code in Task 0.
+- Task 0 requires explicit user approval before Task 1 begins.
+- If a task is blocked by an unresolved decision, stop at that decision and explain the options rather than guessing about a security- or data-integrity-critical behavior.
+- For non-critical ambiguity, make a reasonable assumption, record it in the decision log, and continue.
+
+### 15.2 Inspect before changing
+
+At the start of every task:
+
+1. Read this entire project file, especially current status, decisions, and the relevant task.
+2. Inspect repository status with Git before editing.
+3. Inspect the existing project structure and relevant source files.
+4. Read the current README and development notes.
+5. Identify existing user changes. Never overwrite or discard them.
+6. Confirm the actual available build/test commands and SDK/emulator environment.
+7. Briefly state the task scope, implementation plan, dependencies, and risks.
+
+Do not assume the repository is empty, the branch name is `main`, or that a particular emulator/SDK is installed.
+
+### 15.3 Make focused changes
+
+- Keep changes limited to the current task.
+- Prefer small, reviewable changes over giant rewrites.
+- Preserve working functionality.
+- Do not perform unrelated refactoring.
+- Do not introduce placeholder implementations and report them as complete.
+- Do not silently alter previously approved architecture, schema, minimum SDK, backup format, or security behavior.
+- If an approved decision must change, explain why, document the impact, and obtain user approval when material.
+- Add or update tests with the implementation, not as an afterthought.
+
+### 15.4 Build and test after every milestone
+
+A milestone is not complete just because code has been written.
+
+After implementation:
+
+1. Run the relevant Gradle build using the repository's Gradle wrapper (do not assume a system Gradle installation).
+2. Run relevant unit tests.
+3. Run instrumentation/UI tests where available and applicable.
+4. Run Android lint or the project's equivalent where practical.
+5. Install/run the app on an emulator or device when available, especially for UI, lifecycle, storage, and compatibility work.
+6. Review the build output and test results.
+7. Fix regressions caused by the current task.
+8. Re-run the failing checks after fixes.
+
+Do not say a build, test, lint check, or device test passed unless it was actually run and its result inspected. If an environment limitation prevents a check, report it explicitly as **NOT RUN**, explain why, and do not represent the milestone as fully verified.
+
+### 15.5 Git workflow and commits
+
+Use Git to create safe checkpoints between milestones.
+
+At the beginning of a task:
+
+- Run `git status --short` and inspect the current branch and recent commits.
+- Do not discard, reset, clean, stash-overwrite, or amend the user's existing work.
+- If there are pre-existing uncommitted changes, identify them and preserve them. Do not include unrelated files in your commit.
+- If the repository has no Git history, initialize Git only if appropriate and explain what you are doing. Do not overwrite an existing repository configuration.
+
+At the end of a successfully verified milestone:
+
+- Review `git diff` and `git diff --cached`.
+- Ensure no secrets, credentials, local machine files, build outputs, generated APKs, or unrelated changes are committed unless explicitly intended.
+- Update `.gitignore` where necessary.
+- Stage only files belonging to the completed task.
+- Create a descriptive commit, for example:
+  - `feat: establish Android app foundation and design system`
+  - `feat: add encrypted Room database and core entities`
+  - `feat: implement exercise library and routines`
+  - `feat: add active workout set logging`
+  - `feat: add workout history and bodyweight tracking`
+  - `feat: add rep-range and bodyweight analytics`
+  - `feat: add encrypted backup and data export`
+  - `test: complete compatibility and release quality checks`
+
+Do not create a milestone commit if required build/tests fail or if the work is not actually complete. Report the blocker and leave changes available for repair. Do not commit secrets or encryption keys. Include the commit hash in the status file and final task report.
+
+If unrelated pre-existing user changes make a clean milestone commit unsafe, do not commit those changes. Explain the issue and ask the user how to proceed.
+
+### 15.6 Keep this file as living project status
+
+This file is the authoritative project plan and status tracker.
+
+At the end of every task:
+
+- Update the status dashboard in Part C.
+- Check off only work that is actually completed and verified.
+- Record the date, task outcome, commit hash (if committed), build/test results, and remaining issues.
+- Update the decision log if a technical/product decision was made.
+- Update the known-issues list.
+- Keep future tasks intact; do not delete their requirements.
+- Do not mark a task complete when its acceptance criteria are unmet.
+
+Keep status changes concise. Do not rewrite this entire specification. Preserve the requirements and task definitions.
+
+### 15.7 End-of-task report and stop condition
+
+At the end of each task, report:
+
+1. What was implemented or produced.
+2. Files created/modified.
+3. Build commands run and exact results.
+4. Tests/lint/device checks run and exact results.
+5. Git commit hash, or why no commit was created.
+6. Known limitations and open issues.
+7. Status-file changes.
+8. The next task that is eligible to run.
+
+Then STOP and wait for the user's next instruction. Do not begin the next task in the same session/turn.
+
+---
+
+# PART C — TASKS AND LIVING STATUS
+
+## 16. Overall status dashboard
+
+**Current project state:** `NOT STARTED`  
+**Current task:** `TASK 0 — ARCHITECTURE AND TECHNICAL PLANNING`  
+**User approval required before implementation:** `YES`  
+**Current approved architecture:** `PENDING`  
+**Last updated:** `2026-12-04` (initial document creation; agent should update this field when changing status)
+
+### Milestone overview
+
+| Task | Name | Status | Commit |
+|---|---|---|---|
+| 0 | Architecture and technical planning | `READY` | — |
+| 1 | Project foundation and design system | `BLOCKED: approval of Task 0` | — |
+| 2 | Database and persistence foundation | `BLOCKED: Task 1` | — |
+| 3 | Exercise library and workout routines | `BLOCKED: Task 2` | — |
+| 4 | Active workout and set logging | `BLOCKED: Task 3` | — |
+| 5 | Workout history and bodyweight tracking | `BLOCKED: Task 4` | — |
+| 6 | Analytics and charts | `BLOCKED: Task 5` | — |
+| 7 | Backup, restore, security, and export | `BLOCKED: approved architecture and Tasks 2–6` | — |
+| 8 | Final refinement and quality assurance | `BLOCKED: Tasks 1–7` | — |
+
+**Status vocabulary:**
+
+- `NOT STARTED` — no work has begun.
+- `READY` — may be started when it is the next task and prerequisite approvals are satisfied.
+- `IN PROGRESS` — actively being implemented.
+- `BLOCKED` — cannot proceed until an identified dependency/decision is resolved.
+- `WAITING FOR USER APPROVAL` — work product is ready for user review; do not proceed until approved.
+- `COMPLETE` — acceptance criteria met and required verification performed.
+- `COMPLETE WITH LIMITATIONS` — task deliverables exist but one or more checks could not be run; limitations are explicitly recorded. Do not treat as fully verified.
+
+## 17. Task 0 — Architecture and technical planning
+
+**Initial status:** `READY`  
+**Code changes allowed:** NO  
+**Approval gate:** User must approve the architecture before Task 1.
+
+### Objective
+
+Inspect the repository and development environment, read this full specification, and produce a concrete implementation plan. Do not write application code, add dependencies, or modify project configuration in this task. You may create/update planning documentation only if needed, but do not alter source code.
+
+### Required deliverables
+
+Produce an architecture document or a detailed response covering:
+
+1. Application architecture and module/package structure.
+2. Navigation and screen/component organization.
+3. Theme-token architecture for Modern/Retro and System/Light/Dark.
+4. Android compatibility plan for API 23 through current Android, specifically Android 12.
+5. Verified Kotlin, Gradle, Android Gradle Plugin, Compose, Material 3, Room, SQLCipher, DataStore, Biometric, chart, and cryptography dependency choices.
+6. Minimum SDK compatibility evidence for each dependency.
+7. Database schema with primary keys, foreign keys, indexes, constraints, and migration plan.
+8. How historical sessions remain independent from edited routines/exercises.
+9. How individual sets store target reps separately from actual reps.
+10. Encryption-key lifecycle for SQLCipher and Android Keystore, including reinstall, invalidation, and device migration behavior.
+11. Optional app-lock/biometric behavior on older Android versions.
+12. Portable `.fitlog` backup file specification, including header, versioning, serialization, KDF, cipher, nonce/salt, authentication, validation, and restore compatibility.
+13. JSON/CSV export design.
+14. Android backup/data-extraction exclusion and migration strategy.
+15. Chart library decision and exact aggregation strategy for rep-range series.
+16. Test strategy, including API 23 and Android 12 coverage.
+17. Project build/run/test commands.
+18. Task dependency map and risks.
+
+### Special scrutiny
+
+Do not merely repeat the preferred technologies from this document. Verify that the selected libraries and APIs actually work together and support API 23. Check current library documentation/release information in the development environment or available documentation tools. If internet access is unavailable, say what could not be verified and avoid pretending it was checked.
+
+Pay special attention to SQLCipher + Room integration, how its key is stored/wrapped, and what happens if a Keystore key becomes invalid. Do not claim the database is recoverable from an ordinary Android backup unless that mechanism is demonstrated and safe.
+
+For backup encryption, verify the maintained Argon2id and AES-GCM implementation choices and API compatibility. The backup must be portable across devices and must not use the database's device-bound Keystore key. If Argon2id presents a compatibility or maintenance problem, compare alternatives and explain the security trade-off before proposing a change.
+
+### Acceptance criteria
+
+- [ ] Existing repository/environment inspected.
+- [ ] No source code or application configuration changed.
+- [ ] Proposed architecture covers all product requirements.
+- [ ] Dependencies and minimum SDK support verified or explicitly marked unverified.
+- [ ] Database design supports all required historical data.
+- [ ] Portable backup design is independent of device keys.
+- [ ] Security and Android backup behavior are addressed.
+- [ ] Implementation task sequence and verification commands are defined.
+- [ ] Architecture is documented and ready for user review.
+
+### Completion action
+
+When deliverables are ready, update the dashboard:
+
+- Task 0 → `WAITING FOR USER APPROVAL`.
+- Task 1 remains blocked until the user approves.
+- Record the architecture document path and any decisions needing confirmation.
+
+Do not start Task 1.
+
+---
+
+## 18. Task 1 — Project foundation and design system
+
+**Prerequisites:** Task 0 approved.  
+**Code changes allowed:** YES.
+
+### Objective
+
+Create or adapt the Android application foundation and implement the navigation shell and Modern Utility design system.
+
+### Requirements
+
+- Kotlin + Jetpack Compose + Material 3.
+- minSdk 23.
+- Current stable compile/target SDK, subject to verified toolchain compatibility.
+- Gradle wrapper committed to repository.
+- Navigation destinations: Home, Train, Progress, History, Settings.
+- Modern Utility light and dark palettes using the specified tokens.
+- Theme settings architecture for System/Light/Dark and Modern/Retro.
+- Persist appearance/style preferences with DataStore.
+- Reusable typography, color, spacing, shape, and basic component tokens.
+- Use tabular numerals for measurements.
+- Create polished placeholder screens with believable sample layout content, clearly identified as placeholder/demo content.
+- Keep code modular and maintainable without overengineering.
+- Add a README with verified build/run instructions and current architecture.
+
+Retro may remain unimplemented at this stage, but the theme architecture must accommodate it without duplicating screens.
+
+### Acceptance criteria
+
+- [ ] Project builds using the Gradle wrapper.
+- [ ] Debug APK can be generated.
+- [ ] App launches and primary navigation works.
+- [ ] Modern light and dark modes work.
+- [ ] System appearance mode works where supported.
+- [ ] Theme preference survives app restart.
+- [ ] Layout remains usable on Android 12.
+- [ ] minSdk remains API 23.
+- [ ] No unapproved dependency requires a higher minSdk.
+- [ ] README contains actual, tested build/run commands.
+- [ ] Relevant automated tests pass.
+- [ ] Git checkpoint committed after verification.
+
+---
+
+## 19. Task 2 — Database and persistence foundation
+
+**Prerequisites:** Task 1 complete; Task 0 architecture approved.  
+**Code changes allowed:** YES.
+
+### Objective
+
+Implement the persistence model, database encryption, repositories, and tests.
+
+### Requirements
+
+- Room schema and relationships for Exercise, WorkoutRoutine, RoutineExercise, WorkoutSession, SessionExercise, SetEntry, BodyweightMeasurement, and any justified supporting tables.
+- UUID-based stable IDs.
+- Foreign keys, indexes, constraints, and transactional operations.
+- SQLCipher integrated with Room using the Task 0-approved maintained implementation.
+- Generate a random database key and protect it with Android Keystore using the approved key-wrapping approach.
+- Define behavior for missing/invalidated keys and app reinstall. Do not silently create a new empty database if that would hide inaccessible user data.
+- Implement explicit, non-destructive Room migrations.
+- Implement repositories and basic validation.
+- Store canonical units and timestamps as approved in Task 0.
+- Historical session records must not depend on mutable templates. Include necessary snapshots or immutable historical fields as designed.
+
+Do not implement portable backup in this task, but preserve the separation between the database's device-bound key and the future portable backup key.
+
+### Acceptance criteria
+
+- [ ] Database creation/opening works.
+- [ ] Encryption is verified with an appropriate test (do not just assume the SQLCipher integration is active).
+- [ ] Key is not stored in plaintext.
+- [ ] CRUD operations work for all core entities.
+- [ ] Foreign-key and transaction behavior is tested.
+- [ ] Migration tests cover schema changes introduced so far.
+- [ ] Historical data design is independent of mutable routines.
+- [ ] API 23 compatibility issues are addressed/documented.
+- [ ] Relevant unit/instrumentation tests pass.
+- [ ] Build succeeds.
+- [ ] Git checkpoint committed after verification.
+
+---
+
+## 20. Task 3 — Exercise library and workout routines
+
+**Prerequisites:** Task 2 complete.
+
+### Objective
+
+Implement predefined/custom exercise management and reusable routines.
+
+### Requirements
+
+- Seed a reasonable predefined exercise library.
+- Browse/search/filter exercises by category.
+- Create, edit, and archive custom exercises.
+- Configure exercise type and weight convention.
+- Create, rename, edit, reorder, duplicate, and delete workout routines.
+- Add/remove exercises from routines.
+- Configure default sets, rep range, and optional rest seconds.
+- Preserve historical data when an exercise is archived or its display metadata changes.
+- Persist all changes using repositories/Room.
+
+### Acceptance criteria
+
+- [ ] Predefined exercises are available after first launch.
+- [ ] Custom exercise CRUD works.
+- [ ] Exercise categories/filtering work.
+- [ ] Routine CRUD and duplication work.
+- [ ] Exercise ordering persists.
+- [ ] Default set counts and target rep ranges persist.
+- [ ] Archiving an exercise does not break historical references.
+- [ ] Editing a routine does not mutate completed sessions.
+- [ ] Relevant tests and build pass.
+- [ ] Git checkpoint committed after verification.
+
+---
+
+## 21. Task 4 — Active workout and set logging
+
+**Prerequisites:** Task 3 complete.
+
+### Objective
+
+Implement the central workout execution and logging experience.
+
+### Requirements
+
+- Start from a routine, empty session, or previous session.
+- Continue an unfinished session.
+- Add, remove, and reorder exercises during the session.
+- Add/remove/reorder sets.
+- Edit every set's weight, actual reps, target rep min/max, warm-up flag, and completion state.
+- Optional RIR and notes.
+- Previous-performance display and optional prefill.
+- Convenient increment/decrement controls plus direct numeric entry.
+- Clear visual distinction between target and actual reps.
+- Reliable autosave.
+- Recovery after app closure/process death.
+- Complete workout and show session summary/duration.
+- Allow a completed workout to be edited later.
+- Changes made during a session must not silently alter its source routine.
+
+### Acceptance criteria
+
+- [ ] Routine-based workout can be started.
+- [ ] Empty workout can be started.
+- [ ] Previous-session-based workout can be started.
+- [ ] Individual sets can have different weights and actual reps.
+- [ ] Individual sets can have different target rep ranges.
+- [ ] Warm-up and working sets are distinguishable.
+- [ ] Completion is separate from merely entering values.
+- [ ] Previous performance is shown correctly.
+- [ ] Autosave persists changes.
+- [ ] Process-death/relaunch recovery is tested.
+- [ ] Completed sessions retain all set details.
+- [ ] Build and relevant tests pass.
+- [ ] Git checkpoint committed after verification.
+
+---
+
+## 22. Task 5 — Workout history and bodyweight tracking
+
+**Prerequisites:** Task 4 complete.
+
+### Objective
+
+Implement session history, session details/editing, and bodyweight records.
+
+### Requirements
+
+- Chronological history list.
+- Session detail screen with all exercises and sets.
+- Edit and delete completed sessions with confirmation.
+- Display duration where available.
+- Add/edit/delete bodyweight measurements.
+- Store measurement date/time and optional notes.
+- Display current/latest bodyweight and difference from previous measurement.
+- Convert kg/lb for display/input without altering the canonical stored value.
+- Home screen recent-workout and bodyweight summaries.
+
+### Acceptance criteria
+
+- [ ] Session history is chronologically correct.
+- [ ] Session detail includes every recorded set and target range.
+- [ ] Session edit/delete works without corrupting relationships.
+- [ ] Bodyweight CRUD works.
+- [ ] Irregular measurement timestamps are preserved.
+- [ ] Unit conversion is accurate and does not rewrite stored values.
+- [ ] Tests and build pass.
+- [ ] Git checkpoint committed after verification.
+
+---
+
+## 23. Task 6 — Analytics and charts
+
+**Prerequisites:** Task 5 complete.
+
+### Objective
+
+Implement exercise progression and bodyweight charts, with correct rep-range separation.
+
+### Requirements
+
+- Select an exercise and view its history and progression chart.
+- Plot separate series for each target rep-range bucket on the same chart.
+- Stable color mapping and visible text legend.
+- Date-range filters: 1M, 3M, 6M, 1Y, ALL.
+- Interactive points/tooltips showing date, weight, target range, and actual reps.
+- Plot highest completed working-set weight per exercise/date/target-range bucket.
+- Exclude warm-up and incomplete sets.
+- Keep unspecified target range in a separate labeled series.
+- Define deterministic behavior for tied maximum sets.
+- Allow series visibility controls if supported without making the UI confusing.
+- Bodyweight chart with date and weight axes, filters, latest value, previous-measurement difference, and optional rolling average.
+- Personal records and estimated 1RM as secondary information; clearly label estimates.
+- Efficiently query/aggregate data for long histories.
+
+### Required test fixtures
+
+Create test data that includes:
+
+- Several dates with one rep range.
+- Several dates with multiple rep ranges on the same date.
+- Different weights and rep counts within one range.
+- Warm-up sets heavier than working sets.
+- Incomplete sets.
+- Unspecified target ranges.
+- Tied maximum weights.
+- Archived/custom exercises.
+- Irregular bodyweight measurements.
+- kg/lb display conversion.
+
+### Acceptance criteria
+
+- [ ] Multiple rep-range series appear on one chart.
+- [ ] Series are not mixed across target ranges.
+- [ ] Aggregation follows the documented rule.
+- [ ] Warm-up and incomplete sets are excluded.
+- [ ] Tooltips show correct underlying set information.
+- [ ] Unspecified series is explicit.
+- [ ] Time filters work.
+- [ ] Bodyweight chart works.
+- [ ] Calculations are covered by unit tests.
+- [ ] Charts remain performant on larger test data.
+- [ ] Build and tests pass.
+- [ ] Git checkpoint committed after verification.
+
+---
+
+## 24. Task 7 — Backup, restore, security, and exports
+
+**Prerequisites:** Task 0 backup/security architecture approved; Tasks 2–6 complete. This may be scheduled after Task 2 if the user explicitly approves, but the complete data model must be stable first.
+
+### Objective
+
+Implement device-independent encrypted backups, reliable restore/merge, standard exports, and security hardening.
+
+### Requirements
+
+- `.fitlog` portable encrypted backup.
+- Use the approved versioned format and cryptographic design.
+- Passphrase-based KDF; preferred Argon2id if verified and approved.
+- AES-256-GCM or the specifically approved authenticated-encryption alternative.
+- Fresh secure salt and nonce per backup.
+- Documented metadata/header and authenticated payload.
+- Full backup of all user data needed for reconstruction.
+- Backup key independent of Android Keystore/database key.
+- Create backup and open it through Storage Access Framework.
+- Full restore to clean installation.
+- Merge/import by stable IDs with explicit conflict policy.
+- Validate full backup before modifying live database.
+- Transactional/staged restore; failure must not partially corrupt existing records.
+- Show backup summary before restore.
+- JSON export and CSV exports for sessions/sets, bodyweight, exercises/routines as practical.
+- Explicit warning for unencrypted exports.
+- Correct Android cloud backup and device-transfer rules.
+- Optional app lock using AndroidX Biometric with device credential fallback and older-version handling.
+- No secret or sensitive data in logs.
+- No unexpected network behavior.
+
+### Required backup tests
+
+- Restore on a fresh independent app installation.
+- Restore on another device/emulator without original Keystore keys.
+- Wrong passphrase.
+- Corrupted/tampered file.
+- Truncated file.
+- Unsupported future version.
+- Supported older backup version migration.
+- Duplicate merge.
+- Same-ID conflict.
+- Failed restore leaves existing data unchanged.
+- Full data completeness check after restore.
+- JSON validity and CSV opening/structure.
+
+### Acceptance criteria
+
+- [ ] Backup format documented and versioned.
+- [ ] Portable backup uses no source-device Keystore key.
+- [ ] Encryption/authentication verified through tests.
+- [ ] Restore works on an independent installation.
+- [ ] Merge behavior is explicit and tested.
+- [ ] Failed/corrupt restore preserves live data.
+- [ ] JSON and CSV exports work.
+- [ ] Android backup/data-extraction behavior is configured and documented.
+- [ ] App lock behaves correctly on supported versions/devices.
+- [ ] Sensitive data is not logged.
+- [ ] Relevant tests and build pass.
+- [ ] Git checkpoint committed after verification.
+
+---
+
+## 25. Task 8 — Final refinement and quality assurance
+
+**Prerequisites:** Tasks 1–7 complete or any outstanding limitations explicitly approved by the user.
+
+### Objective
+
+Polish the complete application, implement Retro appearance, verify compatibility/security, and prepare a release candidate.
+
+### Requirements
+
+- Implement Retro Gym Logbook using the same component/layout structure and theme tokens.
+- Verify Modern/Retro and System/Light/Dark combinations.
+- Add rest timer if it remains in scope and does not destabilize core behavior.
+- Consider optional reminders and other low-priority enhancements only after all critical criteria are satisfied.
+- Review UX, typography, spacing, touch targets, screen-reader support, font scaling, chart readability, and empty/error states.
+- Review performance with a large synthetic history.
+- Verify API 23 compatibility and Android 12 behavior where environments are available.
+- Verify database migration and backup/restore from clean installs.
+- Review manifest permissions, exported components, backup rules, network security, logging, and release configuration.
+- Remove misleading placeholder/demo data from production paths; keep an explicit demo-data mechanism if implemented.
+- Produce a release APK and document exact build/install commands.
+
+### Acceptance criteria
+
+- [ ] Modern theme polished in light/dark/system modes.
+- [ ] Retro theme implemented with same functionality and screen layouts.
+- [ ] All core workout and analytics workflows pass regression testing.
+- [ ] API 23 compatibility tested or explicitly marked NOT RUN with reason.
+- [ ] Android 12 tested.
+- [ ] Backup/restore regression tests pass.
+- [ ] No known critical data-integrity/security issues remain.
+- [ ] Release build succeeds.
+- [ ] README and technical documentation are complete.
+- [ ] Known issues and limitations are listed.
+- [ ] Final Git checkpoint committed after verification.
+
+### Final deliverables
+
+- Installable release APK (or documented build artifact location).
+- README with setup/build/run instructions.
+- Architecture documentation.
+- Database schema and migration notes.
+- Portable backup format specification.
+- Security/key-management documentation.
+- Test report with actual results.
+- Known-issues list.
+- Final completion/status report.
+
+---
+
+# PART D — PROJECT RECORDS
+
+## 26. Architecture and product decision log
+
+Record decisions that affect architecture, stored data, security, portability, or user-visible behavior. Include date, decision, rationale, alternatives considered, and whether user approval was required/received.
+
+| Date | Decision | Rationale / alternatives | Approval |
+|---|---|---|---|
+| 2026-12-04 | Minimum Android API 23; Android 12 is a required real-world target | Support older Android while retaining a modern Compose implementation; dependency compatibility must be verified | User requested |
+| 2026-12-04 | Modern Utility is default visual style; Retro Gym Logbook is optional | One component/layout system with two token sets avoids maintaining two apps | User requested |
+| 2026-12-04 | Local-first; portable passphrase-encrypted backup | Avoid account/cloud dependency and device-bound migration problem | User requested |
+| 2026-12-04 | One milestone at a time, with verified Git checkpoints | Reduce large untested changes and make rollback/review practical | User requested |
+
+## 27. Open decisions / items requiring user input
+
+Add only decisions that genuinely require user input. Do not use this section to defer ordinary engineering choices.
+
+| Item | Why input is needed | Options / recommendation | Status |
+|---|---|---|---|
+| Task 0 architecture approval | Required before application code begins | Review Task 0 architecture deliverable | `PENDING` |
+
+## 28. Known issues and limitations
+
+Record confirmed issues only. Include severity, affected area, reproduction details, and status.
+
+| ID | Severity | Issue | Status |
+|---|---|---|---|
+| — | — | No known issues yet; development has not started | — |
+
+## 29. Session and milestone history
+
+Append one concise entry per completed or blocked development session. Do not delete prior entries.
+
+| Date | Task | Result | Build / tests | Git commit | Notes |
+|---|---|---|---|---|---|
+| 2026-12-04 | Initial specification | Project plan created; implementation not started | Not applicable | — | Awaiting Task 0 architecture planning |
+
+## 30. Final release checklist
+
+- [ ] Product requirements implemented or explicitly deferred with user approval.
+- [ ] API 23 minimum verified against dependencies and manifest.
+- [ ] Android 12 use tested.
+- [ ] Core workout logging tested end to end.
+- [ ] Rep-range chart calculations validated against known datasets.
+- [ ] Bodyweight history and charts validated.
+- [ ] Database encryption independently verified.
+- [ ] Key lifecycle and recovery behavior documented.
+- [ ] Portable backup restored on a different installation/device.
+- [ ] JSON/CSV exports validated independently.
+- [ ] Android backup/data-extraction behavior reviewed.
+- [ ] No sensitive secrets committed or logged.
+- [ ] Release build succeeds.
+- [ ] README, architecture, database, backup, and security documentation complete.
+- [ ] Known issues clearly disclosed.
