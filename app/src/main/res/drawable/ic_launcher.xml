@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Simple LiftLog launcher icon: Modern-Utility accent background with a barbell glyph. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#35634E"
+        android:pathData="M24,0h60a24,24 0 0,1 24,24v60a24,24 0 0,1 -24,24h-60a24,24 0 0,1 -24,-24v-60a24,24 0 0,1 24,-24z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M28,47h6v14h-6z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M38,42h8v24h-8z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M46,51h16v6h-16z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M62,42h8v24h-8z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M74,47h6v14h-6z" />
+</vector>

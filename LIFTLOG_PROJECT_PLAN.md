@@ -859,11 +859,11 @@ Then STOP and wait for the user's next instruction. Do not begin the next task i
 
 ## 17. Overall status dashboard
 
-**Current project state:** `TASK 0 APPROVED — EXECUTING TASK 1 (PROJECT FOUNDATION AND DESIGN SYSTEM)`
-**Current task:** `TASK 1 — PROJECT FOUNDATION AND DESIGN SYSTEM`
+**Current project state:** `TASK 1 COMPLETE — FOUNDATION + DESIGN SYSTEM BUILT, VERIFIED, COMMITTED`
+**Current task:** `NONE — Task 1 done; Task 2 is next eligible (database and persistence foundation). Per the approval document, no Task 2 work in the Task 1 session; awaiting user instruction.`
 **User approval required before implementation:** `NO — APPROVED 2026-12-05` (`LIFTLOG_APPROVAL_AND_TASK1_PROMPT.md`: D1–D5 approved exactly as specified; Task 1 authorized only)
 **Current approved architecture:** `APPROVED` (D2, 2026-12-05) — the corrected, review-audited version
-**Architecture document:** `ARCHITECTURE.md` (repository root) — DRAFT created 2026-12-05, fully reviewed and corrected 2026-12-05 UTC per `LIFTLOG_ARCHITECTURE_REVIEW_PROMPT.md`, **APPROVED 2026-12-05** with decisions D1–D5 recorded (§0/§18/§19)
+**Architecture document:** `ARCHITECTURE.md` (repository root) — DRAFT created 2026-12-05, fully reviewed and corrected 2026-12-05 UTC per `LIFTLOG_ARCHITECTURE_REVIEW_PROMPT.md`, **APPROVED 2026-12-05** with decisions D1–D5 recorded (§0/§18/§19); Task 1 build-verification findings recorded in §19 change history
 **Last updated:** `2026-12-05 UTC (= 2026-12-04 US Pacific)` — product owner approved Task 0 and decisions **D1 (Option A: minSdk 24 / Stack A)**, **D2 (architecture approved)**, **D3 (`com.liftlog.app`)**, **D4 (Argon2id parameters + reader ceilings)**, **D5 (device-auth-only app lock)** via `LIFTLOG_APPROVAL_AND_TASK1_PROMPT.md`. Task 0 → APPROVED; Task 1 unblocked and authorized (Task 1 only — no Task 2 work in this session). Task 1 preflight found no JDK/Android SDK on the host (KI-1); user approved user-level toolchain installation. Toolchain/dependency build verification is still required per the approval (⚠️ items in `ARCHITECTURE.md` remain unverified until built).
 
 ### Milestone overview
@@ -871,7 +871,7 @@ Then STOP and wait for the user's next instruction. Do not begin the next task i
 | Task | Name | Status | Commit |
 |---|---|---|---|
 | 0 | Architecture and technical planning | `COMPLETE — APPROVED 2026-12-05 (D1–D5)` | `0eb5a71` (+ review `a8cf2cb`, `fe87c89`) |
-| 1 | Project foundation and design system | `IN PROGRESS — authorized 2026-12-05` | — |
+| 1 | Project foundation and design system | `COMPLETE — verified 2026-12-05` (commit hash recorded below) | *(recorded in follow-up commit)* |
 | 2 | Database and persistence foundation | `BLOCKED: Task 1` | — |
 | 3 | Exercise library and workout routines | `BLOCKED: Task 2` | — |
 | 4 | Active workout and set logging | `BLOCKED: Task 3` | — |
@@ -990,18 +990,22 @@ Retro may remain unimplemented at this stage, but the theme architecture must ac
 
 ### Acceptance criteria
 
-- [ ] Project builds using the Gradle wrapper.
-- [ ] Debug APK can be generated.
-- [ ] App launches and primary navigation works.
-- [ ] Modern light and dark modes work.
-- [ ] System appearance mode works where supported.
-- [ ] Theme preference survives app restart.
-- [ ] Layout remains usable on Android 12.
-- [ ] minSdk is API 24 as approved in D1 (no API 23 targeting).
-- [ ] No unapproved dependency requires a higher minSdk than 24 (Stack A, `ARCHITECTURE.md` §2.3).
-- [ ] README contains actual, tested build/run commands.
-- [ ] Relevant automated tests pass.
-- [ ] Git checkpoint committed after verification.
+All criteria verified 2026-12-05 on this host (macOS 27, Apple Silicon); evidence in §30 session history and `ARCHITECTURE.md` §19.
+
+- [x] Project builds using the Gradle wrapper. (`./gradlew assembleDebug` → BUILD SUCCESSFUL; wrapper 9.6.0 committed; AGP 9.5.3 + JDK 17 + AGP-9 built-in Kotlin with KGP aligned to 2.5.0 via compose/serialization plugin declarations — the R1/R11 mechanism is now build-verified. KSP 2.3.15 remains unverified until Task 2, which is its first consumer.)
+- [x] Debug APK can be generated. (`app/build/outputs/apk/debug/app-debug.apk`, ~21 MB.)
+- [x] App launches and primary navigation works. (API 31 + API 24 arm64 emulators: install, launch, `mResumedActivity=com.liftlog.app/.MainActivity`, all five bottom-nav tabs render, 0 fatal exceptions in logcat.)
+- [x] Modern light and dark modes work. (Dark: forced via Settings → dark tokens rendered (screenshot luminance 0.142). Light: Modern light palette rendered (API 24, luminance 0.965). Forced-LIGHT preference resolution covered by unit tests; explicit LIGHT-chip tap on device not separately performed.)
+- [x] System appearance mode works where supported. (Fresh install on light-themed API 24 emulator with SYSTEM default → light Modern palette rendered.)
+- [x] Theme preference survives app restart. (Dark preference persisted in `files/datastore/liftlog_settings.preferences_pb` and still rendered after force-stop, relaunch, and APK reinstall with data kept.)
+- [x] Layout remains usable on Android 12. (API 31 emulator: app renders, all tabs navigate, no crashes. Deep visual/UX audit is Task 8.)
+- [x] minSdk is API 24 as approved in D1 (no API 23 targeting). (`minSdk = 24` in `app/build.gradle.kts`; app installs and runs on an API 24 arm64 emulator.)
+- [x] No unapproved dependency requires a higher minSdk than 24 (Stack A, `ARCHITECTURE.md` §2.3). (Stack A only; every dependency's AAR minSdk was audit-verified ≤ 24; manifest-merge/build succeeded at minSdk 24.)
+- [x] README contains actual, tested build/run commands. (`README.md` — only commands run in this environment are marked verified; `connectedDebugAndroidTest` is explicitly marked NOT RUN.)
+- [x] Relevant automated tests pass. (`./gradlew testDebugUnitTest` → 8/8 pass: `DarkThemeResolutionTest` (3), `PaletteContrastTest` (5). `./gradlew lintDebug` → no errors/warnings; 1 informational note (Gradle 9.9.3 available; 9.6.0 is the AGP-9.5-blessed wrapper version, intentional).)
+- [x] Git checkpoint committed after verification. (Hash recorded in the milestone table and §30 per the repo's record-the-hash pattern.)
+
+Notes: no instrumentation tests exist yet (first arrive with Task 2 per `ARCHITECTURE.md` §16); release build/minify/signing is the Task 8 gate. Retro style is structurally present (tokens + shape set + preference plumbing) but intentionally not selectable until Task 8.
 
 ---
 
@@ -1372,11 +1376,12 @@ Record confirmed issues only. Include severity, affected area, reproduction deta
 
 | ID | Severity | Issue | Status |
 |---|---|---|---|
-| KI-1 | Medium (blocks builds) | Development machine has no JDK, Android SDK, Gradle, or emulator installed (inspected 2026-12-05). No build/test/lint/device check can run until Task 1 provisioning. | In progress — user approved user-level toolchain installation 2026-12-05 (Homebrew openjdk@17 + Android cmdline-tools + sdkmanager packages); completion and build verification recorded in Task 1 session history |
+| KI-1 | ~~Medium (blocks builds)~~ | Development machine has no JDK, Android SDK, Gradle, or emulator installed (inspected 2026-12-05). No build/test/lint/device check can run until Task 1 provisioning. | **RESOLVED 2026-12-05** — user approved user-level installation: Homebrew `openjdk@17` (17.0.21.1) + `android-commandlinetools` cask + sdkmanager `platform-tools`/`platforms;android-37.0`/`platforms;android-37.2`/`build-tools;36.0.0`/`emulator`/`system-images;android-31;google_apis;arm64-v8a`/`system-images;android-24;google_apis;arm64-v8a`. Gradle 9.6.0 wrapper committed; builds/tests/lint/device checks all ran successfully (§30). AVDs `liftlog_api31`/`liftlog_api24` created. |
 | KI-2 | Medium | No KSP release paired with Kotlin 2.5.0 exists on Maven Central; review selected version-independent KSP 2.3.15 + KGP 2.5.0 (aligned via compose/serialization plugin declarations), but the combination is not build-verified (no JDK/SDK on host). | Open — Task 1 first-action verification; fallback ladder in `ARCHITECTURE.md` R1 |
 | KI-4 | ~~High (blocked Task 1)~~ | Compose UI 1.13.x, Navigation 2.10.x, DataStore 1.3.0, Biometric 1.4.0, and Vico 3.4.0 all declare minSdk 24 (AAR-verified 2026-12-05), conflicting with the plan's original minSdk 23 requirement. | **RESOLVED 2026-12-05 — D1 approved: Option A (minSdk 24, Stack A); Stack B rejected. Plan and `ARCHITECTURE.md` updated consistently to API 24** |
 | KI-5 | Low | `androidx.biometric` 1.4.0 requires API 24. | Resolved by D1 — Stack A uses 1.4.0 (minSdk 24 matches the app minimum); runtime behavior still to be verified at Task 7 |
-| KI-3 | Low | Minimum-SDK emulator availability on this Apple-Silicon host (now API 24 per D1; originally framed as API-23, where no official ARM64 image was expected). If no suitable image runs here, minimum-API runtime verification will be reported NOT RUN with reason per plan rules. | Open — tracked as R6 in `/ARCHITECTURE.md` §17 |
+| KI-3 | Low | Minimum-SDK emulator availability on this Apple-Silicon host (now API 24 per D1; originally framed as API-23, where no official ARM64 image was expected). If no suitable image runs here, minimum-API runtime verification will be reported NOT RUN with reason per plan rules. | Resolved for Task 1 — an official ARM64 API-24 image (`system-images;android-24;google_apis;arm64-v8a`) exists and was installed 2026-12-05 |
+| KI-6 | Low | The approved Modern-Utility secondary-text token `#737970` measures **4.06:1** against the approved background `#F5F4F0` — below WCAG AA 4.5:1 for normal-size text (passes the 3:1 large-text/UI threshold). Found by the Task 1 `PaletteContrastTest`. | Open — pending user decision: darken to ~`#6A7066` (≈4.6:1, same hue family) or restrict `#737970` to large text. Interim test threshold 4.0:1 documented in `PaletteContrastTest`. Resolve by Task 8; palette changes need user approval (user-specified tokens) |
 
 ## 30. Session and milestone history
 
@@ -1387,6 +1392,7 @@ Append one concise entry per completed or blocked development session. Do not de
 | 2026-12-04 | Initial specification | Project plan created; implementation not started | Not applicable | — | Awaiting Task 0 architecture planning |
 | 2026-12-05 | Task 0 — Architecture and technical planning | `/ARCHITECTURE.md` created as DRAFT — AWAITING USER APPROVAL; covers all Section-15 areas. Dependency versions verified against Maven repository metadata and official docs (AGP 9.5.3, Kotlin 2.5.0, Compose BOM 2026.12.00, Room 2.8.5, sqlcipher-android 4.21.0, Vico 3.4.0, Bouncy Castle 1.87, DataStore 1.3.0, Biometric 1.4.0, Navigation 2.10.2, kotlinx-serialization 1.13.0). Legacy Zetetic SQLCipher library found deprecated; successor selected. Phaser found unavailable on Maven Central; Bouncy Castle Argon2id selected. Environment inspected: no JDK/Android SDK/Gradle/emulators installed (KI-1). No application source code or configuration created/changed. Task 0 → WAITING FOR USER APPROVAL; Task 1 remains blocked. README not created (none existed; no commands verifiable yet). | No builds/tests — documentation-only task; no Gradle project exists (NOT RUN, reason: environment/project absent) | `0eb5a71` (docs commit; `c19c391` added .gitignore) | User-input items recorded in plan §28 and `/ARCHITECTURE.md` §18 (applicationId, KDF params, app-lock fallback, approval). Pre-existing uncommitted documentation edits to this plan were preserved. |
 | 2026-12-05 | Architecture review per `LIFTLOG_ARCHITECTURE_REVIEW_PROMPT.md` | Full re-verification of `ARCHITECTURE.md` against primary sources, including direct AAR-manifest inspection of Compose UI, Navigation, DataStore, Biometric (1.4.0 + 1.1.0), Vico (3.0.0/3.2.3/3.4.0), SQLCipher, core-ktx, activity-compose, lifecycle; corrected the doc in place (built-in-Kotlin toolchain mechanism, KSP resolution, chart artifact switch to Vico `compose-android`, biometric policy + anti-lock-out rules, `.fitlog` KDF ceilings/passphrase normalization, `bcprov-jdk15to18`, SQLCipher dual integration paths, change history). **Found and escalated the minSdk-24 conflict as decision D1.** Task 0 remains `WAITING FOR USER APPROVAL`; Task 1 remains `BLOCKED`. | No builds/tests — review-only task (NOT RUN: no Gradle project, JDK, or SDK on this host; verification was metadata/AAR-manifest/source inspection) | `a8cf2cb` (review corrections; hash recorded in follow-up commit) | Audit window 2026-12-05 02:51–04:30 UTC = 2026-12-04 18:51–20:30 US Pacific. Pending user decisions: D1 (minSdk), D2 (approval), D3 (applicationId), D4 (KDF params), D5 (app-lock policy). `LIFTLOG_ARCHITECTURE_REVIEW_PROMPT.md` left untracked (user-supplied input file). |
+| 2026-12-05 | Task 0 approval recorded + **Task 1 — Project foundation and design system** | Documentation phase: D1–D5 recorded as approved in this plan (§17/§27/§28/§29/§31) and `ARCHITECTURE.md` (§0/§2/§3/§4/§10/§16/§17/§18/§19); Stack B marked rejected; minSdk references unified to API 24. Implementation phase: full Gradle project scaffolded (wrapper 9.6.0 committed, version catalog from approved Stack A, AGP 9.5.3 built-in Kotlin); single `:app` module `com.liftlog.app`, minSdk 24, compileSdk 37 (+`compileSdkMinor=2` — Compose UI 1.13.1 requires ≥37.1; platform `android-37.2` installed), targetSdk 37; token-based theme system (Modern light/dark per plan §3.2 tokens, Retro structure provisional for Task 8, tabular-numeral typography, 4dp spacing, Modern/Retro shape sets); type-safe Navigation bottom shell with 5 destinations; DataStore-backed appearance/visual-style preferences (`SettingsRepository` + `SettingsViewModel`); polished demo placeholder screens badged "DEMO DATA"; `allowBackup=false` + fully-excluding backup/D2D rules; launcher icon; README with verified commands. User approved user-level toolchain install (KI-1 resolved): openjdk@17 17.0.21.1, android-commandlinetools cask, platform-tools, platforms 37.0/37.2, build-tools 36.0.0, emulator, system-images android-31/24 arm64; AVDs `liftlog_api31`/`liftlog_api24` created. | `./gradlew assembleDebug` ✅ BUILD SUCCESSFUL (APK ~21 MB); `./gradlew testDebugUnitTest` ✅ 8/8 pass; `./gradlew lintDebug` ✅ no errors/warnings (1 info: Gradle 9.9.3 available — 9.6.0 intentional, AGP-blessed). Device: API 31 + API 24 arm64 emulators — install/launch/resume ✅, all 5 tabs render ✅, 0 fatal exceptions ✅, dark preference persisted across force-stop/reinstall/restart ✅ (DataStore file inspected; dark rendering verified by screenshot luminance 0.142; light rendering on API 24 luminance 0.965). `connectedDebugAndroidTest` NOT RUN (no instrumentation tests exist yet — first arrive in Task 2). Release build NOT RUN (Task 8 gate). | *(Task 1 commit; hash recorded in follow-up commit)* | Findings recorded in `ARCHITECTURE.md` §19: KGP-2.5.0-alignment mechanism build-verified (R1/R11, KSP still pending Task 2); R8 resolved via compileSdkMinor=2/android-37.2; `material-icons-extended` + junit 4.13.2 added (documented deviations); `Modifier.minimumInteractiveComponentSize` unresolved in Compose 1.13.1 (used `heightIn(min=48.dp)`); `collectAsStateWithLifecycle` in lifecycle 2.11.1 requires explicit initialValue+LifecycleOwner; new KI-6 (approved `#737970` secondary text = 4.06:1, pending user decision). Prompt `.md` files left untracked per user instruction. |
 
 ## 31. Final release checklist
 

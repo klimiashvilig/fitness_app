@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Modern Utility light background (plan §3.2); used for the pre-Compose window background. -->
+    <color name="window_background">#F5F4F0</color>
+</resources>

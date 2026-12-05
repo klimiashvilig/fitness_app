@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Cloud-backup exclusion policy (ARCHITECTURE.md §13): everything is excluded.
+  The database is encrypted with a device-bound Keystore-wrapped key that never
+  travels with an auto-backup, so copying it would produce an unusable file.
+  The only supported cross-device migration path is a verified .fitlog restore.
+-->
+<full-backup-content>
+    <exclude domain="root" path="." />
+</full-backup-content>
