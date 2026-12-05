@@ -1,7 +1,9 @@
 # LiftLog — Product Specification, Development Plan & Living Status
 
 > **Purpose of this document**  
-> This is the single source of truth for the LiftLog product requirements, technical decisions, implementation tasks, acceptance criteria, and development status. The AI development agent must read this file at the start of every development session and update its status sections as work is completed.
+> This is the authoritative source of truth for LiftLog's product requirements, development workflow, task definitions, acceptance criteria, and living project status. The AI development agent must read this file at the start of every development session and update its status sections as work is completed.  
+>  
+> The repository also maintains `ARCHITECTURE.md` for the approved technical design and `README.md` for setup/build/use instructions. These documents have distinct responsibilities; see Part B. The agent must keep them consistent.
 
 **Product:** LiftLog  
 **Platform:** Android  
@@ -670,15 +672,71 @@ Do not implement unless explicitly requested later:
 
 Design the portable backup/data format so future desktop tooling is possible, but do not build that desktop tool in the Android project.
 
+## 15. Project documentation and source-of-truth rules
+
+Maintain these three primary project documents in the repository root:
+
+### `LIFTLOG_PROJECT_PLAN.md` — product requirements and living project status
+
+This document defines **what** the product must do and **what state development is in**. It contains the product requirements, constraints, milestone definitions, acceptance criteria, user approval gates, decision log, known issues, and milestone history.
+
+Do not move or delete product requirements from this file merely to shorten the agent's context. Do not duplicate the full product specification in other documents.
+
+### `ARCHITECTURE.md` — approved technical implementation design
+
+Task 0 must create this document in the repository root. It defines **how the approved product requirements will be implemented**. It must be specific enough that a different developer or a fresh AI-agent session can continue implementation without reverse-engineering prior conversations.
+
+At minimum, `ARCHITECTURE.md` must contain:
+
+1. Document status: `DRAFT — AWAITING USER APPROVAL`, `APPROVED`, or `SUPERSEDED`; approval date and the plan revision/task that it implements.
+2. System overview and architecture principles.
+3. Confirmed toolchain and dependency table, including versions, official documentation/release references, minSdk/API compatibility, and verification status. Distinguish verified facts from assumptions.
+4. Module/package and source-directory structure, with responsibility boundaries.
+5. UI architecture, navigation, screen/component ownership, state flow, and Modern/Retro theme-token approach.
+6. Data architecture and a database schema/ER diagram (Mermaid is acceptable), including entity fields, primary/foreign keys, indexes, constraints, immutable historical snapshots, and migration strategy.
+7. Repository/domain/use-case boundaries and important interfaces.
+8. Workout session lifecycle, autosave, process-death recovery, and set-logging flow.
+9. Exact exercise chart aggregation rules, rep-range bucket representation, tie handling, and bodyweight calculations.
+10. Database encryption and Android Keystore key lifecycle, including creation, wrapping, unwrapping, invalidation, app reinstall, device migration, and recovery behavior.
+11. Optional biometric/app-lock design and API-level fallbacks.
+12. Portable `.fitlog` format specification: byte/container layout, metadata/header, serialization, schema/version strategy, KDF parameters and upgrade policy, cipher/authentication, random salt/nonce handling, validation, restore staging/transaction behavior, merge conflict rules, and cross-platform implementation considerations.
+13. JSON/CSV export schemas and compatibility/versioning.
+14. Android cloud backup/data-extraction policy and the exact manifest/XML configuration strategy.
+15. File import/export and Storage Access Framework flows.
+16. Error handling, logging/privacy rules, permissions, exported components, and network-security posture.
+17. Testing layers, test fixtures, emulator/device matrix, build/lint/test commands, and release verification.
+18. Architecture decisions, alternatives considered, known limitations, and unresolved risks.
+
+The architecture document must explain important trade-offs and record why each significant choice was made. Link to relevant official documentation or dependency release notes where available. Do not invent versions, APIs, compatibility claims, or test results.
+
+After Task 0 approval, `ARCHITECTURE.md` is the implementation reference for technical decisions. The project plan remains authoritative if an architectural choice conflicts with an explicit product requirement. The agent must not silently resolve such conflicts: record the conflict and request user direction if it materially affects behavior, security, portability, compatibility, or stored data.
+
+Update `ARCHITECTURE.md` whenever an approved technical decision, schema, interface, backup format, dependency, or module boundary materially changes. Include a short change history. Do not rewrite it for trivial implementation details.
+
+### `README.md` — developer and user-facing entry point
+
+Maintain the practical project entry point: project purpose, supported Android versions, prerequisites, exact build/install/run commands, how to run tests, how to create an APK, and links to `LIFTLOG_PROJECT_PLAN.md` and `ARCHITECTURE.md`. Only document commands that have been verified in the current repository/environment. Keep detailed architecture and the full product requirements in their dedicated documents.
+
+### Document precedence and consistency
+
+Use this precedence:
+
+1. Explicit, latest user instruction/approval.
+2. `LIFTLOG_PROJECT_PLAN.md` for product requirements, constraints, task scope, and status.
+3. Approved `ARCHITECTURE.md` for technical implementation decisions that satisfy the plan.
+4. `README.md` for operational instructions and project overview.
+
+If two documents conflict, do not guess. Identify the conflict, preserve existing work, and update the documents only after the correct resolution is established. Keep the plan's decision log and the architecture document's change history synchronized for material decisions.
+
 ---
 
 # PART B — DEVELOPMENT WORKFLOW
 
-## 15. Mandatory agent operating rules
+## 16. Mandatory agent operating rules
 
 These rules apply to every task and every development session.
 
-### 15.1 One milestone at a time
+### 16.1 One milestone at a time
 
 - Execute only the next task marked `READY` in Part C, unless the user explicitly requests another task.
 - Never start the next task automatically after completing one.
@@ -687,7 +745,7 @@ These rules apply to every task and every development session.
 - If a task is blocked by an unresolved decision, stop at that decision and explain the options rather than guessing about a security- or data-integrity-critical behavior.
 - For non-critical ambiguity, make a reasonable assumption, record it in the decision log, and continue.
 
-### 15.2 Inspect before changing
+### 16.2 Inspect before changing
 
 At the start of every task:
 
@@ -701,7 +759,7 @@ At the start of every task:
 
 Do not assume the repository is empty, the branch name is `main`, or that a particular emulator/SDK is installed.
 
-### 15.3 Make focused changes
+### 16.3 Make focused changes
 
 - Keep changes limited to the current task.
 - Prefer small, reviewable changes over giant rewrites.
@@ -712,7 +770,7 @@ Do not assume the repository is empty, the branch name is `main`, or that a part
 - If an approved decision must change, explain why, document the impact, and obtain user approval when material.
 - Add or update tests with the implementation, not as an afterthought.
 
-### 15.4 Build and test after every milestone
+### 16.4 Build and test after every milestone
 
 A milestone is not complete just because code has been written.
 
@@ -729,9 +787,11 @@ After implementation:
 
 Do not say a build, test, lint check, or device test passed unless it was actually run and its result inspected. If an environment limitation prevents a check, report it explicitly as **NOT RUN**, explain why, and do not represent the milestone as fully verified.
 
-### 15.5 Git workflow and commits
+### 16.5 Git workflow and commits
 
 Use Git to create safe checkpoints between milestones.
+
+**Initial repository baseline:** Before Task 0 work begins, ensure the two planning documents (`LIFTLOG_PROJECT_PLAN.md` and `LIFTLOG_AGENT_PROMPT.md`) are committed as a baseline if they are not already committed. If the directory is not yet a Git repository, initialize Git only after confirming the repository root. Stage only these two named planning files for the baseline commit; do not stage the entire directory. Use `docs: add LiftLog project plan and agent instructions`. If either file has pre-existing user modifications, inspect and preserve them rather than assuming they are disposable. If the repository already has an appropriate baseline commit, do not create a duplicate. Never amend or rewrite existing commits.
 
 At the beginning of a task:
 
@@ -760,7 +820,7 @@ Do not create a milestone commit if required build/tests fail or if the work is 
 
 If unrelated pre-existing user changes make a clean milestone commit unsafe, do not commit those changes. Explain the issue and ask the user how to proceed.
 
-### 15.6 Keep this file as living project status
+### 16.6 Keep this file as living project status
 
 This file is the authoritative project plan and status tracker.
 
@@ -769,14 +829,16 @@ At the end of every task:
 - Update the status dashboard in Part C.
 - Check off only work that is actually completed and verified.
 - Record the date, task outcome, commit hash (if committed), build/test results, and remaining issues.
+- Update `ARCHITECTURE.md` if an approved material technical decision, schema, dependency, interface, security design, or backup-format detail changed.
 - Update the decision log if a technical/product decision was made.
 - Update the known-issues list.
+- Keep `README.md`'s build/test instructions accurate when project commands or prerequisites change.
 - Keep future tasks intact; do not delete their requirements.
 - Do not mark a task complete when its acceptance criteria are unmet.
 
 Keep status changes concise. Do not rewrite this entire specification. Preserve the requirements and task definitions.
 
-### 15.7 End-of-task report and stop condition
+### 16.7 End-of-task report and stop condition
 
 At the end of each task, report:
 
@@ -795,19 +857,20 @@ Then STOP and wait for the user's next instruction. Do not begin the next task i
 
 # PART C — TASKS AND LIVING STATUS
 
-## 16. Overall status dashboard
+## 17. Overall status dashboard
 
-**Current project state:** `NOT STARTED`  
-**Current task:** `TASK 0 — ARCHITECTURE AND TECHNICAL PLANNING`  
-**User approval required before implementation:** `YES`  
-**Current approved architecture:** `PENDING`  
-**Last updated:** `2026-12-04` (initial document creation; agent should update this field when changing status)
+**Current project state:** `TASK 0 DELIVERABLE READY — AWAITING USER APPROVAL`
+**Current task:** `TASK 0 — ARCHITECTURE AND TECHNICAL PLANNING`
+**User approval required before implementation:** `YES`
+**Current approved architecture:** `PENDING`
+**Architecture document:** `/ARCHITECTURE.md` — DRAFT created 2026-12-05 (Task 0 deliverable)
+**Last updated:** `2026-12-05` (Task 0 executed: `/ARCHITECTURE.md` DRAFT created; dependencies verified against Maven/official docs; awaiting user approval)
 
 ### Milestone overview
 
 | Task | Name | Status | Commit |
 |---|---|---|---|
-| 0 | Architecture and technical planning | `READY` | — |
+| 0 | Architecture and technical planning | `WAITING FOR USER APPROVAL` | — |
 | 1 | Project foundation and design system | `BLOCKED: approval of Task 0` | — |
 | 2 | Database and persistence foundation | `BLOCKED: Task 1` | — |
 | 3 | Exercise library and workout routines | `BLOCKED: Task 2` | — |
@@ -827,7 +890,7 @@ Then STOP and wait for the user's next instruction. Do not begin the next task i
 - `COMPLETE` — acceptance criteria met and required verification performed.
 - `COMPLETE WITH LIMITATIONS` — task deliverables exist but one or more checks could not be run; limitations are explicitly recorded. Do not treat as fully verified.
 
-## 17. Task 0 — Architecture and technical planning
+## 18. Task 0 — Architecture and technical planning
 
 **Initial status:** `READY`  
 **Code changes allowed:** NO  
@@ -835,11 +898,11 @@ Then STOP and wait for the user's next instruction. Do not begin the next task i
 
 ### Objective
 
-Inspect the repository and development environment, read this full specification, and produce a concrete implementation plan. Do not write application code, add dependencies, or modify project configuration in this task. You may create/update planning documentation only if needed, but do not alter source code.
+Inspect the repository and development environment, read this full specification, and produce a concrete technical design in a new `/ARCHITECTURE.md` file in the repository root. Do not write application source code, add dependencies, or modify build files, manifests, or other application configuration in this task. The only permitted repository changes are `ARCHITECTURE.md` and necessary, concise updates to project documentation/status.
 
 ### Required deliverables
 
-Produce an architecture document or a detailed response covering:
+Create `/ARCHITECTURE.md` and cover the following topics in that file (a chat response alone is not sufficient):
 
 1. Application architecture and module/package structure.
 2. Navigation and screen/component organization.
@@ -870,21 +933,26 @@ For backup encryption, verify the maintained Argon2id and AES-GCM implementation
 
 ### Acceptance criteria
 
-- [ ] Existing repository/environment inspected.
-- [ ] No source code or application configuration changed.
-- [ ] Proposed architecture covers all product requirements.
-- [ ] Dependencies and minimum SDK support verified or explicitly marked unverified.
-- [ ] Database design supports all required historical data.
-- [ ] Portable backup design is independent of device keys.
-- [ ] Security and Android backup behavior are addressed.
-- [ ] Implementation task sequence and verification commands are defined.
-- [ ] Architecture is documented and ready for user review.
+- [x] Existing repository/environment inspected. (2026-12-05: git state, docs, JDK/SDK/Gradle/emulators — none of the Android toolchain is installed yet; network available.)
+- [x] No source code or application configuration changed. (Task 0 is documentation-only; no app project exists yet.)
+- [x] Proposed architecture covers all product requirements. (All 18 Section-15 areas covered in `/ARCHITECTURE.md`.)
+- [x] Dependencies and minimum SDK support verified or explicitly marked unverified. (Versions verified against Maven repository metadata/official docs 2026-12-05; unverified items explicitly marked ⚠️ in the doc.)
+- [x] Database design supports all required historical data. (§5 schema: UUID keys, copied target ranges, routine-independent sessions.)
+- [x] Portable backup design is independent of device keys. (§11 `.fitlog` v1: passphrase Argon2id + AES-256-GCM; no Keystore material.)
+- [x] Security and Android backup behavior are addressed. (§9–§10, §13: Keystore-wrapped DB key, recovery flow, `allowBackup=false` policy.)
+- [x] Implementation task sequence and verification commands are defined. (§16–§17.)
+- [x] `/ARCHITECTURE.md` exists in the repository root and contains the required sections from Section 15.
+- [x] Architecture document is marked `DRAFT — AWAITING USER APPROVAL`, with unverified items clearly labeled.
+- [x] Architecture is documented and ready for user review.
+- [x] The document includes a dated change-history section and clearly distinguishes verified decisions, assumptions, and unresolved items. (§19; ✅/⚠️/❌ legend; open user-input items in §18.)
+- [ ] `README.md` links to the plan and architecture documents if a README already exists; do not create inaccurate build instructions. (N/A this task: no README exists and no build commands can be verified yet; README will be created in Task 1 with verified commands only.)
 
 ### Completion action
 
 When deliverables are ready, update the dashboard:
 
 - Task 0 → `WAITING FOR USER APPROVAL`.
+- Record `/ARCHITECTURE.md` as the architecture deliverable and include its path in the final report.
 - Task 1 remains blocked until the user approves.
 - Record the architecture document path and any decisions needing confirmation.
 
@@ -892,7 +960,7 @@ Do not start Task 1.
 
 ---
 
-## 18. Task 1 — Project foundation and design system
+## 19. Task 1 — Project foundation and design system
 
 **Prerequisites:** Task 0 approved.  
 **Code changes allowed:** YES.
@@ -915,7 +983,8 @@ Create or adapt the Android application foundation and implement the navigation 
 - Use tabular numerals for measurements.
 - Create polished placeholder screens with believable sample layout content, clearly identified as placeholder/demo content.
 - Keep code modular and maintainable without overengineering.
-- Add a README with verified build/run instructions and current architecture.
+- Add/update a README with verified build/run instructions and links to the project plan and approved architecture.
+- Keep implementation aligned with the approved `ARCHITECTURE.md`; do not make undocumented material architecture changes.
 
 Retro may remain unimplemented at this stage, but the theme architecture must accommodate it without duplicating screens.
 
@@ -936,7 +1005,7 @@ Retro may remain unimplemented at this stage, but the theme architecture must ac
 
 ---
 
-## 19. Task 2 — Database and persistence foundation
+## 20. Task 2 — Database and persistence foundation
 
 **Prerequisites:** Task 1 complete; Task 0 architecture approved.  
 **Code changes allowed:** YES.
@@ -976,7 +1045,7 @@ Do not implement portable backup in this task, but preserve the separation betwe
 
 ---
 
-## 20. Task 3 — Exercise library and workout routines
+## 21. Task 3 — Exercise library and workout routines
 
 **Prerequisites:** Task 2 complete.
 
@@ -1011,7 +1080,7 @@ Implement predefined/custom exercise management and reusable routines.
 
 ---
 
-## 21. Task 4 — Active workout and set logging
+## 22. Task 4 — Active workout and set logging
 
 **Prerequisites:** Task 3 complete.
 
@@ -1054,7 +1123,7 @@ Implement the central workout execution and logging experience.
 
 ---
 
-## 22. Task 5 — Workout history and bodyweight tracking
+## 23. Task 5 — Workout history and bodyweight tracking
 
 **Prerequisites:** Task 4 complete.
 
@@ -1087,7 +1156,7 @@ Implement session history, session details/editing, and bodyweight records.
 
 ---
 
-## 23. Task 6 — Analytics and charts
+## 24. Task 6 — Analytics and charts
 
 **Prerequisites:** Task 5 complete.
 
@@ -1143,7 +1212,7 @@ Create test data that includes:
 
 ---
 
-## 24. Task 7 — Backup, restore, security, and exports
+## 25. Task 7 — Backup, restore, security, and exports
 
 **Prerequisites:** Task 0 backup/security architecture approved; Tasks 2–6 complete. This may be scheduled after Task 2 if the user explicitly approves, but the complete data model must be stable first.
 
@@ -1206,7 +1275,7 @@ Implement device-independent encrypted backups, reliable restore/merge, standard
 
 ---
 
-## 25. Task 8 — Final refinement and quality assurance
+## 26. Task 8 — Final refinement and quality assurance
 
 **Prerequisites:** Tasks 1–7 complete or any outstanding limitations explicitly approved by the user.
 
@@ -1246,7 +1315,7 @@ Polish the complete application, implement Retro appearance, verify compatibilit
 
 - Installable release APK (or documented build artifact location).
 - README with setup/build/run instructions.
-- Architecture documentation.
+- `ARCHITECTURE.md` reflecting the final approved and implemented architecture, with its change history.
 - Database schema and migration notes.
 - Portable backup format specification.
 - Security/key-management documentation.
@@ -1258,7 +1327,7 @@ Polish the complete application, implement Retro appearance, verify compatibilit
 
 # PART D — PROJECT RECORDS
 
-## 26. Architecture and product decision log
+## 27. Architecture and product decision log
 
 Record decisions that affect architecture, stored data, security, portability, or user-visible behavior. Include date, decision, rationale, alternatives considered, and whether user approval was required/received.
 
@@ -1268,32 +1337,46 @@ Record decisions that affect architecture, stored data, security, portability, o
 | 2026-12-04 | Modern Utility is default visual style; Retro Gym Logbook is optional | One component/layout system with two token sets avoids maintaining two apps | User requested |
 | 2026-12-04 | Local-first; portable passphrase-encrypted backup | Avoid account/cloud dependency and device-bound migration problem | User requested |
 | 2026-12-04 | One milestone at a time, with verified Git checkpoints | Reduce large untested changes and make rollback/review practical | User requested |
+| 2026-12-05 | Toolchain: AGP 9.5.3, Gradle wrapper 9.6.0, JDK 17, Kotlin 2.5.0, compileSdk/targetSdk 37 (fallback 36), minSdk 23, Compose BOM 2026.12.00 | Versions verified against Google/Maven Central metadata and AGP 9.5 official release notes; KSP pairing for Kotlin 2.5.0 unresolved (risk R1) | Pending Task 0 approval |
+| 2026-12-05 | SQLCipher via `net.zetetic:sqlcipher-android` 4.21.0 (official successor), Room `SupportOpenHelperFactory` integration | Legacy `android-database-sqlcipher` is officially deprecated and lacks 16KB-page support; new library documents minSdk 23 | Pending Task 0 approval |
+| 2026-12-05 | DB key: 32-byte random key wrapped by Android Keystore AES-256-GCM key; `RecoveryRequired` state on key loss; never silently create a new DB over an existing file | Plan §12.1 recovery story; portable `.fitlog` is the user-controlled recovery path | Pending Task 0 approval |
+| 2026-12-05 | `.fitlog` v1: fixed-offset header (magic "LFTLOG", versioned KDF/cipher ids, salt, Argon2id params 64 MiB/t=3/p=1, nonce) as GCM AAD + AES-256-GCM-encrypted JSON payload (schema `liftlog-backup-v1`) | Passphrase-only, device-independent, cross-platform implementable from the spec alone; Phaser rejected (not on Maven Central) in favor of Bouncy Castle 1.87 Argon2id | Pending Task 0 approval (KDF parameters need explicit user confirmation) |
+| 2026-12-05 | Charts: Vico `com.patrykandpatrick.vico:compose-m3` 3.4.0 | Compose-native, multi-series + markers supported; minSdk NOT yet verified (risk R5) | Pending Task 0 approval |
+| 2026-12-05 | Single `:app` module with package-level boundaries; manual DI (`AppContainer`); no Hilt/Koin/WorkManager | Plan: small maintainable dependency set, pragmatic boundaries, avoid overengineering | Pending Task 0 approval |
+| 2026-12-05 | Historical display: exercises are never deleted (archive-only, RESTRICT FKs); exercise renames propagate via live join; routines fully decoupled from sessions (`routine_id` provenance-only + `routine_name_snapshot`; set target ranges copied at creation) | Satisfies plan §6.3/§10 historical-independence rules; frozen-name snapshot deferred as a migration option | Pending Task 0 approval |
+| 2026-12-05 | `android:allowBackup="false"` + fully-excluding backup/data-extraction rules; `.fitlog` is the only supported cross-device migration path | Prevents copying a device-bound encrypted DB that cannot be decrypted elsewhere (plan §12.3); OEM image-level clone tools documented as a limitation | Pending Task 0 approval |
 
-## 27. Open decisions / items requiring user input
+## 28. Open decisions / items requiring user input
 
 Add only decisions that genuinely require user input. Do not use this section to defer ordinary engineering choices.
 
 | Item | Why input is needed | Options / recommendation | Status |
 |---|---|---|---|
-| Task 0 architecture approval | Required before application code begins | Review Task 0 architecture deliverable | `PENDING` |
+| Task 0 architecture approval | Required before application code begins | Review `/ARCHITECTURE.md` (DRAFT); open engineering-confirmation items are listed in its §18 | `PENDING` |
+| `applicationId` for the app | Permanent once the app is installed | Recommendation: `com.liftlog.app`; user may supply their own before Task 1 | `PENDING` |
+| Backup KDF parameters (Argon2id 64 MiB / t=3 / p=1) | Security-vs-device-performance trade-off baked into `.fitlog` v1 | Recommendation: keep; stronger settings require a format-version discussion before implementation | `PENDING` |
+| App-lock fallback when a device has neither biometrics nor a device credential | Security policy choice | Recommendation: disable the lock option with an explanation (no custom PIN) | `PENDING` |
 
-## 28. Known issues and limitations
+## 29. Known issues and limitations
 
 Record confirmed issues only. Include severity, affected area, reproduction details, and status.
 
 | ID | Severity | Issue | Status |
 |---|---|---|---|
-| — | — | No known issues yet; development has not started | — |
+| KI-1 | Medium (blocks builds) | Development machine has no JDK, Android SDK, Gradle, or emulator installed (inspected 2026-12-05). No build/test/lint/device check can run until Task 1 provisioning. | Open — Task 1 prerequisite |
+| KI-2 | Low | KSP release compatible with Kotlin 2.5.0 not identifiable from Maven Central metadata (2026-12-05); must be resolved from KSP GitHub releases during Task 1 setup. | Open — tracked as R1 in `/ARCHITECTURE.md` §17 |
+| KI-3 | Low | No official ARM64 API-23 emulator image is expected to exist; API-23 runtime verification may require an x86_64 emulator/host or physical device. If impossible, it will be reported NOT RUN with reason per plan rules. | Open — tracked as R6 in `/ARCHITECTURE.md` §17 |
 
-## 29. Session and milestone history
+## 30. Session and milestone history
 
 Append one concise entry per completed or blocked development session. Do not delete prior entries.
 
 | Date | Task | Result | Build / tests | Git commit | Notes |
 |---|---|---|---|---|---|
 | 2026-12-04 | Initial specification | Project plan created; implementation not started | Not applicable | — | Awaiting Task 0 architecture planning |
+| 2026-12-05 | Task 0 — Architecture and technical planning | `/ARCHITECTURE.md` created as DRAFT — AWAITING USER APPROVAL; covers all Section-15 areas. Dependency versions verified against Maven repository metadata and official docs (AGP 9.5.3, Kotlin 2.5.0, Compose BOM 2026.12.00, Room 2.8.5, sqlcipher-android 4.21.0, Vico 3.4.0, Bouncy Castle 1.87, DataStore 1.3.0, Biometric 1.4.0, Navigation 2.10.2, kotlinx-serialization 1.13.0). Legacy Zetetic SQLCipher library found deprecated; successor selected. Phaser found unavailable on Maven Central; Bouncy Castle Argon2id selected. Environment inspected: no JDK/Android SDK/Gradle/emulators installed (KI-1). No application source code or configuration created/changed. Task 0 → WAITING FOR USER APPROVAL; Task 1 remains blocked. README not created (none existed; no commands verifiable yet). | No builds/tests — documentation-only task; no Gradle project exists (NOT RUN, reason: environment/project absent) | — | User-input items recorded in plan §28 and `/ARCHITECTURE.md` §18 (applicationId, KDF params, app-lock fallback, approval). Pre-existing uncommitted documentation edits to this plan were preserved. |
 
-## 30. Final release checklist
+## 31. Final release checklist
 
 - [ ] Product requirements implemented or explicitly deferred with user approval.
 - [ ] API 23 minimum verified against dependencies and manifest.
