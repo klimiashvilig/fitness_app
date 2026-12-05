@@ -447,7 +447,7 @@ Implemented in pure Kotlin (`ChartAggregator`) over rows loaded by an indexed SQ
 - DB file: private app storage (`databases/liftlog.db`), opened through SQLCipher (`net.zetetic:sqlcipher-android` 4.21.0, minSdk 23 + ABIs verified from the AAR, §2.2). The official README documents two Room integrations: the legacy path `SupportOpenHelperFactory(password.getBytes(UTF_8))` + `.openHelperFactory(...)` and the driver path `SQLCipherDriver(password, ...)` + `.setDriver(...)` (Room ≥ 2.7.0). Room 2.8.5 still supports the legacy path (official Room release notes). **Primary choice: `SupportOpenHelperFactory`** (exact pairing documented by the SQLCipher README with `androidx.sqlite:2.7.0`); the driver path is the documented fallback if Task 2 integration testing favors it. `System.loadLibrary("sqlcipher")` at startup.
 - **DB key**: 32 bytes from `SecureRandom`, generated once on first launch.
 - **Wrapping**: an AES-256-GCM key inside the **Android Keystore** (alias `liftlog_db_wrap_key`, `KeyGenParameterSpec`: AES/GCM/NoPadding, 256-bit, `setUserAuthenticationRequired(false)` — workout continuity must not require biometrics; `setInvalidatedByBiometricEnrollment(true)` is NOT set, so enrollment changes don't destroy the DB key).
-- **Storage of wrapped key**: `files/db_key.enc` (wrapped key bytes + 12-byte GCM IV + version byte), app-private storage. The plaintext DB key exists only in process memory. It is never logged, never written to DataStore/plaintext, never included in Android auto-backup (§14).
+- **Storage of wrapped key**: `files/db_key.enc` (wrapped key bytes + 12-byte GCM IV + version byte), app-private storage. The plaintext DB key exists only in process memory. It is never logged, never written to DataStore/plaintext, never included in Android auto-backup (§13).
 - Open flow: `KeystoreKeyManager.unwrap()` → `byte[]` → `SupportOpenHelperFactory(key)` (constructor as documented in the official README; no unverified parameters assumed). (Kept for the process lifetime; SQLCipher re-keys per operation internally.)
 
 ### 9.2 Lifecycle behaviors (the hard cases the plan demands)
@@ -459,7 +459,7 @@ Implemented in pure Kotlin (`ChartAggregator`) over rows loaded by an indexed SQ
 | Keystore key invalid/missing **and DB file exists** (reinstall, credential reset, Keystore corruption) | **Never** silently create a new DB. App enters `RecoveryRequired` state: explain data is inaccessible; offer (a) restore from `.fitlog` backup (destructive, confirmed), (b) keep trying later. This is the documented recovery story — portable backups are the user-controlled recovery path (plan §12.1). |
 | Keystore key invalid and **no DB file** | Treat as first launch (fresh generate). |
 | Biometric enrollment change | Does not invalidate the wrap key (not set at generation); app lock (§10) re-enrollment is handled separately and never gates the DB key. |
-| Device migration | Android auto-backup is disabled (§14), so no device-bound key is ever copied. Migration path = `.fitlog` restore on the new device, where a fresh DB key is generated. |
+| Device migration | Android auto-backup is disabled (§13), so no device-bound key is ever copied. Migration path = `.fitlog` restore on the new device, where a fresh DB key is generated. |
 | SQLCipher open failure with valid key (corrupt file) | Same `RecoveryRequired` flow + integrity message; no destructive retry. |
 
 ### 9.3 Verification obligations (Task 2)
@@ -582,7 +582,7 @@ The format above (magic, fixed offsets, KDF params, GCM AAD convention, JSON sch
   - `liftlog_sets.csv` — one row per set: `session_id, session_name, session_date, exercise_id, exercise_name, exercise_type, weight_convention, set_number, target_rep_min, target_rep_max, weight_kg, actual_reps, is_warmup, is_completed, rir, notes`.
   - `liftlog_bodyweight.csv` — `measurement_id, measured_at, weight_kg, notes`.
   - `liftlog_exercises.csv`, `liftlog_routines.csv` (+ routine-exercise rows with a `routine_exercises` section file if needed — finalized in Task 7 against real data).
-- All exports go through SAF (§13); temp files are avoided entirely (stream to the user-chosen URI).
+- All exports go through SAF (§14); temp files are avoided entirely (stream to the user-chosen URI).
 
 ---
 
