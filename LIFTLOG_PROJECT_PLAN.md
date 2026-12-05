@@ -9,7 +9,7 @@
 **Platform:** Android  
 **Primary language:** Kotlin  
 **UI:** Jetpack Compose + Material 3  
-**Minimum Android version:** Android 6.0 (API 23), subject to dependency compatibility validation  
+**Minimum Android version:** Android 7.0 (API 24) — approved decision D1 (2026-12-05), superseding the original API 23 requirement after dependency-compatibility validation found the current Compose/Navigation/DataStore/Biometric/Vico stack requires API 24 (see §27/§28 and `ARCHITECTURE.md` §2.3)  
 **Initial user's test device:** Android 12  
 **Data model:** Local-first, offline-capable  
 **Working rule:** Implement one milestone at a time. Build, test, review, and commit each milestone before proceeding.
@@ -137,13 +137,13 @@ Do not use:
 
 ### 4.1 Android versions
 
-- **Minimum SDK: API 23 (Android 6.0).**
+- **Minimum SDK: API 24 (Android 7.0)** — per approved decision D1 (2026-12-05; `LIFTLOG_APPROVAL_AND_TASK1_PROMPT.md`). This supersedes the original API 23 requirement: the review audit (AAR-manifest-verified) found the current Compose UI 1.13.x, Navigation Compose 2.10.x, DataStore 1.3.0, Biometric 1.4.0, and Vico 3.4.0 stack all require API 24; the product owner approved the all-latest stack at minSdk 24 (Stack A, `ARCHITECTURE.md` §2.3). Do not target API 23.
 - The application must run on the user's Android 12 device.
 - Use the latest stable `compileSdk` and `targetSdk` available in the development environment, unless a documented compatibility or build constraint prevents it.
 - Do not confuse `minSdk`, `compileSdk`, and `targetSdk`. A recent target SDK must not accidentally raise the minimum supported Android version.
 - Validate the minimum SDK requirements of every dependency before adding it.
-- If a required dependency does not support API 23, investigate a maintained alternative and document the trade-off before changing the minimum SDK.
-- Test API 23 compatibility where an emulator is available, plus Android 12 on a representative emulator or physical device.
+- If a required dependency does not support API 24, investigate a maintained alternative and document the trade-off before changing the minimum SDK.
+- Test minimum-SDK (API 24) compatibility where an emulator is available, plus Android 12 on a representative emulator or physical device.
 
 ### 4.2 Preferred stack
 
@@ -859,19 +859,19 @@ Then STOP and wait for the user's next instruction. Do not begin the next task i
 
 ## 17. Overall status dashboard
 
-**Current project state:** `TASK 0 REVIEW COMPLETE — AWAITING USER APPROVAL + DECISION D1 (MINIMUM SDK)`
-**Current task:** `TASK 0 — ARCHITECTURE AND TECHNICAL PLANNING`
-**User approval required before implementation:** `YES`
-**Current approved architecture:** `PENDING`
-**Architecture document:** `ARCHITECTURE.md` (repository root) — DRAFT created 2026-12-05, fully reviewed and corrected 2026-12-05 UTC per `LIFTLOG_ARCHITECTURE_REVIEW_PROMPT.md`
-**Last updated:** `2026-12-05 UTC (= 2026-12-04 US Pacific)` — architecture review completed; review found that current Compose UI 1.13.x / Navigation 2.10.x / DataStore 1.3.0 / Biometric 1.4.0 / Vico 3.4.0 all require minSdk 24, conflicting with this plan's minSdk 23 requirement → escalated as user decision **D1** (see `ARCHITECTURE.md` §2.3/§18). Task 1 remains BLOCKED.
+**Current project state:** `TASK 0 APPROVED — EXECUTING TASK 1 (PROJECT FOUNDATION AND DESIGN SYSTEM)`
+**Current task:** `TASK 1 — PROJECT FOUNDATION AND DESIGN SYSTEM`
+**User approval required before implementation:** `NO — APPROVED 2026-12-05` (`LIFTLOG_APPROVAL_AND_TASK1_PROMPT.md`: D1–D5 approved exactly as specified; Task 1 authorized only)
+**Current approved architecture:** `APPROVED` (D2, 2026-12-05) — the corrected, review-audited version
+**Architecture document:** `ARCHITECTURE.md` (repository root) — DRAFT created 2026-12-05, fully reviewed and corrected 2026-12-05 UTC per `LIFTLOG_ARCHITECTURE_REVIEW_PROMPT.md`, **APPROVED 2026-12-05** with decisions D1–D5 recorded (§0/§18/§19)
+**Last updated:** `2026-12-05 UTC (= 2026-12-04 US Pacific)` — product owner approved Task 0 and decisions **D1 (Option A: minSdk 24 / Stack A)**, **D2 (architecture approved)**, **D3 (`com.liftlog.app`)**, **D4 (Argon2id parameters + reader ceilings)**, **D5 (device-auth-only app lock)** via `LIFTLOG_APPROVAL_AND_TASK1_PROMPT.md`. Task 0 → APPROVED; Task 1 unblocked and authorized (Task 1 only — no Task 2 work in this session). Task 1 preflight found no JDK/Android SDK on the host (KI-1); user approved user-level toolchain installation. Toolchain/dependency build verification is still required per the approval (⚠️ items in `ARCHITECTURE.md` remain unverified until built).
 
 ### Milestone overview
 
 | Task | Name | Status | Commit |
 |---|---|---|---|
-| 0 | Architecture and technical planning | `WAITING FOR USER APPROVAL` | `0eb5a71` |
-| 1 | Project foundation and design system | `BLOCKED: approval of Task 0` | — |
+| 0 | Architecture and technical planning | `COMPLETE — APPROVED 2026-12-05 (D1–D5)` | `0eb5a71` (+ review `a8cf2cb`, `fe87c89`) |
+| 1 | Project foundation and design system | `IN PROGRESS — authorized 2026-12-05` | — |
 | 2 | Database and persistence foundation | `BLOCKED: Task 1` | — |
 | 3 | Exercise library and workout routines | `BLOCKED: Task 2` | — |
 | 4 | Active workout and set logging | `BLOCKED: Task 3` | — |
@@ -972,7 +972,7 @@ Create or adapt the Android application foundation and implement the navigation 
 ### Requirements
 
 - Kotlin + Jetpack Compose + Material 3.
-- minSdk 23.
+- minSdk 24 (per approved decision D1, 2026-12-05; supersedes the original minSdk 23 requirement).
 - Current stable compile/target SDK, subject to verified toolchain compatibility.
 - Gradle wrapper committed to repository.
 - Navigation destinations: Home, Train, Progress, History, Settings.
@@ -997,8 +997,8 @@ Retro may remain unimplemented at this stage, but the theme architecture must ac
 - [ ] System appearance mode works where supported.
 - [ ] Theme preference survives app restart.
 - [ ] Layout remains usable on Android 12.
-- [ ] minSdk remains API 23.
-- [ ] No unapproved dependency requires a higher minSdk.
+- [ ] minSdk is API 24 as approved in D1 (no API 23 targeting).
+- [ ] No unapproved dependency requires a higher minSdk than 24 (Stack A, `ARCHITECTURE.md` §2.3).
 - [ ] README contains actual, tested build/run commands.
 - [ ] Relevant automated tests pass.
 - [ ] Git checkpoint committed after verification.
@@ -1038,7 +1038,7 @@ Do not implement portable backup in this task, but preserve the separation betwe
 - [ ] Foreign-key and transaction behavior is tested.
 - [ ] Migration tests cover schema changes introduced so far.
 - [ ] Historical data design is independent of mutable routines.
-- [ ] API 23 compatibility issues are addressed/documented.
+- [ ] Minimum-SDK (API 24 per approved D1) compatibility issues are addressed/documented.
 - [ ] Relevant unit/instrumentation tests pass.
 - [ ] Build succeeds.
 - [ ] Git checkpoint committed after verification.
@@ -1337,31 +1337,34 @@ Record decisions that affect architecture, stored data, security, portability, o
 | 2026-12-04 | Modern Utility is default visual style; Retro Gym Logbook is optional | One component/layout system with two token sets avoids maintaining two apps | User requested |
 | 2026-12-04 | Local-first; portable passphrase-encrypted backup | Avoid account/cloud dependency and device-bound migration problem | User requested |
 | 2026-12-04 | One milestone at a time, with verified Git checkpoints | Reduce large untested changes and make rollback/review practical | User requested |
-| 2026-12-05 | Toolchain: AGP 9.5.3, Gradle wrapper 9.6.0, JDK 17, Kotlin 2.5.0, compileSdk/targetSdk 37 (fallback 36), minSdk 23, Compose BOM 2026.12.00 | Versions verified against Google/Maven Central metadata and AGP 9.5 official release notes; KSP pairing for Kotlin 2.5.0 unresolved (risk R1) | Pending Task 0 approval |
-| 2026-12-05 | SQLCipher via `net.zetetic:sqlcipher-android` 4.21.0 (official successor), Room `SupportOpenHelperFactory` integration | Legacy `android-database-sqlcipher` is officially deprecated and lacks 16KB-page support; new library documents minSdk 23 | Pending Task 0 approval |
-| 2026-12-05 | DB key: 32-byte random key wrapped by Android Keystore AES-256-GCM key; `RecoveryRequired` state on key loss; never silently create a new DB over an existing file | Plan §12.1 recovery story; portable `.fitlog` is the user-controlled recovery path | Pending Task 0 approval |
-| 2026-12-05 | `.fitlog` v1: fixed-offset header (magic "LFTLOG", versioned KDF/cipher ids, salt, Argon2id params 64 MiB/t=3/p=1, nonce) as GCM AAD + AES-256-GCM-encrypted JSON payload (schema `liftlog-backup-v1`) | Passphrase-only, device-independent, cross-platform implementable from the spec alone; Phaser rejected (not on Maven Central) in favor of Bouncy Castle 1.87 Argon2id | Pending Task 0 approval (KDF parameters need explicit user confirmation) |
-| 2026-12-05 | Charts: Vico `com.patrykandpatrick.vico:compose-m3` 3.4.0 | Compose-native, multi-series + markers supported; minSdk NOT yet verified (risk R5) | Pending Task 0 approval |
-| 2026-12-05 | Single `:app` module with package-level boundaries; manual DI (`AppContainer`); no Hilt/Koin/WorkManager | Plan: small maintainable dependency set, pragmatic boundaries, avoid overengineering | Pending Task 0 approval |
-| 2026-12-05 | Historical display: exercises are never deleted (archive-only, RESTRICT FKs); exercise renames propagate via live join; routines fully decoupled from sessions (`routine_id` provenance-only + `routine_name_snapshot`; set target ranges copied at creation) | Satisfies plan §6.3/§10 historical-independence rules; frozen-name snapshot deferred as a migration option | Pending Task 0 approval |
-| 2026-12-05 | `android:allowBackup="false"` + fully-excluding backup/data-extraction rules; `.fitlog` is the only supported cross-device migration path | Prevents copying a device-bound encrypted DB that cannot be decrypted elsewhere (plan §12.3); OEM image-level clone tools documented as a limitation | Pending Task 0 approval |
-| 2026-12-05 | Review audit (2026-12-05 02:51–04:30 UTC = 2026-12-04 18:51–20:30 US Pacific): two candidate dependency stacks documented instead of silently resolving the minSdk conflict — Stack A (minSdk 24, all-latest) vs Stack B (minSdk 23, pinned: Compose BOM 2026.09.00, Navigation 2.9.8, DataStore 1.2.1, Vico compose-android 3.2.3, Biometric 1.1.0); escalated as user decision D1 | AAR-manifest verification showed Compose UI 1.13.1, Navigation 2.10.2, DataStore 1.3.0, Biometric 1.4.0, Vico 3.4.0 all declare minSdk 24; plan §4.1 reserves minimum-SDK changes to the user | **Pending user decision (D1)** |
+| 2026-12-05 | Toolchain: AGP 9.5.3, Gradle wrapper 9.6.0, JDK 17, Kotlin 2.5.0, compileSdk/targetSdk 37 (fallback 36), minSdk 24 (per D1 approved 2026-12-05; originally recorded as 23), Compose BOM 2026.12.00 | Versions verified against Google/Maven Central metadata and AGP 9.5 official release notes; KSP pairing for Kotlin 2.5.0 unresolved (risk R1) | Approved 2026-12-05 (D2) |
+| 2026-12-05 | SQLCipher via `net.zetetic:sqlcipher-android` 4.21.0 (official successor), Room `SupportOpenHelperFactory` integration | Legacy `android-database-sqlcipher` is officially deprecated and lacks 16KB-page support; new library documents minSdk 23 | Approved 2026-12-05 (D2) |
+| 2026-12-05 | DB key: 32-byte random key wrapped by Android Keystore AES-256-GCM key; `RecoveryRequired` state on key loss; never silently create a new DB over an existing file | Plan §12.1 recovery story; portable `.fitlog` is the user-controlled recovery path | Approved 2026-12-05 (D2) |
+| 2026-12-05 | `.fitlog` v1: fixed-offset header (magic "LFTLOG", versioned KDF/cipher ids, salt, Argon2id params 64 MiB/t=3/p=1, nonce) as GCM AAD + AES-256-GCM-encrypted JSON payload (schema `liftlog-backup-v1`) | Passphrase-only, device-independent, cross-platform implementable from the spec alone; Phaser rejected (not on Maven Central) in favor of Bouncy Castle 1.87 Argon2id | Approved 2026-12-05 — D2 (architecture) + D4 (KDF parameters explicitly confirmed) |
+| 2026-12-05 | Charts: Vico `com.patrykandpatrick.vico:compose-m3` 3.4.0 | Compose-native, multi-series + markers supported; minSdk NOT yet verified (risk R5) | Approved 2026-12-05 (D2) |
+| 2026-12-05 | Single `:app` module with package-level boundaries; manual DI (`AppContainer`); no Hilt/Koin/WorkManager | Plan: small maintainable dependency set, pragmatic boundaries, avoid overengineering | Approved 2026-12-05 (D2) |
+| 2026-12-05 | Historical display: exercises are never deleted (archive-only, RESTRICT FKs); exercise renames propagate via live join; routines fully decoupled from sessions (`routine_id` provenance-only + `routine_name_snapshot`; set target ranges copied at creation) | Satisfies plan §6.3/§10 historical-independence rules; frozen-name snapshot deferred as a migration option | Approved 2026-12-05 (D2) |
+| 2026-12-05 | `android:allowBackup="false"` + fully-excluding backup/data-extraction rules; `.fitlog` is the only supported cross-device migration path | Prevents copying a device-bound encrypted DB that cannot be decrypted elsewhere (plan §12.3); OEM image-level clone tools documented as a limitation | Approved 2026-12-05 (D2) |
+| 2026-12-05 | Review audit (2026-12-05 02:51–04:30 UTC = 2026-12-04 18:51–20:30 US Pacific): two candidate dependency stacks documented instead of silently resolving the minSdk conflict — Stack A (minSdk 24, all-latest) vs Stack B (minSdk 23, pinned: Compose BOM 2026.09.00, Navigation 2.9.8, DataStore 1.2.1, Vico compose-android 3.2.3, Biometric 1.1.0); escalated as user decision D1 | AAR-manifest verification showed Compose UI 1.13.1, Navigation 2.10.2, DataStore 1.3.0, Biometric 1.4.0, Vico 3.4.0 all declare minSdk 24; plan §4.1 reserves minimum-SDK changes to the user | **RESOLVED 2026-12-05 — D1 approved: Option A (minSdk 24, Stack A)** |
 | 2026-12-05 | Toolchain correction: AGP 9.5.3 built-in Kotlin (no `kotlin-android` plugin); KGP **2.5.0** aligned via compose/serialization plugin declarations (official AGP 9 mechanism); KSP **2.3.15** (version-independent since KSP 2.3.0) | No Kotlin-2.5-paired KSP exists on Maven Central; AGP-default KGP 2.2.10 cannot read Vico 3.2.3+ metadata (Kotlin 2.3-generation); combination build-verification is Task 1's first action (fallback ladder in ARCHITECTURE.md R1) | Engineering decision (documented; untested — no JDK/SDK on host) |
 | 2026-12-05 | Charts: Vico **`compose-android`** core artifact (not `compose-m3`), themed via LiftLog tokens; version follows D1 (3.4.0 Stack A / 3.2.3 Stack B) | `compose-m3` pulls JetBrains CMP Material3 alongside AndroidX Material3 (parallel theming stacks); minSdk verified per version from AARs | Engineering decision (documented) |
-| 2026-12-05 | Biometric policy: Stack A → `androidx.biometric:1.4.0`; Stack B → `1.1.0` (minSdk 14, AAR-verified) with platform-API fallback; no app-specific PIN; app lock is UI-level gating only with device-credential fallback and anti-lock-out rules | 1.4.0 AAR declares minSdk 24; plan §12.2 requires safe fallbacks on API 23 → current | Pending user confirmation (D5) |
-| 2026-12-05 | `.fitlog` reader-side KDF ceilings (reject m > 256 MiB, t > 10, p > 4), passphrase = UTF-8 exactly-as-typed (documented for cross-platform determinism), BC DoS properties configured, crypto artifact switched to `bcprov-jdk15to18:1.87` | Hostile-backup DoS protection on oldest devices; key-derivation reproducibility; safer bytecode target for API 23 | Pending user confirmation (D4) |
+| 2026-12-05 | Biometric policy: Stack A → `androidx.biometric:1.4.0`; Stack B → `1.1.0` (minSdk 14, AAR-verified) with platform-API fallback; no app-specific PIN; app lock is UI-level gating only with device-credential fallback and anti-lock-out rules | 1.4.0 AAR declares minSdk 24; plan §12.2 requires safe fallbacks on API 23 → current | Approved 2026-12-05 (D5) |
+| 2026-12-05 | `.fitlog` reader-side KDF ceilings (reject m > 256 MiB, t > 10, p > 4), passphrase = UTF-8 exactly-as-typed (documented for cross-platform determinism), BC DoS properties configured, crypto artifact switched to `bcprov-jdk15to18:1.87` | Hostile-backup DoS protection on oldest devices; key-derivation reproducibility; safer bytecode target for API 23 | Approved 2026-12-05 (D4) |
+| 2026-12-05 | **Task 0 approval + decisions D1–D5** per `LIFTLOG_APPROVAL_AND_TASK1_PROMPT.md`: **D1 = Option A, minSdk 24** (Stack A selected; Stack B rejected; API 23 not targeted; Android 12 must work); **D2 = architecture APPROVED** (the corrected, review-audited `ARCHITECTURE.md`, not earlier drafts); **D3 = applicationId `com.liftlog.app`**; **D4 = Argon2id t=3 / m=64 MiB / p=1 with reader ceilings (m ≤ 256 MiB, t ≤ 10, p ≤ 4) approved as documented** — no changes to cryptographic parameters or format semantics without documented compatibility impact and fresh approval; **D5 = device-authentication-only app lock** — supported biometrics and/or device credential, no separate LiftLog PIN, availability re-checked, lock disabled (never blocking app access) if neither is available, database encryption independent of app lock. **Task 1 authorized only**; approval does not pre-empt build verification of the dependency combination | All prior "Pending" rows in this log are approved as of this date. MinSdk references updated consistently to API 24 across this plan (header, §4.1, Tasks 1–2, §28, §31) and `ARCHITECTURE.md` (§0, §1, §2.1–§2.4, §3, §4.2, §10, §16, §17–§19) | **Product owner approval (authoritative)** |
 
 ## 28. Open decisions / items requiring user input
 
 Add only decisions that genuinely require user input. Do not use this section to defer ordinary engineering choices.
 
+**All items below were resolved by product-owner approval on 2026-12-05 (`LIFTLOG_APPROVAL_AND_TASK1_PROMPT.md`); recorded in §27. No open user-input items remain.**
+
 | Item | Why input is needed | Options / recommendation | Status |
 |---|---|---|---|
-| **D1 — Minimum SDK (BLOCKING)** | Review audit found Compose UI 1.13.1, Navigation 2.10.2, DataStore 1.3.0, Biometric 1.4.0, and Vico 3.4.0 all declare **minSdk 24** (AAR-manifest-verified 2026-12-05), conflicting with this plan's minSdk 23 requirement; plan §4.1 reserves minimum-SDK changes to the user | **Option A:** minSdk 24 — all-latest coherent stack; drops only Android 6.0; Android 12 device unaffected. **Option B:** minSdk 23 — verified pinned stack (Compose BOM 2026.09.00, Navigation 2.9.8, DataStore 1.2.1, Vico 3.2.3, Biometric 1.1.0) at the cost of five libraries 1–4 versions behind. Full detail: `ARCHITECTURE.md` §2.3. **Recommendation: Option B if a real Android 6.0 device must be supported; otherwise Option A.** Task 1 must not start until resolved | `PENDING` |
-| D2 — Task 0 architecture approval | Required before application code begins | Review `ARCHITECTURE.md` (DRAFT, reviewed/corrected 2026-12-05) and the review approval package in the session report | `PENDING` |
-| D3 — `applicationId` for the app | Permanent once the app is installed | Recommendation: `com.liftlog.app`; user may supply their own before Task 1 | `PENDING` |
-| D4 — Backup KDF parameters (Argon2id 64 MiB / t=3 / p=1) + reader-side ceilings (256 MiB / t=10 / p=4) | Security-vs-device-performance trade-off baked into `.fitlog` v1; ceilings protect against malicious backups | Recommendation: keep; stronger settings require a format-version discussion before implementation | `PENDING` |
-| D5 — App-lock fallback policy | Security policy choice | Recommendation: no app-specific PIN; disable lock on devices with neither biometrics nor a device credential; UI-level gating only, never a data lock-out (`ARCHITECTURE.md` §10) | `PENDING` |
+| **D1 — Minimum SDK (BLOCKING)** | Review audit found Compose UI 1.13.1, Navigation 2.10.2, DataStore 1.3.0, Biometric 1.4.0, and Vico 3.4.0 all declare **minSdk 24** (AAR-manifest-verified 2026-12-05), conflicting with this plan's minSdk 23 requirement; plan §4.1 reserves minimum-SDK changes to the user | **Option A:** minSdk 24 — all-latest coherent stack; drops only Android 6.0; Android 12 device unaffected. **Option B:** minSdk 23 — verified pinned stack (Compose BOM 2026.09.00, Navigation 2.9.8, DataStore 1.2.1, Vico 3.2.3, Biometric 1.1.0) at the cost of five libraries 1–4 versions behind. Full detail: `ARCHITECTURE.md` §2.3. **Recommendation: Option B if a real Android 6.0 device must be supported; otherwise Option A.** Task 1 must not start until resolved | **RESOLVED 2026-12-05 — Option A approved (minSdk 24, Stack A); Stack B rejected; Task 1 authorized** |
+| D2 — Task 0 architecture approval | Required before application code begins | Review `ARCHITECTURE.md` (DRAFT, reviewed/corrected 2026-12-05) and the review approval package in the session report | **RESOLVED 2026-12-05 — APPROVED (D2), corrected review-audited version; Task 1 authorized only** |
+| D3 — `applicationId` for the app | Permanent once the app is installed | Recommendation: `com.liftlog.app`; user may supply their own before Task 1 | **RESOLVED 2026-12-05 — `com.liftlog.app` approved (D3)** |
+| D4 — Backup KDF parameters (Argon2id 64 MiB / t=3 / p=1) + reader-side ceilings (256 MiB / t=10 / p=4) | Security-vs-device-performance trade-off baked into `.fitlog` v1; ceilings protect against malicious backups | Recommendation: keep; stronger settings require a format-version discussion before implementation | **RESOLVED 2026-12-05 — approved as documented, including reader ceilings (D4)** |
+| D5 — App-lock fallback policy | Security policy choice | Recommendation: no app-specific PIN; disable lock on devices with neither biometrics nor a device credential; UI-level gating only, never a data lock-out (`ARCHITECTURE.md` §10) | **RESOLVED 2026-12-05 — device-authentication-only approved (D5); no LiftLog PIN; lock disabled (never blocking access) if no biometric/device credential available; DB encryption independent** |
 
 ## 29. Known issues and limitations
 
@@ -1369,11 +1372,11 @@ Record confirmed issues only. Include severity, affected area, reproduction deta
 
 | ID | Severity | Issue | Status |
 |---|---|---|---|
-| KI-1 | Medium (blocks builds) | Development machine has no JDK, Android SDK, Gradle, or emulator installed (inspected 2026-12-05). No build/test/lint/device check can run until Task 1 provisioning. | Open — Task 1 prerequisite |
+| KI-1 | Medium (blocks builds) | Development machine has no JDK, Android SDK, Gradle, or emulator installed (inspected 2026-12-05). No build/test/lint/device check can run until Task 1 provisioning. | In progress — user approved user-level toolchain installation 2026-12-05 (Homebrew openjdk@17 + Android cmdline-tools + sdkmanager packages); completion and build verification recorded in Task 1 session history |
 | KI-2 | Medium | No KSP release paired with Kotlin 2.5.0 exists on Maven Central; review selected version-independent KSP 2.3.15 + KGP 2.5.0 (aligned via compose/serialization plugin declarations), but the combination is not build-verified (no JDK/SDK on host). | Open — Task 1 first-action verification; fallback ladder in `ARCHITECTURE.md` R1 |
-| KI-4 | **High (blocks Task 1)** | Compose UI 1.13.x, Navigation 2.10.x, DataStore 1.3.0, Biometric 1.4.0, and Vico 3.4.0 all declare minSdk 24 (AAR-verified 2026-12-05), conflicting with the plan's minSdk 23 requirement. | Open — user decision D1 (plan §28; `ARCHITECTURE.md` §2.3/§18); both candidate stacks fully specified and verified |
-| KI-5 | Low | `androidx.biometric` 1.4.0 requires API 24; Stack B would use 1.1.0 (minSdk 14, ~2021 release, stable core API surface) with a documented platform-API fallback. | Open — verify at Task 7 |
-| KI-3 | Low | No official ARM64 API-23 emulator image is expected to exist; API-23 runtime verification may require an x86_64 emulator/host or physical device. If impossible, it will be reported NOT RUN with reason per plan rules. | Open — tracked as R6 in `/ARCHITECTURE.md` §17 |
+| KI-4 | ~~High (blocked Task 1)~~ | Compose UI 1.13.x, Navigation 2.10.x, DataStore 1.3.0, Biometric 1.4.0, and Vico 3.4.0 all declare minSdk 24 (AAR-verified 2026-12-05), conflicting with the plan's original minSdk 23 requirement. | **RESOLVED 2026-12-05 — D1 approved: Option A (minSdk 24, Stack A); Stack B rejected. Plan and `ARCHITECTURE.md` updated consistently to API 24** |
+| KI-5 | Low | `androidx.biometric` 1.4.0 requires API 24. | Resolved by D1 — Stack A uses 1.4.0 (minSdk 24 matches the app minimum); runtime behavior still to be verified at Task 7 |
+| KI-3 | Low | Minimum-SDK emulator availability on this Apple-Silicon host (now API 24 per D1; originally framed as API-23, where no official ARM64 image was expected). If no suitable image runs here, minimum-API runtime verification will be reported NOT RUN with reason per plan rules. | Open — tracked as R6 in `/ARCHITECTURE.md` §17 |
 
 ## 30. Session and milestone history
 
@@ -1388,7 +1391,7 @@ Append one concise entry per completed or blocked development session. Do not de
 ## 31. Final release checklist
 
 - [ ] Product requirements implemented or explicitly deferred with user approval.
-- [ ] API 23 minimum verified against dependencies and manifest.
+- [ ] API 24 minimum (per approved D1) verified against dependencies and manifest.
 - [ ] Android 12 use tested.
 - [ ] Core workout logging tested end to end.
 - [ ] Rep-range chart calculations validated against known datasets.
