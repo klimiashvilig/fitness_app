@@ -870,7 +870,7 @@ Then STOP and wait for the user's next instruction. Do not begin the next task i
 
 | Task | Name | Status | Commit |
 |---|---|---|---|
-| 0 | Architecture and technical planning | `WAITING FOR USER APPROVAL` | — |
+| 0 | Architecture and technical planning | `WAITING FOR USER APPROVAL` | `0eb5a71` |
 | 1 | Project foundation and design system | `BLOCKED: approval of Task 0` | — |
 | 2 | Database and persistence foundation | `BLOCKED: Task 1` | — |
 | 3 | Exercise library and workout routines | `BLOCKED: Task 2` | — |
@@ -1374,7 +1374,7 @@ Append one concise entry per completed or blocked development session. Do not de
 | Date | Task | Result | Build / tests | Git commit | Notes |
 |---|---|---|---|---|---|
 | 2026-12-04 | Initial specification | Project plan created; implementation not started | Not applicable | — | Awaiting Task 0 architecture planning |
-| 2026-12-05 | Task 0 — Architecture and technical planning | `/ARCHITECTURE.md` created as DRAFT — AWAITING USER APPROVAL; covers all Section-15 areas. Dependency versions verified against Maven repository metadata and official docs (AGP 9.5.3, Kotlin 2.5.0, Compose BOM 2026.12.00, Room 2.8.5, sqlcipher-android 4.21.0, Vico 3.4.0, Bouncy Castle 1.87, DataStore 1.3.0, Biometric 1.4.0, Navigation 2.10.2, kotlinx-serialization 1.13.0). Legacy Zetetic SQLCipher library found deprecated; successor selected. Phaser found unavailable on Maven Central; Bouncy Castle Argon2id selected. Environment inspected: no JDK/Android SDK/Gradle/emulators installed (KI-1). No application source code or configuration created/changed. Task 0 → WAITING FOR USER APPROVAL; Task 1 remains blocked. README not created (none existed; no commands verifiable yet). | No builds/tests — documentation-only task; no Gradle project exists (NOT RUN, reason: environment/project absent) | — | User-input items recorded in plan §28 and `/ARCHITECTURE.md` §18 (applicationId, KDF params, app-lock fallback, approval). Pre-existing uncommitted documentation edits to this plan were preserved. |
+| 2026-12-05 | Task 0 — Architecture and technical planning | `/ARCHITECTURE.md` created as DRAFT — AWAITING USER APPROVAL; covers all Section-15 areas. Dependency versions verified against Maven repository metadata and official docs (AGP 9.5.3, Kotlin 2.5.0, Compose BOM 2026.12.00, Room 2.8.5, sqlcipher-android 4.21.0, Vico 3.4.0, Bouncy Castle 1.87, DataStore 1.3.0, Biometric 1.4.0, Navigation 2.10.2, kotlinx-serialization 1.13.0). Legacy Zetetic SQLCipher library found deprecated; successor selected. Phaser found unavailable on Maven Central; Bouncy Castle Argon2id selected. Environment inspected: no JDK/Android SDK/Gradle/emulators installed (KI-1). No application source code or configuration created/changed. Task 0 → WAITING FOR USER APPROVAL; Task 1 remains blocked. README not created (none existed; no commands verifiable yet). | No builds/tests — documentation-only task; no Gradle project exists (NOT RUN, reason: environment/project absent) | `0eb5a71` (docs commit; `c19c391` added .gitignore) | User-input items recorded in plan §28 and `/ARCHITECTURE.md` §18 (applicationId, KDF params, app-lock fallback, approval). Pre-existing uncommitted documentation edits to this plan were preserved. |
 
 ## 31. Final release checklist
 
