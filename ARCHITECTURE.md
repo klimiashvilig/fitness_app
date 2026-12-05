@@ -7,7 +7,8 @@
 | **Status** | `DRAFT — AWAITING USER APPROVAL` |
 | **Implements** | `LIFTLOG_PROJECT_PLAN.md` (revision of 2026-12-04), Task 0 deliverable |
 | **Created** | 2026-12-05 |
-| **Approval** | Pending. Task 1 must not begin until the user approves this document. |
+| **Reviewed** | Full re-verification audit per `LIFTLOG_ARCHITECTURE_REVIEW_PROMPT.md`, conducted 2026-12-05 02:51–04:30 UTC (= 2026-12-04 18:51–20:30 US Pacific, the user's local timezone). All dependency claims re-checked against primary sources, including direct AAR manifest inspection. Corrections applied in place; see §19 change history. |
+| **Approval** | Pending. Task 1 must not begin until the user approves this document. The review surfaced one new blocking decision (D1: minimum SDK — §18). |
 
 Verification legend used throughout:
 
@@ -57,43 +58,67 @@ All versions verified 2026-12-05 against `repo1.maven.org` / `dl.google.com` mav
 | Android Gradle Plugin | **9.5.3** | Google Maven metadata (latest stable; `9.6.0-alpha*` excluded) | ✅ |
 | Gradle (wrapper) | **9.6.0** | AGP 9.5 official release notes: min Gradle 9.6.0, default 9.6.0. (Current Gradle release is 9.9.3; 9.6.0 chosen as the AGP-blessed default.) | ✅ |
 | JDK | **17** | AGP 9.5 release notes: min/default JDK 17 | ✅ |
-| Kotlin | **2.5.0** | Maven Central metadata, latest stable | ✅ |
-| KSP | **TBD — pair with Kotlin 2.5.0** | No `2.5.0-*` KSP release appears in Maven Central metadata as of 2026-12-05. Must be resolved from KSP GitHub releases at Task 1 setup; if none exists, pin Kotlin to the latest version that has a KSP pairing. | ⚠️ |
+| Kotlin (KGP) | **2.5.0 via AGP built-in Kotlin** | AGP 9 enables **built-in Kotlin** by default; the `org.jetbrains.kotlin.android` plugin is **not** used (incompatible with the AGP 9 DSL). Declaring `org.jetbrains.kotlin.plugin.compose` / `org.jetbrains.kotlin.plugin.serialization` at ≥ 2.2.10 in the top-level plugins block makes Gradle align KGP to that version automatically (official "Migrate to built-in Kotlin" doc). Kotlin 2.5.0 is required to read the metadata of Vico 3.2.3 (Kotlin 2.3.21-generation) and 3.4.0 (2.4.21-generation); KGP 2.5.0 artifacts all verified present (POM HTTP 200: `kotlin-gradle-plugin`, `compose-compiler-gradle-plugin`, compose + serialization plugin markers). | ✅ mechanism documented / ⚠️ build-test pending (R1, R11) |
+| Compose compiler plugin | `org.jetbrains.kotlin.plugin.compose` **2.5.0** (+ `plugin.serialization` 2.5.0) | POM existence verified; doubles as the KGP-alignment declaration above | ✅ |
+| KSP | **2.3.15** (version-independent KSP) | Since KSP 2.3.0, KSP versions are no longer tied to a Kotlin version (AGP 9.6 migration doc, official). No Kotlin-2.5-paired (`2.5.0-*`) KSP exists on Maven Central (verified 2026-12-05; latest KSP is 2.3.15). AGP ≤ 9.5 only enforces a KSP *floor* (auto-upgrades anything below 2.2.10-2.0.2); declaring 2.3.15 explicitly is permitted. Room recommends KSP (KSP2 supported since Room 2.7.0-alpha13; official Room release notes). | ⚠️ combination must be build-verified as Task 1's first action (R1) |
 | compileSdk / targetSdk | **37** | AGP 9.5 release notes: "maximum API level that AGP 9.5 supports is API level 37". Confirm platform 37 installs cleanly in Task 1; fall back to 36 if unavailable as stable. minSdk stays **23** regardless. | ⚠️ (API level availability in SDK Manager) |
 | SDK Build-Tools | **36.0.0** (AGP default) | AGP 9.5 release notes | ✅ |
 
-### 2.2 Application dependencies
+### 2.2 Dependency verification evidence (review audit, 2026-12-05 02:51–04:30 UTC)
 
-| Dependency | Coordinate | Version | minSdk evidence | Status |
-|---|---|---|---|---|
-| Compose BOM | `androidx.compose:compose-bom` | **2026.12.00** | Google Maven metadata; Compose baseline is API 21+ | ✅ version / ✅ minSdk (baseline) |
-| Material 3 | `androidx.compose.material3:material3` (via BOM) | BOM-managed; latest stable standalone is 1.5.0 | Same Compose baseline | ✅ |
-| Navigation Compose | `androidx.navigation:navigation-compose` | **2.10.2** | Google Maven metadata (stable) | ✅ version / ⚠️ minSdk not separately checked (AndroidX baseline 21/23) |
-| Lifecycle (ViewModel, runtime-compose) | `androidx.lifecycle:lifecycle-viewmodel-compose`, `lifecycle-runtime-compose` | **2.11.1** | Google Maven metadata (stable) | ✅ version / ⚠️ minSdk not separately checked |
-| Room | `androidx.room:room-runtime`, `room-ktx`, `room-compiler` (KSP) | **2.8.5** | Google Maven metadata (stable) | ✅ version / ⚠️ exact SQLCipher driver API for 2.8.x confirmed in Task 2 |
-| androidx.sqlite | `androidx.sqlite:sqlite` | **2.7.1** | Google Maven metadata (stable); SQLCipher README pairs `sqlite:2.7.0` with its Room-2 integration | ✅ |
-| SQLCipher for Android | `net.zetetic:sqlcipher-android` | **4.21.0** | Official README: **API 23+**, ABIs armeabi-v7a/x86/x86_64/arm64-v8a; Room 2 integration via `SupportOpenHelperFactory` (`.openHelperFactory(...)`) | ✅ (README, github.com/sqlcipher/sqlcipher-android) |
-| DataStore Preferences | `androidx.datastore:datastore-preferences` | **1.3.0** | Google Maven metadata (stable) | ✅ version / ⚠️ minSdk not separately checked |
-| Biometric | `androidx.biometric:biometric` | **1.4.0** | Google Maven metadata (stable) | ✅ version / ⚠️ minSdk not separately checked (androidx.biometric historically 21+; confirm in Task 7) |
-| Charts | `com.patrykandpatrick.vico:compose-m3` (Vico) | **3.4.0** (new `com.patrykandpatrick.vico` group; old `com.patrykandpatryk.vico` group topped out at 2.2.0) | Maven Central metadata | ✅ version / ⚠️ **minSdk NOT verified** — confirm via AAR manifest inspection or repo config in Task 6 |
-| Serialization | `org.jetbrains.kotlinx:kotlinx-serialization-json` | **1.13.0** | Maven Central metadata (stable); pure-Kotlin/JVM, runs on Android | ✅ version / ⚠️ API-23 runtime check in Task 2 smoke test |
-| Coroutines | `org.jetbrains.kotlinx:kotlinx-coroutines-android` | **1.11.0** | Maven Central metadata (stable) | ✅ version |
-| Crypto (Argon2id KDF) | `org.bouncycastle:bcprov-jdk18on` | **1.87** | Maven Central metadata (stable); pure-Java provider, provides `Argon2BytesGenerator` (Argon2id). AES-256-GCM itself uses the **platform** `javax.crypto` (available since API 19), not Bouncy Castle. | ✅ version / ⚠️ API-23 runtime behavior of BC 1.87 to be smoke-tested in Task 7 |
-| Coroutines test / JUnit / Turbine / MockK | test-only | resolve at Task 2 | — | ⚠️ |
+Method: latest **stable** versions from `maven-metadata.xml` (repo1.maven.org / dl.google.com, pre-releases excluded). **minSdk values were read directly from downloaded AAR `AndroidManifest.xml` files** — primary-source evidence, stronger than documentation claims. Room minSdk from official AndroidX release notes; SQLCipher from its official README plus AAR inspection; Bouncy Castle Argon2id confirmed in bc-java source; Kotlin plugin artifacts confirmed by POM existence (HTTP 200).
 
-Explicitly **rejected**:
+| Dependency | Coordinate / version | minSdk evidence (AAR manifest unless noted) | Status |
+|---|---|---|---|
+| Compose BOM (latest) | `androidx.compose:compose-bom:2026.12.00` → ui/foundation **1.13.1**, material3 **1.5.0** | `ui-android-1.13.1.aar`: **24** | ✅ verified / ⚠️ **blocks API 23** |
+| Compose BOM (pinned, Stack B) | `compose-bom:2026.09.00` → ui/foundation **1.12.1**, material3 **1.4.0** | `ui-android-1.12.1.aar`: **23** | ✅ verified |
+| Navigation Compose (latest) | `androidx.navigation:navigation-compose:2.10.2` | AAR: **24** | ✅ / ⚠️ blocks API 23 |
+| Navigation Compose (pinned, Stack B) | `2.9.8` | AAR: **21** | ✅ verified |
+| DataStore (latest) | `androidx.datastore:datastore-preferences:1.3.0` | `-android` AAR: **24** | ✅ / ⚠️ blocks API 23 |
+| DataStore (pinned, Stack B) | `1.2.1` | AAR: **23** | ✅ verified |
+| Room | `androidx.room:room-runtime/-ktx/-compiler:2.8.5` (stable 2026-09-09) | Official release notes: minSdk **23** (raised from 21 in 2.8.0-rc02); Kotlin 2.0+; KSP recommended (KSP2 since 2.7.0-alpha13); `setDriver` API exists since 2.7.0, legacy SupportSQLite path still supported in 2.8.x | ✅ |
+| androidx.sqlite | `androidx.sqlite:sqlite:2.7.0` (the exact pairing documented by the SQLCipher README; 2.7.1 also stable) | AndroidX baseline | ✅ |
+| SQLCipher for Android | `net.zetetic:sqlcipher-android:4.21.0` | README: API 23+; AAR manifest: **23**; AAR contains `jni/{arm64-v8a,armeabi-v7a,x86,x86_64}/libsqlcipher.so` — all four ABIs verified from the artifact | ✅ fully verified |
+| Biometric (latest) | `androidx.biometric:biometric:1.4.0` | AAR: **24** | ✅ / ⚠️ blocks API 23 |
+| Biometric (pinned, Stack B) | `androidx.biometric:biometric:1.1.0` | AAR: **14** | ✅ verified (old — 2021, targetSdk 30 — but exposes the stable BiometricPrompt/BiometricManager surface needed here) |
+| Vico charts | `com.patrykandpatrick.vico:compose-android` — **3.4.0** (built with Kotlin stdlib 2.4.21, CMP 1.12.2) / **3.2.3** (stdlib 2.3.21) | `compose-m3-android` AARs: 3.0.0 → **23**, 3.2.3 → **23**, 3.4.0 → **24**; `compose-android-3.2.3.aar`: **23** | ✅ verified per version |
+| core-ktx | `androidx.core:core-ktx:1.19.1` | AAR: **23** | ✅ |
+| activity-compose | `androidx.activity:activity-compose:1.13.0` | AAR: **23** | ✅ |
+| Lifecycle | `androidx.lifecycle:lifecycle-runtime-compose` / `lifecycle-viewmodel-compose`: **2.11.1** | AAR: **23** | ✅ |
+| Serialization | `org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0` | Pure Kotlin/JVM | ✅ |
+| Coroutines | `org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0` | Pure JVM/Android | ✅ |
+| Crypto (Argon2id KDF) | `org.bouncycastle:bcprov-jdk15to18:1.87` | Pure Java, compiled to JDK 1.5–1.8 bytecode targets (the safest bytecode target for API 23 devices); `Argon2BytesGenerator` + `Argon2Parameters.ARGON2_id` / `ARGON2_VERSION_13` confirmed in bc-java source; BC enforces its own Argon2 memory/iteration ceilings via security properties (see §11.6). AES-256-GCM uses the **platform** `javax.crypto` (API 19+), not BC. | ✅ (API-23 runtime smoke test still scheduled for Task 7) |
+| Test-only (JUnit, coroutines-test, Turbine, MockK, androidx.test) | resolve at Task 2 | — | ⚠️ |
 
-| Candidate | Why rejected |
+Explicitly **rejected or not adopted**:
+
+| Candidate | Why |
 |---|---|
-| `net.zetetic:android-database-sqlcipher` (legacy) | **Officially deprecated** — superseded by `sqlcipher-android`; legacy library will not receive 16KB-page-size support (github.com/sqlcipher/android-database-sqlcipher, fetched 2026-12-05). |
-| `com.pinterest:phaser` (Argon2id) | **Not published on Maven Central** (404 on `com/pinterest/phaser/` and no matching search result, 2026-12-05); distribution channel unfindable → cannot verify maintenance or availability. Bouncy Castle chosen instead. |
-| MPAndroidChart / AndroidPlot | View-based (not Compose-native); would need `AndroidView` interop and diverge from the Compose-only UI. Vico is Compose-native and multiplatform. |
+| `net.zetetic:android-database-sqlcipher` (legacy) | **Officially deprecated** — superseded by `sqlcipher-android`; legacy will not receive 16KB-page-size support (github.com/sqlcipher/android-database-sqlcipher, fetched 2026-12-05). |
+| `com.pinterest:phaser` (Argon2id) | **Not published on Maven Central** (404 on `com/pinterest/phaser/`, no search match, 2026-12-05); availability/maintenance unverifiable. Bouncy Castle chosen instead. |
+| `bcprov-jdk18on` | Works, but `bcprov-jdk15to18` (same 1.87 source) targets older-JDK bytecode — strictly safer for API 23 devices. |
+| Vico `compose-m3` / `compose-m2` artifacts | They pull `org.jetbrains.compose.material3` (JetBrains CMP Material3) alongside our AndroidX Material3 — two parallel theming stacks. Use `compose-android` core + our own token adapter instead (chart colors/styles are passed explicitly). |
+| Vico **3.4.0** under Stack B | minSdk 24 (AAR-verified). Only usable under Stack A. |
+| Biometric **1.4.0** under Stack B | minSdk 24 (AAR-verified). Only usable under Stack A. |
+| `tools:overrideLibrary` manifest hack | Would compile but risks runtime crashes on API 23 — dishonest compatibility. Rejected. |
+| MPAndroidChart / AndroidPlot | View-based (not Compose-native); would need `AndroidView` interop. |
+| KGP 2.2.10 (AGP 9 built-in default) | Cannot read metadata from Vico 3.2.3+ (Kotlin 2.3/2.4-generation artifacts). The compose/serialization-plugin-2.5.0 alignment mechanism (§2.1) is the verified alternative. |
 | WorkManager | Not required by any core feature (rest timer is in-app). Added only if a future requirement genuinely needs it. |
 | Hilt/Koin DI | Single-module app; manual DI via an `AppContainer`/`ServiceLocator` keeps the dependency set small (plan: "prefer a small, maintainable dependency set", "avoid unnecessary architecture complexity"). |
 
-### 2.3 MinSdk compatibility gate
+### 2.3 Two candidate dependency stacks — pending decision D1 (minimum SDK, §18)
 
-`minSdk = 23`. Before any dependency is added in Tasks 1–7, its AAR manifest `minSdkVersion` must be inspected (or documented officially) and recorded here. The only dependency with native code is `sqlcipher-android` (minSdk 23 ✅ per official README). Everything else is pure Kotlin/Java/AndroidX.
+**Audit finding (material):** the current versions of five core dependencies declare **minSdk 24** — Compose UI 1.13.1 (BOM 2026.12.00), Navigation Compose 2.10.2, DataStore 1.3.0, Biometric 1.4.0, and Vico 3.4.0 (all AAR-manifest-verified). The plan mandates **minSdk 23** and (plan §4.1) requires that a dependency/minSdk conflict be documented with trade-offs and decided by the user before the minimum SDK changes. This is therefore escalated as **decision D1**, not silently resolved.
+
+**Stack A — minSdk 24 (Android 7.0, 2016):** all-latest verified versions (Compose BOM 2026.12.00, Navigation 2.10.2, DataStore 1.3.0, Biometric 1.4.0, Vico compose-android 3.4.0, Room 2.8.5, SQLCipher 4.21.0, core-ktx 1.19.1, activity-compose 1.13.0, lifecycle 2.11.1). Simplest, most current, longest-maintainable; drops only Android 6.0. The user's Android 12 target device is unaffected.
+
+**Stack B — minSdk 23 (preserves the plan requirement):** still-current core (core-ktx 1.19.1, activity-compose 1.13.0, lifecycle 2.11.1, Room 2.8.5, SQLCipher 4.21.0, androidx.sqlite 2.7.0) plus pinned: Compose BOM **2026.09.00** (ui 1.12.1, material3 1.4.0), Navigation **2.9.8**, DataStore **1.2.1**, Vico compose-android **3.2.3**, Biometric **1.1.0**. Every element is minSdk-23-compatible as of the audit date. Costs: five libraries run 1–4 versions behind; Biometric 1.1.0 is old (2021) although its needed API surface is stable; every future bump requires manifest re-verification; and transitive CMP wrappers inside Vico could pull androidx compose ≥ 1.13 under Stack B — check the Gradle resolution report in Tasks 1/6 (risk R5).
+
+**Recommendation:** Stack B if a real Android 6.0 device must be supported (it preserves the plan requirement with a fully verified set as of today); Stack A if Android 6.0 support is not actually needed (simpler, all-current). **D1 is a user decision; Task 1 must not choose it silently.**
+
+### 2.4 MinSdk compatibility gate
+
+Whichever stack D1 selects: every dependency's AAR manifest `minSdkVersion` is inspected (method in §2.2) and recorded before adoption — the audit precedent (Biometric 1.4.0 → 24, Compose 1.13 → 24, Navigation 2.10 → 24, DataStore 1.3 → 24) shows documentation claims alone are insufficient. The only dependency with native code is `sqlcipher-android` (minSdk 23 ✅, four ABIs ✅, verified from the artifact). Everything else is pure Kotlin/Java/AndroidX.
 
 ---
 
@@ -160,7 +185,7 @@ Boundary rules:
 
 ### 4.2 Navigation
 
-`androidx.navigation:navigation-compose` 2.10.2 with **type-safe routes** (kotlinx-serialization-based route objects, supported since Navigation 2.8 ✅). Bottom navigation bar with five destinations:
+`androidx.navigation:navigation-compose` — **2.10.2 under Stack A / 2.9.8 under Stack B** (see §2.3, decision D1) — with **type-safe routes** (kotlinx-serialization-based route objects, supported since Navigation 2.8 ✅). Bottom navigation bar with five destinations:
 
 `home` → `train` → `progress` → `history` → `settings`
 
@@ -419,11 +444,11 @@ Implemented in pure Kotlin (`ChartAggregator`) over rows loaded by an indexed SQ
 
 ### 9.1 Design
 
-- DB file: private app storage (`databases/liftlog.db`), opened through SQLCipher (`net.zetetic:sqlcipher-android` 4.21.0) via Room's `SupportOpenHelperFactory` (`.openHelperFactory(...)`) — the officially documented Room integration ✅. `System.loadLibrary("sqlcipher")` at startup.
+- DB file: private app storage (`databases/liftlog.db`), opened through SQLCipher (`net.zetetic:sqlcipher-android` 4.21.0, minSdk 23 + ABIs verified from the AAR, §2.2). The official README documents two Room integrations: the legacy path `SupportOpenHelperFactory(password.getBytes(UTF_8))` + `.openHelperFactory(...)` and the driver path `SQLCipherDriver(password, ...)` + `.setDriver(...)` (Room ≥ 2.7.0). Room 2.8.5 still supports the legacy path (official Room release notes). **Primary choice: `SupportOpenHelperFactory`** (exact pairing documented by the SQLCipher README with `androidx.sqlite:2.7.0`); the driver path is the documented fallback if Task 2 integration testing favors it. `System.loadLibrary("sqlcipher")` at startup.
 - **DB key**: 32 bytes from `SecureRandom`, generated once on first launch.
 - **Wrapping**: an AES-256-GCM key inside the **Android Keystore** (alias `liftlog_db_wrap_key`, `KeyGenParameterSpec`: AES/GCM/NoPadding, 256-bit, `setUserAuthenticationRequired(false)` — workout continuity must not require biometrics; `setInvalidatedByBiometricEnrollment(true)` is NOT set, so enrollment changes don't destroy the DB key).
 - **Storage of wrapped key**: `files/db_key.enc` (wrapped key bytes + 12-byte GCM IV + version byte), app-private storage. The plaintext DB key exists only in process memory. It is never logged, never written to DataStore/plaintext, never included in Android auto-backup (§14).
-- Open flow: `KeystoreKeyManager.unwrap()` → `byte[]` → `SupportOpenHelperFactory(key, clearPassphrase = false)`. (Kept for the process lifetime; SQLCipher re-keys per operation internally.)
+- Open flow: `KeystoreKeyManager.unwrap()` → `byte[]` → `SupportOpenHelperFactory(key)` (constructor as documented in the official README; no unverified parameters assumed). (Kept for the process lifetime; SQLCipher re-keys per operation internally.)
 
 ### 9.2 Lifecycle behaviors (the hard cases the plan demands)
 
@@ -448,11 +473,15 @@ Implemented in pure Kotlin (`ChartAggregator`) over rows loaded by an indexed SQ
 ## 10. App lock / biometrics (optional feature)
 
 - Preference `appLockEnabled` (DataStore). When enabled, the UI is gated by an opaque lock screen on cold start and on resume-after-background-beyond-threshold.
-- **Authentication order** (androidx.biometric 1.4.0):
-  1. `BiometricPrompt` with `BIOMETRIC_CLASS_STRONG_BIOMETRIC_ONLY | DEVICE_CREDENTIAL` allowed fallback where the platform supports it (API 28+ behavior);
-  2. API 23–27 / devices without biometric hardware: `KeyguardManager.confirmDeviceCredential` (device PIN/pattern/password, API 23+) as the primary gate;
-  3. Devices with **neither** biometrics nor a device credential: the lock option is disabled with an explanation (no custom PIN fallback — a custom PIN would be a weaker secret than the platform credential and adds lockout risk).
-- ⚠️ `androidx.biometric` minSdk and exact fallback matrix to be confirmed in Task 7 against official docs; API-23 emulator test mandatory.
+- **Library choice depends on decision D1 (§2.3):**
+  - **Stack A:** `androidx.biometric:biometric:1.4.0` (minSdk 24 ✅ = Stack A's minimum).
+  - **Stack B:** `androidx.biometric:biometric:1.1.0` (minSdk 14 ✅, AAR-verified). Old (2021, targetSdk 30) but exposes the stable BiometricPrompt/BiometricManager basics needed here. Documented fallback if API-23/12 runtime issues appear: a platform-only path — `KeyguardManager.confirmDeviceCredential` (API 23+) + platform `FingerprintManager` (API 23–27) / platform `BiometricPrompt` (API 28+) — with zero added dependencies.
+- **Authentication policy (identical under both stacks, API 23 → current):**
+  1. Strong biometrics when hardware + enrollment exist (BiometricPrompt strong class; device-credential fallback where the chosen library version supports allowed-authenticators — exact API matrix confirmed in Task 7).
+  2. Device credential (PIN/pattern/password) via `KeyguardManager.confirmDeviceCredential` (API 23+) as the universal fallback.
+  3. Devices with **neither** biometrics nor a device credential: the lock option is **disabled** with an explanation. **No app-specific PIN** — a custom PIN is a weaker secret than the platform credential, adds lockout risk and implementation burden, and buys nothing for UI gating.
+- **Enrollment changes / disabling biometrics:** every unlock re-checks `BiometricManager.canAuthenticate()` at prompt time; if biometrics became unavailable (enrollment removed, biometrics disabled in system settings), the flow automatically falls back to the device credential. The lock never depends on biometrics alone.
+- **No permanent lock-out:** app lock is **UI-level access control only** — it never gates database encryption or the data itself, and enabling it requires at least one working authentication method at that moment. Worst case (all auth methods later removed / credential forgotten): data remains on the device; recovery is via platform credential reset or reinstall + `.fitlog` restore — the same documented story as §9.2. UI copy must clearly distinguish the app lock from at-rest encryption (plan §12.2).
 - Optional `FLAG_SECURE` while locked (blurs recents preview of sensitive data; plan §12.6). Biometrics are access control, not encryption — never presented as a data-recovery mechanism.
 
 ---
@@ -537,6 +566,13 @@ Strict pipeline; **any** failure ⇒ live data untouched, specific error shown:
 
 The format above (magic, fixed offsets, KDF params, GCM AAD convention, JSON schema) is fully specified without reference to our code — sufficient for an independent Windows/macOS importer (future desktop tooling is out of scope for the app, plan §14, but the format must not block it).
 
+### 11.6 KDF parameter ceilings, passphrase handling, and upgrades
+
+- **Reader-side parameter ceilings (DoS protection):** the `.fitlog` reader **rejects** any file declaring `argon2MemoryKiB > 262144` (256 MiB), `iterations > 10`, or `parallelism > 4` **before** deriving any key — a malicious backup must not be able to force arbitrary memory/CPU consumption on the oldest supported device. Defense in depth: Bouncy Castle itself bounds Argon2 memory/iterations via the `org.bouncycastle.argon2.max_memory_exp` / iteration-ceiling security properties (confirmed in bc-java source); LiftLog sets these properties explicitly at startup.
+- **Passphrase handling:** the KDF input is the **UTF-8 encoding of the passphrase exactly as typed** — no trimming, no case folding, no Unicode normalization beyond what the input method produces. This is documented so independent importers can reproduce the derived key byte-for-byte. Passphrases are never logged and never persisted; the derived key lives only in memory for the duration of the backup/restore operation. A wrong passphrase fails at GCM authentication with a single generic error (no oracle beyond pass/fail).
+- **Writer-side sanity:** our writer always emits header params t=3, m=65536 KiB, p=1; the ceilings above constrain readers only. 64 MiB is a deliberately conservative mobile-friendly Argon2id setting; stronger settings are a future format-version decision (§18 D3), never a silent change.
+- **Upgrade policy:** changing algorithms or KDF parameters requires a new `kdfId`/`formatVersion` and an explicit upgrader; readers accept the union of documented versions and reject unknown ones (§11.4 step 2). Parameters recorded for a given `kdfId` are never reinterpreted.
+
 ---
 
 ## 12. JSON / CSV export design (plan §11.4)
@@ -597,7 +633,7 @@ Verification obligation (Task 7): manifest + rules XML reviewed against official
 | Target | Purpose | Status |
 |---|---|---|
 | Android 12 (API 31/32) emulator or the user's physical Android 12 device | Primary real-world target (plan §4.1) | ⚠️ Not yet available — must be provisioned before Task 4 |
-| API 23 emulator (minSdk) | Minimum-compatibility proof | ⚠️ **Risk**: no official ARM64 API-23 system image exists; on Apple-Silicon hosts this may require an x86_64 emulator (Intel host/CI) or a physical API-23 device. To be resolved in Task 1; if impossible, API 23 verification is reported as **NOT RUN** with reason, per plan rules — minSdk is still *set* to 23 and dependency-level compatibility is verified statically. |
+| API 23 emulator (Stack B minSdk; becomes API 24 under Stack A / decision D1) | Minimum-compatibility proof | ⚠️ **Risk**: no official ARM64 API-23 system image exists; on Apple-Silicon hosts this may require an x86_64 emulator (Intel host/CI) or a physical API-23 device. To be resolved in Task 1; if impossible, minimum-API verification is reported as **NOT RUN** with reason, per plan rules — dependency-level compatibility is verified statically from AAR manifests (§2.2/§2.4) regardless. |
 
 ### 16.3 Commands (to be created with the wrapper in Task 1; all currently ❌ NOT RUN — no project/JDK/SDK exists yet)
 
@@ -631,23 +667,29 @@ README.md will be created in Task 1 containing **only** commands verified in thi
 
 | # | Risk | Impact | Mitigation |
 |---|---|---|---|
-| R1 | KSP release compatible with Kotlin 2.5.0 not yet identifiable (§2.1) | Task 1 build setup blocked | Resolve from KSP GitHub releases at Task 1; fallback: pin Kotlin to latest KSP-paired version |
+| R1 | KSP 2.3.15 (version-independent) × KGP 2.5.0 × AGP 9.5.3 combination not build-tested (no JDK/SDK on this host) | Task 1 build setup blocked | Task 1's first action is a minimal build with this exact combination. Fallback ladder: (1) AGP-blessed pair KGP 2.2.10 + KSP 2.2.10-2.0.2 — but KGP 2.2.10 cannot read Vico 3.2.3+ metadata (Kotlin 2.3-generation), so this forces replacing Vico with a custom Compose Canvas chart; (2) escalate to user. |
 | R2 | AGP 9.x / Gradle 9.x toolchain churn (new major line; built-in-Kotlin and DSL changes possible) | Build setup friction | Use AGP-blessed defaults (Gradle 9.6.0, JDK 17); fall back to latest AGP 8.x line if 9.x blocks the Compose setup — decision recorded before Task 1 code |
 | R3 | `sqlcipher-android` 4.21.0 is young (small community) | Encryption instability | Task 2 verifies with the §9.3 tests before any feature builds on it; legacy library is deprecated so no drop-in alternative exists — if it fails, escalate to user with options |
 | R4 | Bouncy Castle 1.87 on API 23 (Java-8+ bytecode, provider registration) | Backup KDF unavailable on minSdk | Task 7 smoke test on API 23 emulator; if broken, evaluate BC older line or bundled-`bcprov` shrink; **no** silent KDF downgrade (plan §11.2) |
-| R5 | Vico minSdk unverified | Chart library may demand > 23 | Inspect AAR manifest in Task 6; alternative: AndroidView-wrapped maintained View chart lib, or custom Compose Canvas chart (aggregation math is ours either way) |
+| R5 | Vico minSdk **resolved by audit** (AAR-verified: 3.2.3 → 23 ✅, 3.4.0 → 24). Residual risk: transitive CMP wrappers inside Vico could pull androidx compose ≥ 1.13 (minSdk 24) under Stack B | Stack B violation at build/resolution time | Pin Vico `compose-android` 3.2.3 under Stack B; inspect the Gradle dependency-resolution report for `androidx.compose.ui ≥ 1.13` in Tasks 1/6; last resort: custom Compose Canvas chart (aggregation math is ours either way) |
 | R6 | API 23 emulator unavailable on this host (§16.2) | Min-SDK runtime proof limited | Report as NOT RUN with reason per plan; static dependency verification + physical-device option |
 | R7 | No JDK/Android SDK installed yet | Nothing builds until Task 1 provisioning | Explicit Task 1 prerequisite list in README; install steps documented there |
 | R8 | compileSdk/targetSdk 37 availability | Build config | Verified as AGP-9.5-supported; confirm platform install in Task 1, fallback 36 |
+| R9 | **Compose 1.13.x line declares minSdk 24** (AAR-verified; same for Navigation 2.10.2, DataStore 1.3.0, Biometric 1.4.0, Vico 3.4.0) — conflicts with the plan's minSdk 23 requirement | Stack selection and Task 1 blocked until resolved | **Decision D1 (§18)**: Stack A (minSdk 24, all-latest) vs Stack B (minSdk 23, pinned verified set, §2.3). Plan §4.1 requires the user to decide; do not implement before D1. |
+| R10 | Stack B pins Compose/Navigation/DataStore/Vico/Biometric behind current versions | Slower pickup of fixes/features; forced migration later | Re-verify AAR manifests on every bump (§2.4 gate); scheduled review at Task 8 |
+| R11 | KGP alignment via compose/serialization plugin declarations (documented AGP 9 built-in-Kotlin mechanism) not build-tested on this host | Build configuration risk | Task 1 verification (with R1); mechanism documented in official migration guide |
 
 ---
 
 ## 18. Open items requiring user input before/within Task 1
 
-1. **Approve this architecture** (gate for Task 1).
-2. `applicationId` — `com.liftlog.app` proposed; confirm or supply your own (permanent once installed).
-3. Backup KDF parameters (64 MiB / t=3 / p=1) — confirm, or request stronger (slower) settings.
-4. App-lock absence fallback: on devices with neither biometrics nor a device credential, the lock option will be disabled (no custom PIN). Confirm acceptable.
+1. **D1 — Minimum SDK (NEW, blocking; found by the review audit):** Compose UI 1.13.1, Navigation Compose 2.10.2, DataStore 1.3.0, Biometric 1.4.0, and Vico 3.4.0 all declare **minSdk 24** (AAR-manifest-verified, §2.2), conflicting with the plan's minSdk 23 requirement. Plan §4.1 reserves this decision to the user. **Option A — minSdk 24:** all-latest stack (§2.3); simplest and most current; drops only Android 6.0; the user's Android 12 device is unaffected. **Option B — minSdk 23:** preserves the plan requirement using the fully verified pinned stack (§2.3); costs five libraries running 1–4 versions behind. **Recommendation: Option B if a real Android 6.0 device must be supported; otherwise Option A.** Task 1 does not start until D1 is resolved.
+2. **D2 — Approve the architecture overall** (gate for Task 1; see the review approval package in the session report).
+3. **D3 — `applicationId`:** `com.liftlog.app` proposed; keep unless you supply your own (permanent once installed).
+4. **D4 — Backup KDF parameters:** Argon2id t=3 / m=64 MiB / p=1, with reader-side ceilings 256 MiB / t=10 / p=4 (§11.6). Confirm, or request stronger settings (which require a future format version, not a silent change).
+5. **D5 — App-lock fallback policy (§10):** no app-specific PIN; lock disabled on devices with neither biometrics nor a device credential; UI-level gating only — never a data lock-out. Confirm acceptable.
+
+Engineering items (no user input needed; tracked as risks): KSP 2.3.15 × KGP 2.5.0 × AGP 9.5.3 build verification (R1/R11); compileSdk 37 platform availability (R8); transitive-compose resolution check under Stack B (R5); minimum-API emulator strategy (§16.2).
 
 Everything else in this document is an engineering decision recorded here with rationale; none requires user input unless it later conflicts with a product requirement (then the plan wins and the conflict is escalated, per plan §15).
 
@@ -658,3 +700,4 @@ Everything else in this document is an engineering decision recorded here with r
 | Date | Change |
 |---|---|
 | 2026-12-05 | Initial DRAFT created for Task 0. Dependency versions verified against Maven repository metadata and official docs; environment inspected (no JDK/Android SDK installed); open items listed in §18. |
+| 2026-12-05 (audit 02:51–04:30 UTC = 2026-12-04 18:51–20:30 US Pacific) | Full architecture review per `LIFTLOG_ARCHITECTURE_REVIEW_PROMPT.md`; every technical claim re-verified against primary sources, including direct AAR-manifest inspection. Corrections: (1) **found Compose UI 1.13.x, Navigation 2.10.x, DataStore 1.3.0, Biometric 1.4.0, and Vico 3.4.0 all require minSdk 24** — conflicts with the plan's minSdk 23; documented two candidate stacks (§2.3) and escalated as decision D1 (§18). (2) Replaced the unverified "Kotlin 2.5.0 + TBD KSP" pairing with the AGP 9 built-in-Kotlin mechanism: KGP 2.5.0 aligned via compose/serialization plugin declarations, KSP 2.3.15 (version-independent), build-verification flagged for Task 1 (R1/R11). (3) Charts: switched from Vico `compose-m3` to the `compose-android` core artifact (avoids a parallel JetBrains CMP Material3 dependency); version follows D1 (3.4.0 Stack A / 3.2.3 Stack B). (4) Biometric: 1.4.0 found to be minSdk 24; 1.1.0 (minSdk 14) verified for Stack B; platform-API fallback and anti-lock-out policy documented (§10). (5) Crypto: switched to `bcprov-jdk15to18:1.87` (safer bytecode target for API 23); `Argon2BytesGenerator` / `ARGON2_id` confirmed in bc-java source; added reader-side KDF parameter ceilings, passphrase-normalization rules, and BC DoS-property configuration (§11.6). (6) SQLCipher 4.21.0 fully verified from the artifact (minSdk 23, all four native ABIs present); Room 2.8.5 verified (minSdk 23, KSP recommended, both SQLCipher integration paths available in 2.8.x). (7) androidx.sqlite pinned to 2.7.0 (the SQLCipher README's documented pairing). |
