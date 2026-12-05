@@ -13,10 +13,22 @@ navigationCompose = "2.10.2"
 datastore = "1.3.0"
 coroutines = "1.11.0"
 serializationJson = "1.13.0"
-# Minimal test-only dependency resolved in Task 1 (JUnit) so Task 1 unit tests can run;
-# the full test stack (coroutines-test, Turbine, MockK, androidx.test) resolves in Task 2
-# per ARCHITECTURE.md §2.2.
+# Minimal test-only dependency resolved in Task 1 (JUnit) so Task 1 unit tests can run.
+# Task 2 adds the persistence test stack actually used: kotlinx-coroutines-test + androidx.test
+# (Turbine/MockK from the ARCHITECTURE.md §2.2 candidate list were NOT needed — repositories are
+# suspend-only and fakes are hand-written; see ARCHITECTURE.md §19 change history).
 junit = "4.13.2"
+# Task 2 — persistence (ARCHITECTURE.md §2.2, approved Stack A):
+room = "2.8.5"
+# Exact pairing documented by the sqlcipher-android official README (verified 2026-12-05).
+sqlite = "2.7.0"
+sqlcipher = "4.21.0"
+# Version-independent KSP (risk R1 first consumer — build verification happens in Task 2).
+ksp = "2.3.15"
+# Instrumentation-test stack (test-only; AAR minSdk 21 verified from artifacts 2026-12-05).
+androidxTestRunner = "1.7.0"
+androidxTestCore = "1.7.0"
+androidxTestExtJunit = "1.3.0"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -37,6 +49,16 @@ compose-material-icons-extended = { group = "androidx.compose.material", name = 
 kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-android", version.ref = "coroutines" }
 kotlinx-serialization-json = { group = "org.jetbrains.kotlinx", name = "kotlinx-serialization-json", version.ref = "serializationJson" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
+# Task 2 — persistence (ARCHITECTURE.md §2.2/§5/§9):
+androidx-room-runtime = { group = "androidx.room", name = "room-runtime", version.ref = "room" }
+androidx-room-ktx = { group = "androidx.room", name = "room-ktx", version.ref = "room" }
+androidx-room-compiler = { group = "androidx.room", name = "room-compiler", version.ref = "room" }
+androidx-sqlite = { group = "androidx.sqlite", name = "sqlite", version.ref = "sqlite" }
+sqlcipher-android = { group = "net.zetetic", name = "sqlcipher-android", version.ref = "sqlcipher" }
+androidx-test-runner = { group = "androidx.test", name = "runner", version.ref = "androidxTestRunner" }
+androidx-test-core = { group = "androidx.test", name = "core", version.ref = "androidxTestCore" }
+androidx-test-ext-junit = { group = "androidx.test.ext", name = "junit", version.ref = "androidxTestExtJunit" }
+kotlinx-coroutines-test = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-test", version.ref = "coroutines" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
@@ -44,3 +66,5 @@ android-application = { id = "com.android.application", version.ref = "agp" }
 # The org.jetbrains.kotlin.android plugin is NOT used (incompatible with the AGP 9 DSL).
 kotlin-plugin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 kotlin-plugin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
+# Version-independent KSP (2.3.15); first consumer is the Room compiler (risk R1, ARCHITECTURE.md §17).
+ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }

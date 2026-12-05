@@ -2,6 +2,7 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.plugin.compose)
     alias(libs.plugins.kotlin.plugin.serialization)
+    alias(libs.plugins.ksp)
 }
 
 android {
@@ -19,6 +20,7 @@ android {
         targetSdk = 37
         versionCode = 1
         versionName = "0.1.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildTypes {
@@ -39,6 +41,20 @@ android {
         compose = true
         buildConfig = true // About screen shows versionName from BuildConfig
     }
+
+    // Room schema export is configured via the KSP arg below (app/schemas/... is committed).
+    // The exported schemas are also bundled into the instrumentation-test APK as assets so
+    // schema-contract tests can verify the committed JSON against the runtime schema.
+    sourceSets {
+        getByName("androidTest") {
+            assets.srcDirs("$projectDir/schemas")
+        }
+    }
+}
+
+// Room annotation processing via version-independent KSP (risk R1 — first consumer verified here).
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
 }
 
 kotlin {
@@ -63,5 +79,18 @@ dependencies {
     implementation(libs.compose.ui.tooling.preview)
     debugImplementation(libs.compose.ui.tooling)
 
+    // Task 2 — persistence foundation (ARCHITECTURE.md §5 schema, §9 SQLCipher/Keystore).
+    implementation(libs.androidx.room.runtime)
+    implementation(libs.androidx.room.ktx) // RoomDatabase.withTransaction for repository transactions
+    implementation(libs.androidx.sqlite) // documented SQLCipher pairing (official README)
+    implementation(libs.sqlcipher.android)
+    ksp(libs.androidx.room.compiler)
+
     testImplementation(libs.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
+
+    // Instrumentation stack (test-only; minSdk 21 AARs — compatible with the app's minSdk 24).
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.core)
+    androidTestImplementation(libs.androidx.test.ext.junit)
 }

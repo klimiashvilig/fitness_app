@@ -3,10 +3,11 @@
 Local-first, offline Android strength-training tracker: Kotlin + Jetpack Compose (Material 3),
 single-activity MVVM. No account, no cloud, no analytics — you own your data.
 
-**Current state:** Task 1 foundation complete — navigation shell (Home / Train / Progress /
-History / Settings), Modern Utility design system (light + dark), DataStore-backed appearance
-and visual-style preferences. All screens currently show clearly-labeled demo placeholder
-content; real data features arrive in Tasks 2–8.
+**Current state:** Task 2 complete — encrypted persistence foundation (Room 2.8.5 + SQLCipher
+4.21.0 + Android Keystore-wrapped database key, schema v1 for exercises / routines / sessions /
+sets / bodyweight, schema JSON exported and committed under `app/schemas/`), on top of the Task 1
+navigation shell and Modern Utility design system. Screens still show clearly-labeled demo
+placeholder content — no screen touches the database yet; real data features arrive in Tasks 3–8.
 
 ## Documentation (source of truth)
 
@@ -56,16 +57,26 @@ and sourced from `ARCHITECTURE.md` §2 (approved Stack A).
 All commands run from the repository root with `JAVA_HOME` set (see prerequisites).
 
 ```bash
-./gradlew assembleDebug        # ✅ VERIFIED 2026-12-05 — BUILD SUCCESSFUL;
+./gradlew assembleDebug        # ✅ VERIFIED 2026-12-05 (Task 2) — BUILD SUCCESSFUL;
                                #    APK at app/build/outputs/apk/debug/app-debug.apk
-./gradlew testDebugUnitTest    # ✅ VERIFIED 2026-12-05 — 8/8 JVM unit tests pass
-                               #    (dark-theme resolution + palette WCAG contrast guards)
-./gradlew lintDebug            # ✅ VERIFIED 2026-12-05 — no errors/warnings
-                               #    (1 informational note: Gradle 9.9.3 available; 9.6.0 is
-                               #     the AGP-9.5-blessed wrapper version, intentional)
+                               #    (includes libsqlcipher.so for all 4 ABIs)
+./gradlew testDebugUnitTest    # ✅ VERIFIED 2026-12-05 (Task 2) — 21/21 JVM unit tests pass
+                               #    (repository validation 13 + dark-theme resolution 3 +
+                               #     palette WCAG contrast guards 5)
+./gradlew lintDebug            # ✅ VERIFIED 2026-12-05 (Task 2) — no errors/warnings
+                               #    (2 informational notes: Gradle 9.9.3 available — 9.6.0 is
+                               #     the AGP-9.5-blessed wrapper version, intentional;
+                               #     androidx.sqlite 2.7.1 available — 2.7.0 is the documented
+                               #     SQLCipher pairing, intentional)
 ./gradlew connectedDebugAndroidTest
-                               # ⚠️ NOT RUN — no instrumentation tests exist yet (Task 1 has
-                               #    none; they arrive with Tasks 2+). Command listed for future use.
+                               # ✅ VERIFIED 2026-12-05 (Task 2) — 24/24 instrumentation tests
+                               #    on EACH of the API 24 (7.0) and API 31 (12) arm64 emulators:
+                               #    SQLCipher encryption proof, Keystore key lifecycle +
+                               #    RecoveryRequired behavior, Room schema contract vs the
+                               #    committed schema JSON, FK cascade/restrict + transaction
+                               #    rollback, CRUD for all entities, reopen read-back.
+                               #    Requires a booted emulator (see below); emulators were
+                               #    shut down after the Task 2 verification run.
 ```
 
 Install and launch on a connected device/emulator:
@@ -86,23 +97,34 @@ avdmanager create avd -n liftlog_api31 -k "system-images;android-31;google_apis;
 $ANDROID_HOME/emulator/emulator -avd liftlog_api31   # add -no-window for headless CI-style use
 ```
 
-Release builds (`./gradlew assembleRelease`) are **not** part of Task 1; release hardening
+Release builds (`./gradlew assembleRelease`) are **not** part of Tasks 1–2; release hardening
 (minify/shrinking, signing) is a Task 8 gate (`ARCHITECTURE.md` §15).
 
 ## Project layout
 
 ```
+app/schemas/                            # Committed Room schema exports (v1 = schema contract)
 app/src/main/java/com/liftlog/app/
 ├── LiftLogApp.kt / MainActivity.kt     # Application + AppContainer (manual DI); single activity
 ├── data/prefs/                         # SettingsRepository (DataStore: appearance, visual style)
-├── domain/model/                       # AppearancePreference, VisualStyle enums
+├── data/db/                            # LiftLogDatabase (v1), entities, DAOs, LiftLogDatabaseFactory
+│                                       #   (SQLCipher SupportOpenHelperFactory + safe-open probe),
+│                                       #   DatabaseUnusableException (RecoveryRequired contract)
+├── data/crypto/                        # KeystoreKeyManager (AES-256-GCM wrap key), WrappedDbKeyStore
+│                                       #   (files/db_key.enc), DatabaseKeyProvider (§9.2 lifecycle)
+├── data/repo/                          # Repository interfaces + Room implementations + Validation
+│                                       #   (§5.3 invariants; Room cannot express SQLite CHECKs — KI-7)
+├── domain/model/                       # Pure domain models + enums (Exercise, Routine, Session,
+│                                       #   SetEntry, Bodyweight, preferences, record IDs)
 └── ui/
     ├── theme/                          # Design tokens: colors (Modern/Retro × light/dark),
     │                                   #   typography (tabular numerals), spacing, shapes, theme resolver
     ├── nav/                            # Type-safe routes + bottom-nav app shell (5 destinations)
     ├── components/                     # Shared composables (SectionCard, DemoBadge)
     └── home/ train/ progress/ history/ settings/   # Screens (+ SettingsViewModel)
-app/src/test/                           # JVM unit tests (theme resolution, palette contrast)
+app/src/test/                           # JVM unit tests (validation, theme resolution, palette contrast)
+app/src/androidTest/                    # Instrumentation tests (encryption proof, key lifecycle,
+                                        #   schema contract, FK/transaction behavior, CRUD)
 ```
 
 ## Notes
@@ -115,3 +137,12 @@ app/src/test/                           # JVM unit tests (theme resolution, pale
 - Known accessibility finding KI-6 (plan §29): the approved secondary-text token `#737970`
   measures 4.06:1 on the approved background — below WCAG AA 4.5:1 for normal text; a fix is
   pending user decision.
+- The database is encrypted at rest with SQLCipher; its 32-byte key is wrapped by an Android
+  Keystore AES-256-GCM key and stored (wrapped) in app-private `files/db_key.enc` — never in
+  plaintext, never logged (`ARCHITECTURE.md` §9). If the Keystore wrap key is ever lost while a
+  database exists, LiftLog raises a `RecoveryRequired` state rather than creating a new database
+  over inaccessible data; the portable `.fitlog` backup (Task 7) is the user-controlled recovery
+  path. The database is opened lazily, so this state can never crash app startup.
+- Room's annotation DSL cannot express SQLite CHECK constraints, so the §5.3 value invariants are
+  enforced at the repository validation boundary (`data/repo/Validation.kt`) — see plan KI-7 /
+  §27 decision log.
