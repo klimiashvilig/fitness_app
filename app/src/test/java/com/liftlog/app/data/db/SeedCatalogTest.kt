@@ -1,0 +1,123 @@
+package com.liftlog.app.data.db
+
+import com.liftlog.app.data.repo.Validation
+import com.liftlog.app.domain.model.Exercise
+import com.liftlog.app.domain.model.ExerciseCategory
+import com.liftlog.app.domain.model.ExerciseType
+import com.liftlog.app.domain.model.WeightConvention
+import java.util.UUID
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * JVM contract tests for the frozen predefined catalog (ARCHITECTURE.md §5.4/§5.5, plan
+ * §6.1). These guard the seeding contract that instrumentation tests exercise end-to-end:
+ * stable identities, valid type/convention combinations, full category coverage, and the
+ * named examples from the product plan.
+ */
+class SeedCatalogTest {
+
+    @Test
+    fun catalogHasStableUniqueUuidIdentities() {
+        val ids = SeedExercises.catalog.map { it.exerciseId }
+        assertEquals("Seed UUIDs must be unique", ids.size, ids.toSet().size)
+        ids.forEach { id ->
+            // Canonical 36-char UUID form (plan §10, ARCHITECTURE.md §5.1); fromString
+            // throws IllegalArgumentException on malformed input.
+            assertEquals(36, id.length)
+            UUID.fromString(id)
+        }
+    }
+
+    @Test
+    fun catalogNamesAreNonBlankAndUnique() {
+        val names = SeedExercises.catalog.map { it.name }
+        names.forEach { assertTrue("Seed name must not be blank", it.isNotBlank()) }
+        assertEquals(
+            "Seed names must be unique (case-insensitive)",
+            names.size,
+            names.map { it.lowercase() }.toSet().size,
+        )
+    }
+
+    @Test
+    fun catalogCoversEveryLibraryCategory() {
+        val covered = SeedExercises.catalog.map { it.category }.toSet()
+        assertEquals(ExerciseCategory.entries.toSet(), covered)
+    }
+
+    @Test
+    fun catalogContainsEveryNamedExampleFromPlanSection61() {
+        val names = SeedExercises.catalog.map { it.name }.toSet()
+        val named = listOf(
+            "Bench Press", "Incline Bench Press", "Dumbbell Fly", "Pull-ups", "Lat Pulldown",
+            "Seated Row", "Shoulder Press", "Lateral Raises", "Barbell Curl", "Hammer Curl",
+            "Triceps Pushdown", "Squat", "Leg Press", "Leg Extension", "Leg Curl", "Hip Thrust",
+            "Romanian Deadlift", "Plank", "Crunches", "Hanging Leg Raise",
+        )
+        named.forEach { name ->
+            assertTrue("Missing named example: $name", name in names)
+        }
+    }
+
+    @Test
+    fun catalogTypeConventionCombinationsAreValid() {
+        SeedExercises.catalog.forEach { entity ->
+            val loaded = entity.exerciseType == ExerciseType.WEIGHTED ||
+                entity.exerciseType == ExerciseType.BODYWEIGHT_PLUS_LOAD
+            if (loaded) {
+                assertNotEquals(
+                    "${entity.name}: loaded types need PER_ITEM or COMBINED_TOTAL",
+                    WeightConvention.NONE,
+                    entity.weightConvention,
+                )
+            } else {
+                assertEquals(
+                    "${entity.name}: non-loaded types must be NONE",
+                    WeightConvention.NONE,
+                    entity.weightConvention,
+                )
+            }
+            // Every seed row must pass the repository validation boundary.
+            Validation.requireExercise(
+                Exercise(
+                    exerciseId = entity.exerciseId,
+                    name = entity.name,
+                    category = entity.category,
+                    equipment = entity.equipment,
+                    exerciseType = entity.exerciseType,
+                    weightConvention = entity.weightConvention,
+                    defaultRepMin = entity.defaultRepMin,
+                    defaultRepMax = entity.defaultRepMax,
+                    isCustom = entity.isCustom,
+                    isArchived = entity.isArchived,
+                    createdAt = entity.createdAt,
+                    updatedAt = entity.updatedAt,
+                ),
+            )
+        }
+    }
+
+    @Test
+    fun catalogRowsAreBuiltInUnarchivedWithFrozenMetadata() {
+        SeedExercises.catalog.forEach { entity ->
+            assertFalse("${entity.name} must be a built-in", entity.isCustom)
+            assertFalse("${entity.name} must start unarchived", entity.isArchived)
+            assertEquals(SeedExercises.CATALOG_FROZEN_AT, entity.createdAt)
+            assertEquals(SeedExercises.CATALOG_FROZEN_AT, entity.updatedAt)
+            // Exercise-level target ranges stay unspecified in the catalog (plan §6.3/§7.2).
+            assertNull(entity.defaultRepMin)
+            assertNull(entity.defaultRepMax)
+        }
+    }
+
+    @Test
+    fun frozenTimestampIsTheDocumentedCatalogFreezeInstant() {
+        // 2026-12-05T00:00:00Z — the Task 3 catalog freeze date.
+        assertEquals(1_796_428_800_000L, SeedExercises.CATALOG_FROZEN_AT)
+    }
+}

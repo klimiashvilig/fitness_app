@@ -1,14 +1,23 @@
 package com.liftlog.app.ui.train
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -17,28 +26,49 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import kotlinx.coroutines.launch
-import com.liftlog.app.ui.components.SectionCard
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.liftlog.app.ui.components.EmptyState
+import com.liftlog.app.ui.components.ErrorState
+import com.liftlog.app.ui.components.LoadingState
 import com.liftlog.app.ui.theme.LiftLogSpacing
 import com.liftlog.app.ui.theme.LocalLiftLogColors
 import com.liftlog.app.ui.theme.tabular
+import java.text.DateFormat
+import java.util.Date
+import kotlinx.coroutines.launch
 
 /**
- * Task 1 placeholder: workout-start flows and routine management layout per plan §5.2.
- * Demo routines use the plan §6.3 "Push Day" example. Routines/CRUD arrive in Task 3;
- * active workout and set logging in Task 4.
+ * Train screen (plan §5.2). Task 3 replaces the demo routine cards with the real saved-
+ * routine list (create/edit/reorder/duplicate/delete live in the routine editor); the
+ * workout-start actions remain clearly-marked Task 4 placeholders until active workouts
+ * exist (plan §7).
  */
 @Composable
-fun TrainScreen() {
+fun TrainScreen(
+    onOpenRoutine: (String) -> Unit,
+    onCreateRoutine: () -> Unit,
+    viewModel: TrainViewModel = viewModel(),
+) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val state by viewModel.state.collectAsStateWithLifecycle(lifecycleOwner)
     val colors = LocalLiftLogColors.current
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
-    val demoAction: (String) -> Unit = { message ->
+    val placeholderAction: (String) -> Unit = { message ->
         scope.launch { snackbarHostState.showSnackbar(message) }
     }
+
+    // Refresh on every entry: the ViewModel is retained per back-stack entry, so the list
+    // may be stale after editing/creating a routine elsewhere.
+    LaunchedEffect(Unit) { viewModel.refresh() }
 
     Scaffold(snackbarHost = { SnackbarHost(snackbarHostState) }) { padding ->
         LazyColumn(
@@ -62,51 +92,75 @@ fun TrainScreen() {
             }
 
             item {
+                // Task 4 placeholders (plan §7): workout execution does not exist yet.
                 Column(verticalArrangement = Arrangement.spacedBy(LiftLogSpacing.xs)) {
                     Button(
-                        onClick = { demoAction("Active workout arrives in Task 4 (project plan §7).") },
+                        onClick = { placeholderAction("Active workout arrives in Task 4 (project plan §7).") },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(LiftLogSpacing.touchTargetMin),
+                            .heightIn(min = LiftLogSpacing.touchTargetMin),
                     ) {
                         Text("Start empty workout")
                     }
                     OutlinedButton(
-                        onClick = { demoAction("No unfinished workout — resume arrives with Task 4.") },
+                        onClick = { placeholderAction("No unfinished workout — resume arrives with Task 4.") },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(LiftLogSpacing.touchTargetMin),
+                            .heightIn(min = LiftLogSpacing.touchTargetMin),
                     ) {
                         Text("Continue unfinished workout")
                     }
+                }
+            }
+
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Routines",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = colors.textPrimary,
+                    )
                     TextButton(
-                        onClick = { demoAction("Routine management arrives in Task 3 (project plan §6.3).") },
-                        modifier = Modifier.fillMaxWidth(),
+                        onClick = onCreateRoutine,
+                        modifier = Modifier.heightIn(min = LiftLogSpacing.touchTargetMin),
                     ) {
-                        Text("Create or manage routines")
+                        Icon(Icons.Filled.Add, contentDescription = null)
+                        Spacer(Modifier.width(LiftLogSpacing.xs))
+                        Text(
+                            text = "New routine",
+                            style = MaterialTheme.typography.labelLarge,
+                        )
                     }
                 }
             }
 
-            item {
-                SectionCard(
-                    title = "Push Day",
-                    demo = true,
-                ) {
-                    RoutineRow("Bench Press", "3 × 6–8")
-                    RoutineRow("Incline Dumbbell Press", "3 × 8–10")
-                    RoutineRow("Shoulder Press", "3 × 8–10")
-                    RoutineRow("Lateral Raises", "3 × 12–15")
-                    RoutineRow("Triceps Pushdown", "3 × 10–12")
-                }
-            }
+            when {
+                state.isLoading -> item { LoadingState() }
 
-            item {
-                SectionCard(title = "Pull Day", demo = true) {
-                    RoutineRow("Pull-ups", "4 × 5–8")
-                    RoutineRow("Lat Pulldown", "3 × 8–10")
-                    RoutineRow("Seated Row", "3 × 8–12")
-                    RoutineRow("Barbell Curl", "3 × 10–12")
+                state.errorMessage != null -> item {
+                    ErrorState(message = state.errorMessage!!, onRetry = { viewModel.refresh() })
+                }
+
+                state.routines.isEmpty() -> item {
+                    EmptyState(
+                        title = "No routines yet",
+                        subtitle = "Routines are reusable workout templates — exercises, sets, " +
+                            "target rep ranges, and rest. Create your first one.",
+                    )
+                }
+
+                else -> items(state.routines, key = { it.routineId }) { routine ->
+                    RoutineRow(
+                        name = routine.name,
+                        summary = "${routine.exerciseCount} " +
+                            (if (routine.exerciseCount == 1) "exercise" else "exercises") +
+                            " · edited " + formatDay(routine.updatedAt),
+                        onClick = { onOpenRoutine(routine.routineId) },
+                    )
                 }
             }
         }
@@ -114,23 +168,35 @@ fun TrainScreen() {
 }
 
 @Composable
-private fun RoutineRow(exercise: String, setsAndTarget: String) {
+private fun RoutineRow(name: String, summary: String, onClick: () -> Unit) {
     val colors = LocalLiftLogColors.current
-    androidx.compose.foundation.layout.Row(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = LiftLogSpacing.xxs),
-        horizontalArrangement = Arrangement.SpaceBetween,
+            .clickable(onClick = onClick)
+            .heightIn(min = LiftLogSpacing.touchTargetMin)
+            .padding(vertical = LiftLogSpacing.xs),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            text = exercise,
-            style = MaterialTheme.typography.bodyMedium,
-            color = colors.textPrimary,
-        )
-        Text(
-            text = setsAndTarget,
-            style = MaterialTheme.typography.bodyMedium.tabular(),
-            color = colors.textSecondary,
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = name,
+                style = MaterialTheme.typography.bodyLarge,
+                color = colors.textPrimary,
+            )
+            Text(
+                text = summary,
+                style = MaterialTheme.typography.bodySmall.tabular(),
+                color = colors.textSecondary,
+            )
+        }
+        Icon(
+            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = "Open routine",
+            tint = colors.textSecondary,
         )
     }
 }
+
+private fun formatDay(epochMillis: Long): String =
+    DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(epochMillis))

@@ -93,4 +93,9 @@ dependencies {
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.core)
     androidTestImplementation(libs.androidx.test.ext.junit)
+    // Task 3 — Compose UI tests (BOM-managed; test-only). The BOM platform is re-declared
+    // here because the androidTest configuration does not inherit the implementation-level
+    // constraint (AGP 9 resolution check during Task 3).
+    androidTestImplementation(platform(libs.compose.bom))
+    androidTestImplementation(libs.compose.ui.test.junit4)
 }

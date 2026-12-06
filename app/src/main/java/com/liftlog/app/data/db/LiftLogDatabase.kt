@@ -57,9 +57,11 @@ abstract class LiftLogDatabase : RoomDatabase() {
          * Current schema version. Bump ONLY together with an explicit migration and a
          * MigrationTestHelper test (ARCHITECTURE.md §5.4).
          *
-         * Predefined-exercise seeding (§5.4/§5.5) is deliberately NOT part of this version:
-         * the seed list is frozen in Task 3, at which point the seed INSERTs (fixed UUIDs)
-         * are added per the recorded §5.4 decision.
+         * Predefined-exercise seeding (§5.4/§5.5; catalog frozen in Task 3) deliberately
+         * does NOT bump this version: seeding is an idempotent `INSERT OR IGNORE` path
+         * ([com.liftlog.app.data.repo.ExerciseRepository.ensureCatalogSeeded] over
+         * [SeedExercises.catalog] with fixed UUIDs), which also populates an already-created
+         * version-1 database. See [SeedExercises] for the full seeding lifecycle.
          */
         const val CURRENT_VERSION = 1
     }

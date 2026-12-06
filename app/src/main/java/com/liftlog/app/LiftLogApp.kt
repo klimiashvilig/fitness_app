@@ -29,6 +29,16 @@ class LiftLogApp : Application() {
         super.onCreate()
         container = AppContainer(this)
     }
+
+    /**
+     * Test-only seam: lets instrumentation UI tests swap in an [AppContainer] backed by an
+     * isolated database + key material BEFORE the first activity launch (everything in the
+     * container is lazy, so the production database is never opened). `internal` — reachable
+     * from the androidTest friend compilation only; production code never calls this.
+     */
+    internal fun replaceContainerForTesting(replacement: AppContainer) {
+        container = replacement
+    }
 }
 
 /**
@@ -41,7 +51,18 @@ class LiftLogApp : Application() {
  * ARCHITECTURE.md §9.2) can never crash the app before a feature actually needs data.
  * Surfacing that state in the UI is a later task; Task 2 defines and verifies the contract.
  */
-class AppContainer(context: Context) {
+/**
+ * @param databaseName overrides the database file name (test isolation only; production uses
+ * the [LiftLogDatabaseFactory.DEFAULT_DATABASE_NAME] default).
+ * @param keyProviderOverride replaces the production Keystore key provider (test isolation
+ * only — instrumentation supplies its own unique key file + Keystore alias so UI tests never
+ * touch production key material).
+ */
+class AppContainer(
+    context: Context,
+    private val databaseName: String = LiftLogDatabaseFactory.DEFAULT_DATABASE_NAME,
+    private val keyProviderOverride: DatabaseKeyProvider? = null,
+) {
 
     val settingsRepository: SettingsRepository by lazy {
         SettingsRepository(context.settingsDataStore)
@@ -57,10 +78,9 @@ class AppContainer(context: Context) {
     val database: LiftLogDatabase by lazy {
         LiftLogDatabaseFactory(
             context = context,
-            keyProvider = DatabaseKeyProvider.production(
-                context = context,
-                databaseName = LiftLogDatabaseFactory.DEFAULT_DATABASE_NAME,
-            ),
+            keyProvider = keyProviderOverride
+                ?: DatabaseKeyProvider.production(context, databaseName),
+            databaseName = databaseName,
         ).create()
     }
 

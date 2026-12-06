@@ -2,8 +2,10 @@ package com.liftlog.app.data.repo
 
 import com.liftlog.app.domain.model.BodyweightMeasurement
 import com.liftlog.app.domain.model.Exercise
+import com.liftlog.app.domain.model.ExerciseType
 import com.liftlog.app.domain.model.RoutineExercise
 import com.liftlog.app.domain.model.SetEntry
+import com.liftlog.app.domain.model.WeightConvention
 import com.liftlog.app.domain.model.WorkoutRoutine
 import com.liftlog.app.domain.model.WorkoutSession
 
@@ -27,6 +29,8 @@ import com.liftlog.app.domain.model.WorkoutSession
  * - ordering integers >= 1 (§11.4 "ordering ints >= 1")
  * - non-blank names for exercises and routines
  * - completed_at >= started_at when both present (§11.4 timestamp sanity)
+ * - exercise type vs weight convention agreement (loaded types state PER_ITEM/COMBINED_TOTAL;
+ *   non-loaded types are NONE — plan §6.2, added in Task 3)
  *
  * These are pure functions so they are JVM-unit-testable without Android (ARCHITECTURE.md §16.1).
  */
@@ -35,6 +39,7 @@ internal object Validation {
     fun requireExercise(exercise: Exercise) {
         require(exercise.name.isNotBlank()) { "Exercise name must not be blank" }
         requireRepRange(exercise.defaultRepMin, exercise.defaultRepMax, "exercise default rep range")
+        requireWeightConventionMatchesType(exercise)
     }
 
     fun requireRoutine(routine: WorkoutRoutine) {
@@ -84,6 +89,27 @@ internal object Validation {
         require(min != null && max != null) { "$context must specify both bounds or neither" }
         require(min!! <= max) { "$context minimum must not exceed maximum" }
         require(min >= 0) { "$context values must be >= 0" }
+    }
+
+    /**
+     * Exercise type and weight convention must agree (plan §6.2, ARCHITECTURE.md §5.2):
+     * loaded types (WEIGHTED, BODYWEIGHT_PLUS_LOAD) must state how load is tracked
+     * (PER_ITEM = one dumbbell, COMBINED_TOTAL = total), and non-loaded types
+     * (BODYWEIGHT_ONLY, REP_ONLY, TIMED) must be NONE. This keeps the dumbbell convention
+     * explicit so analytics can never mix conventions (plan §6.2/§8.1).
+     */
+    private fun requireWeightConventionMatchesType(exercise: Exercise) {
+        val loadsWeight = exercise.exerciseType == ExerciseType.WEIGHTED ||
+            exercise.exerciseType == ExerciseType.BODYWEIGHT_PLUS_LOAD
+        if (loadsWeight) {
+            require(exercise.weightConvention != WeightConvention.NONE) {
+                "${exercise.exerciseType} exercises must specify PER_ITEM or COMBINED_TOTAL"
+            }
+        } else {
+            require(exercise.weightConvention == WeightConvention.NONE) {
+                "${exercise.exerciseType} exercises must use the NONE weight convention"
+            }
+        }
     }
 
     const val MAX_RIR = 10

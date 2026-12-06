@@ -54,6 +54,77 @@ class RepositoryValidationTest {
         }
     }
 
+    // ---- Exercise type vs weight-convention consistency (Task 3, plan §6.2) ----
+
+    @Test
+    fun exerciseRejectsLoadedTypesWithoutConvention() {
+        // WEIGHTED / BODYWEIGHT_PLUS_LOAD must state PER_ITEM or COMBINED_TOTAL — the
+        // dumbbell convention may never be implicit (analytics must not mix conventions).
+        assertThrows(IllegalArgumentException::class.java) {
+            Validation.requireExercise(
+                exercise().copy(exerciseType = ExerciseType.WEIGHTED, weightConvention = WeightConvention.NONE),
+            )
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            Validation.requireExercise(
+                exercise().copy(
+                    exerciseType = ExerciseType.BODYWEIGHT_PLUS_LOAD,
+                    weightConvention = WeightConvention.NONE,
+                ),
+            )
+        }
+    }
+
+    @Test
+    fun exerciseRejectsConventionForNonLoadedTypes() {
+        assertThrows(IllegalArgumentException::class.java) {
+            Validation.requireExercise(
+                exercise().copy(
+                    exerciseType = ExerciseType.BODYWEIGHT_ONLY,
+                    weightConvention = WeightConvention.COMBINED_TOTAL,
+                ),
+            )
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            Validation.requireExercise(
+                exercise().copy(exerciseType = ExerciseType.REP_ONLY, weightConvention = WeightConvention.PER_ITEM),
+            )
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            Validation.requireExercise(
+                exercise().copy(exerciseType = ExerciseType.TIMED, weightConvention = WeightConvention.PER_ITEM),
+            )
+        }
+    }
+
+    @Test
+    fun exerciseAcceptsConsistentTypeConventionPairs() {
+        Validation.requireExercise(
+            exercise().copy(exerciseType = ExerciseType.WEIGHTED, weightConvention = WeightConvention.PER_ITEM),
+        )
+        Validation.requireExercise(
+            exercise().copy(
+                exerciseType = ExerciseType.BODYWEIGHT_PLUS_LOAD,
+                weightConvention = WeightConvention.PER_ITEM,
+            ),
+        )
+        Validation.requireExercise(
+            exercise().copy(
+                exerciseType = ExerciseType.BODYWEIGHT_PLUS_LOAD,
+                weightConvention = WeightConvention.COMBINED_TOTAL,
+            ),
+        )
+        Validation.requireExercise(
+            exercise().copy(exerciseType = ExerciseType.BODYWEIGHT_ONLY, weightConvention = WeightConvention.NONE),
+        )
+        Validation.requireExercise(
+            exercise().copy(exerciseType = ExerciseType.REP_ONLY, weightConvention = WeightConvention.NONE),
+        )
+        Validation.requireExercise(
+            exercise().copy(exerciseType = ExerciseType.TIMED, weightConvention = WeightConvention.NONE),
+        )
+    }
+
     // ---- Routine ----
 
     @Test

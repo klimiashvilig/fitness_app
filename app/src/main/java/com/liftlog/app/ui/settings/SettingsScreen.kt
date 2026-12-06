@@ -1,5 +1,6 @@
 package com.liftlog.app.ui.settings
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -9,13 +10,18 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -32,10 +38,14 @@ import com.liftlog.app.ui.theme.tabular
  * Settings screen (plan §5.5). Task 1 implements the two preference controls that are in
  * scope now — Appearance (System/Light/Dark) and Visual style (Modern/Retro) — persisted
  * via DataStore (ARCHITECTURE.md §4.3). Retro is shown but not selectable until Task 8;
- * remaining settings rows are marked with the task that delivers them.
+ * Task 3 makes the exercise-library row real; remaining rows are marked with the task
+ * that delivers them.
  */
 @Composable
-fun SettingsScreen(viewModel: SettingsViewModel = viewModel()) {
+fun SettingsScreen(
+    onOpenExerciseLibrary: () -> Unit,
+    viewModel: SettingsViewModel = viewModel(),
+) {
     val lifecycleOwner = LocalLifecycleOwner.current
     val state by viewModel.state.collectAsStateWithLifecycle(lifecycleOwner)
     val colors = LocalLiftLogColors.current
@@ -44,7 +54,8 @@ fun SettingsScreen(viewModel: SettingsViewModel = viewModel()) {
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding),
+                .padding(padding)
+                .testTag("settings_list"),
             contentPadding = PaddingValues(
                 start = LiftLogSpacing.md,
                 end = LiftLogSpacing.md,
@@ -109,11 +120,11 @@ fun SettingsScreen(viewModel: SettingsViewModel = viewModel()) {
 
             item {
                 SectionCard(title = "More settings") {
+                    NavigationRow("Exercise library", onClick = onOpenExerciseLibrary)
                     FutureRow("Weight units (kg / lb)", "Task 5")
                     FutureRow("App lock & biometrics", "Task 7")
                     FutureRow("Backup & restore (.fitlog)", "Task 7")
                     FutureRow("Data export (JSON / CSV)", "Task 7")
-                    FutureRow("Exercise library management", "Task 3")
                     FutureRow("Data deletion controls", "Task 7")
                 }
             }
@@ -166,6 +177,32 @@ private fun Caption(text: String) {
         color = colors.textSecondary,
         modifier = Modifier.padding(top = LiftLogSpacing.xs),
     )
+}
+
+/** Real, navigable settings row (Task 3: exercise library management). */
+@Composable
+private fun NavigationRow(label: String, onClick: () -> Unit) {
+    val colors = LocalLiftLogColors.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .heightIn(min = LiftLogSpacing.touchTargetMin)
+            .padding(vertical = LiftLogSpacing.xxs),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.textPrimary,
+        )
+        Icon(
+            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = "Open $label",
+            tint = colors.textSecondary,
+        )
+    }
 }
 
 @Composable

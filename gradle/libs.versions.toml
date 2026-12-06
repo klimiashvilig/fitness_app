@@ -46,6 +46,9 @@ compose-material3 = { group = "androidx.compose.material3", name = "material3" }
 # Material icon set (maintained, BOM-managed). Required by plan §3.2 ("meaningful icons from a
 # maintained icon set; no emoji"). Added in Task 1 for navigation/section icons.
 compose-material-icons-extended = { group = "androidx.compose.material", name = "material-icons-extended" }
+# Task 3 — Compose UI tests (BOM-managed, same 1.13.1 release train as compose-ui → minSdk 24;
+# test-only, never in the app APK).
+compose-ui-test-junit4 = { group = "androidx.compose.ui", name = "ui-test-junit4" }
 kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-android", version.ref = "coroutines" }
 kotlinx-serialization-json = { group = "org.jetbrains.kotlinx", name = "kotlinx-serialization-json", version.ref = "serializationJson" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }

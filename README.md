@@ -3,11 +3,15 @@
 Local-first, offline Android strength-training tracker: Kotlin + Jetpack Compose (Material 3),
 single-activity MVVM. No account, no cloud, no analytics — you own your data.
 
-**Current state:** Task 2 complete — encrypted persistence foundation (Room 2.8.5 + SQLCipher
-4.21.0 + Android Keystore-wrapped database key, schema v1 for exercises / routines / sessions /
-sets / bodyweight, schema JSON exported and committed under `app/schemas/`), on top of the Task 1
-navigation shell and Modern Utility design system. Screens still show clearly-labeled demo
-placeholder content — no screen touches the database yet; real data features arrive in Tasks 3–8.
+**Current state:** Task 3 complete — exercise library and routine templates on real persisted
+data. The frozen 53-exercise built-in catalog (fixed UUIDs, idempotent seeding, schema stays
+version 1), the exercise library (search + category filtering, custom-exercise
+create/edit/archive, built-ins rename/archive-only), and routine templates (create/rename/
+edit/reorder/duplicate/delete-with-confirmation, per-exercise default sets / target rep range /
+rest, add-exercise picker) are implemented and verified on the API 24 + API 31 emulators.
+Routine edits never touch completed sessions (provenance-only `routine_id` + frozen name
+snapshot). Workout execution, progress charts, body-weight history, backup/restore, and the
+retro style remain later tasks; the remaining Task 1 placeholder screens stay clearly badged.
 
 ## Documentation (source of truth)
 
@@ -21,7 +25,7 @@ placeholder content — no screen touches the database yet; real data features a
 | `minSdk` | **24** (Android 7.0) | Approved decision **D1** (2026-12-05); Stack A. API 23 is not targeted. |
 | `compileSdk` | **37** (+ `compileSdkMinor = 2` → platform `android-37.2`) | Compose UI 1.13.1 requires compiling against API ≥ 37.1; AGP build directive, recorded in Task 1. |
 | `targetSdk` | **37** | Per documented policy (latest stable). |
-| Tested on | API 24 emulator (arm64), API 31 / Android 12 emulator (arm64) | Install + launch + navigation + dark-preference persistence verified 2026-12-05; no physical device used. |
+| Tested on | API 24 emulator (arm64), API 31 / Android 12 emulator (arm64) | Install + launch + navigation + dark-preference persistence verified 2026-12-05; Task 3 flows + full instrumentation suites (50/50) verified 2026-12-06 UTC; no physical device used. |
 
 ## Toolchain (verified 2026-12-05 on macOS 27, Apple Silicon)
 
@@ -57,26 +61,29 @@ and sourced from `ARCHITECTURE.md` §2 (approved Stack A).
 All commands run from the repository root with `JAVA_HOME` set (see prerequisites).
 
 ```bash
-./gradlew assembleDebug        # ✅ VERIFIED 2026-12-05 (Task 2) — BUILD SUCCESSFUL;
+./gradlew assembleDebug        # ✅ VERIFIED 2026-12-06 UTC (Task 3) — BUILD SUCCESSFUL;
                                #    APK at app/build/outputs/apk/debug/app-debug.apk
                                #    (includes libsqlcipher.so for all 4 ABIs)
-./gradlew testDebugUnitTest    # ✅ VERIFIED 2026-12-05 (Task 2) — 21/21 JVM unit tests pass
-                               #    (repository validation 13 + dark-theme resolution 3 +
+./gradlew testDebugUnitTest    # ✅ VERIFIED 2026-12-06 UTC (Task 3) — 37/37 JVM unit tests pass
+                               #    (repository validation 16 + seed-catalog contract 7 +
+                               #     exercise filtering 6 + dark-theme resolution 3 +
                                #     palette WCAG contrast guards 5)
-./gradlew lintDebug            # ✅ VERIFIED 2026-12-05 (Task 2) — no errors/warnings
+./gradlew lintDebug            # ✅ VERIFIED 2026-12-06 UTC (Task 3) — no errors
                                #    (2 informational notes: Gradle 9.9.3 available — 9.6.0 is
                                #     the AGP-9.5-blessed wrapper version, intentional;
                                #     androidx.sqlite 2.7.1 available — 2.7.0 is the documented
                                #     SQLCipher pairing, intentional)
 ./gradlew connectedDebugAndroidTest
-                               # ✅ VERIFIED 2026-12-05 (Task 2) — 24/24 instrumentation tests
-                               #    on EACH of the API 24 (7.0) and API 31 (12) arm64 emulators:
-                               #    SQLCipher encryption proof, Keystore key lifecycle +
-                               #    RecoveryRequired behavior, Room schema contract vs the
-                               #    committed schema JSON, FK cascade/restrict + transaction
-                               #    rollback, CRUD for all entities, reopen read-back.
-                               #    Requires a booted emulator (see below); emulators were
-                               #    shut down after the Task 2 verification run.
+                               # ✅ VERIFIED 2026-12-06 UTC (Task 3) — 50/50 instrumentation
+                               #    tests on EACH of the API 24 (7.0) and API 31 (12) arm64
+                               #    emulators: Task 2 foundation (SQLCipher encryption proof,
+                               #    Keystore key lifecycle + RecoveryRequired, Room schema
+                               #    contract, FK cascade/restrict + transaction rollback, CRUD,
+                               #    reopen read-back) + Task 3 (catalog seeding idempotency,
+                               #    routine templates, history-preservation invariants) +
+                               #    9 Compose UI flow tests on isolated encrypted test
+                               #    databases. Requires a booted emulator (see below);
+                               #    emulators were shut down after the Task 3 run.
 ```
 
 Install and launch on a connected device/emulator:
@@ -87,7 +94,10 @@ adb shell am start -n com.liftlog.app/.MainActivity
 ```
 ✅ Verified on API 24 and API 31 (arm64) emulators: app installs, launches, resumes, all five
 navigation tabs render, no fatal exceptions in logcat; dark appearance preference persisted
-across force-stop and reinstall (DataStore).
+across force-stop and reinstall (DataStore). Task 3 production smoke (2026-12-06 UTC): the
+exercise-library catalog seeds on first launch ("53 exercises"), a routine with a picked
+exercise is created through the UI, and both survive force-stop/relaunch with re-seeding
+staying idempotent — 0 fatal exceptions.
 
 Create a local test emulator (verified 2026-12-05):
 
@@ -97,7 +107,7 @@ avdmanager create avd -n liftlog_api31 -k "system-images;android-31;google_apis;
 $ANDROID_HOME/emulator/emulator -avd liftlog_api31   # add -no-window for headless CI-style use
 ```
 
-Release builds (`./gradlew assembleRelease`) are **not** part of Tasks 1–2; release hardening
+Release builds (`./gradlew assembleRelease`) are **not** part of Tasks 1–3; release hardening
 (minify/shrinking, signing) is a Task 8 gate (`ARCHITECTURE.md` §15).
 
 ## Project layout
@@ -105,32 +115,51 @@ Release builds (`./gradlew assembleRelease`) are **not** part of Tasks 1–2; re
 ```
 app/schemas/                            # Committed Room schema exports (v1 = schema contract)
 app/src/main/java/com/liftlog/app/
-├── LiftLogApp.kt / MainActivity.kt     # Application + AppContainer (manual DI); single activity
+├── LiftLogApp.kt / MainActivity.kt     # Application + AppContainer (manual DI; internal test
+│                                       #   seam swaps isolated containers in UI tests); activity
 ├── data/prefs/                         # SettingsRepository (DataStore: appearance, visual style)
 ├── data/db/                            # LiftLogDatabase (v1), entities, DAOs, LiftLogDatabaseFactory
 │                                       #   (SQLCipher SupportOpenHelperFactory + safe-open probe),
-│                                       #   DatabaseUnusableException (RecoveryRequired contract)
+│                                       #   DatabaseUnusableException (RecoveryRequired contract),
+│                                       #   SeedExercises (frozen 53-exercise catalog, fixed UUIDs)
 ├── data/crypto/                        # KeystoreKeyManager (AES-256-GCM wrap key), WrappedDbKeyStore
 │                                       #   (files/db_key.enc), DatabaseKeyProvider (§9.2 lifecycle)
 ├── data/repo/                          # Repository interfaces + Room implementations + Validation
-│                                       #   (§5.3 invariants; Room cannot express SQLite CHECKs — KI-7)
+│                                       #   (§5.3 invariants + Task 3 type/convention consistency;
+│                                       #    Room cannot express SQLite CHECKs — KI-7)
 ├── domain/model/                       # Pure domain models + enums (Exercise, Routine, Session,
 │                                       #   SetEntry, Bodyweight, preferences, record IDs)
 └── ui/
     ├── theme/                          # Design tokens: colors (Modern/Retro × light/dark),
     │                                   #   typography (tabular numerals), spacing, shapes, theme resolver
-    ├── nav/                            # Type-safe routes + bottom-nav app shell (5 destinations)
-    ├── components/                     # Shared composables (SectionCard, DemoBadge)
-    └── home/ train/ progress/ history/ settings/   # Screens (+ SettingsViewModel)
-app/src/test/                           # JVM unit tests (validation, theme resolution, palette contrast)
+    ├── nav/                            # Type-safe routes + bottom-nav shell + Task 3 sub-destinations
+    ├── components/                     # Shared composables (SectionCard, DemoBadge, MiniTag,
+    │                                   #   BackTopBar, ScreenStates, ExerciseLabels, ExerciseFilter)
+    ├── home/ progress/ history/        # Task 1 placeholder screens (badged demo data)
+    ├── train/                          # Routine list over real persisted data (Task 3)
+    ├── routines/                       # Routine editor: slots, defaults, reorder, duplicate, delete
+    ├── exerciselibrary/                # Library browser + exercise editor (create/edit/archive)
+    └── settings/                       # Settings (+ SettingsViewModel); exercise-library row real
+app/src/test/                           # JVM unit tests (validation incl. seed-catalog contract,
+                                        #   theme resolution, palette contrast, exercise filtering)
 app/src/androidTest/                    # Instrumentation tests (encryption proof, key lifecycle,
-                                        #   schema contract, FK/transaction behavior, CRUD)
+                                        #   schema contract, FK/transaction behavior, CRUD, catalog
+                                        #   seeding, routine templates, history preservation,
+                                        #   Compose UI flows on isolated test databases)
 ```
 
 ## Notes
 
+- **Seeding lifecycle (Task 3):** the built-in catalog ships as a frozen constant table
+  (`data/db/SeedExercises.kt` — fixed UUIDs, frozen timestamp) and is populated by
+  `ExerciseRepository.ensureCatalogSeeded()`, an idempotent `INSERT OR IGNORE` that runs when a
+  feature first needs the catalog. The schema stays at **version 1** (no migration, no
+  `onCreate`-only seeding), so databases created during earlier development are populated too;
+  re-running seeding never overwrites user edits, archived state, or custom exercises. Details:
+  `ARCHITECTURE.md` §5.4/§5.5 and plan §27 decision log.
 - Demo/placeholder content on screens is explicitly badged "DEMO DATA" and is removed or put
-  behind an explicit demo mechanism in Task 8 (plan §26).
+  behind an explicit demo mechanism in Task 8 (plan §26). The Train screen's workout-start
+  buttons remain marked Task 4 placeholders; Progress/History/Home stay badged until Tasks 4–6.
 - `android:allowBackup="false"` + fully-excluding backup/data-extraction rules are already in
   place (`ARCHITECTURE.md` §13); the portable encrypted `.fitlog` backup (Task 7) is the only
   supported cross-device migration path.

@@ -14,33 +14,44 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.navigation.NavDestination
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.toRoute
+import com.liftlog.app.ui.exerciselibrary.ExerciseEditorScreen
+import com.liftlog.app.ui.exerciselibrary.ExerciseLibraryScreen
 import com.liftlog.app.ui.history.HistoryScreen
 import com.liftlog.app.ui.home.HomeScreen
 import com.liftlog.app.ui.progress.ProgressScreen
+import com.liftlog.app.ui.routines.RoutineEditorScreen
 import com.liftlog.app.ui.settings.SettingsScreen
 import com.liftlog.app.ui.train.TrainScreen
 
 /**
  * App shell: single NavHost with the five primary destinations (plan §5) in a Material 3
- * bottom navigation bar.
+ * bottom navigation bar, plus the Task 3 sub-destinations (exercise library, exercise
+ * editor, routine editor — ARCHITECTURE.md §4.2).
  *
- * Selection tracking uses a saveable tab index; Task 1 has no sub-destinations, so index
- * and destination cannot drift. When nested graphs arrive (Tasks 2–7), selection should be
- * derived from the current back-stack destination instead.
+ * Since Task 1 the selected tab is DERIVED from the current back-stack destination, so
+ * sub-screens keep their parent tab highlighted and index/destination cannot drift.
+ * Sub-screens provide their own back affordance (TopAppBar) and pop the stack.
  */
+private const val TAB_HOME = 0
+private const val TAB_TRAIN = 1
+private const val TAB_PROGRESS = 2
+private const val TAB_HISTORY = 3
+private const val TAB_SETTINGS = 4
+
 @Composable
 fun LiftLogAppShell() {
     val navController = rememberNavController()
-    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+    val currentEntry by navController.currentBackStackEntryAsState()
+    val selectedTab = rememberSelectedTab(currentEntry?.destination)
 
     val tabs = remember(navController) {
         listOf(
@@ -60,7 +71,6 @@ fun LiftLogAppShell() {
                         selected = selectedTab == index,
                         onClick = {
                             if (selectedTab != index) {
-                                selectedTab = index
                                 tab.navigate()
                             }
                         },
@@ -77,10 +87,92 @@ fun LiftLogAppShell() {
             modifier = Modifier.padding(innerPadding),
         ) {
             composable<HomeDestination> { HomeScreen() }
-            composable<TrainDestination> { TrainScreen() }
+
+            composable<TrainDestination> {
+                TrainScreen(
+                    onOpenRoutine = { routineId ->
+                        navController.navigate(RoutineEditorDestination(routineId))
+                    },
+                    onCreateRoutine = { navController.navigate(NewRoutineDestination) },
+                )
+            }
+            // Create mode replaces itself with the edit entry after the first save
+            // (replaceCurrent = true); duplicate pushes the copy's editor (replaceCurrent = false).
+            val openRoutineEditor: (String, Boolean) -> Unit = { routineId, replaceCurrent ->
+                navController.navigate(RoutineEditorDestination(routineId)) {
+                    if (replaceCurrent) {
+                        popUpTo<NewRoutineDestination> { inclusive = true }
+                    }
+                }
+            }
+            composable<NewRoutineDestination> {
+                RoutineEditorScreen(
+                    routineId = null,
+                    onBack = { navController.navigateUp() },
+                    onOpenRoutine = openRoutineEditor,
+                )
+            }
+            composable<RoutineEditorDestination> { entry ->
+                RoutineEditorScreen(
+                    routineId = entry.toRoute<RoutineEditorDestination>().routineId,
+                    onBack = { navController.navigateUp() },
+                    onOpenRoutine = openRoutineEditor,
+                )
+            }
+
             composable<ProgressDestination> { ProgressScreen() }
             composable<HistoryDestination> { HistoryScreen() }
-            composable<SettingsDestination> { SettingsScreen() }
+
+            composable<SettingsDestination> {
+                SettingsScreen(
+                    onOpenExerciseLibrary = { navController.navigate(ExerciseLibraryDestination) },
+                )
+            }
+            composable<ExerciseLibraryDestination> {
+                ExerciseLibraryScreen(
+                    onBack = { navController.navigateUp() },
+                    onOpenExercise = { exerciseId ->
+                        navController.navigate(ExerciseEditorDestination(exerciseId))
+                    },
+                    onOpenNewExercise = { navController.navigate(NewExerciseDestination) },
+                )
+            }
+            composable<NewExerciseDestination> {
+                ExerciseEditorScreen(
+                    exerciseId = null,
+                    onBack = { navController.navigateUp() },
+                )
+            }
+            composable<ExerciseEditorDestination> { entry ->
+                ExerciseEditorScreen(
+                    exerciseId = entry.toRoute<ExerciseEditorDestination>().exerciseId,
+                    onBack = { navController.navigateUp() },
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Derives the highlighted bottom-nav tab from the current destination (Task 1 left this as
+ * an index; sub-destinations make derivation necessary). Sub-screens highlight their parent
+ * tab: routine editor → Train, exercise library/editor → Settings.
+ *
+ * [NavDestination.hasRoute] is a member extension on the destination's companion object,
+ * so the companion ([NavDestination] in expression position) is the dispatch receiver.
+ */
+@Composable
+private fun rememberSelectedTab(destination: NavDestination?): Int {
+    if (destination == null) return TAB_HOME
+    return with(NavDestination) {
+        when {
+            destination.hasRoute<HomeDestination>() -> TAB_HOME
+            destination.hasRoute<TrainDestination>() ||
+                destination.hasRoute<NewRoutineDestination>() ||
+                destination.hasRoute<RoutineEditorDestination>() -> TAB_TRAIN
+            destination.hasRoute<ProgressDestination>() -> TAB_PROGRESS
+            destination.hasRoute<HistoryDestination>() -> TAB_HISTORY
+            else -> TAB_SETTINGS // Settings, ExerciseLibrary, NewExercise, ExerciseEditor
         }
     }
 }

@@ -1,0 +1,304 @@
+package com.liftlog.app.ui.routines
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.liftlog.app.LiftLogApp
+import com.liftlog.app.domain.model.Exercise
+import com.liftlog.app.domain.model.RoutineExercise
+import com.liftlog.app.domain.model.WorkoutRoutine
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+/** One routine-exercise slot as edited on screen (order is the list position; 1-based on save). */
+data class RoutineSlotUi(
+    /** "" while the slot is not persisted yet; otherwise its stable routine_exercise id. */
+    val routineExerciseId: String,
+    val exerciseId: String,
+    val exerciseName: String,
+    val isBuiltIn: Boolean,
+    val isArchived: Boolean,
+    val targetSets: Int,
+    val defaultRepMin: Int?,
+    val defaultRepMax: Int?,
+    val defaultRestSeconds: Int?,
+)
+
+data class RoutineEditorUiState(
+    val isLoading: Boolean = true,
+    /** null = create mode; otherwise the routine being edited. */
+    val routineId: String? = null,
+    val name: String = "",
+    val description: String = "",
+    val slots: List<RoutineSlotUi> = emptyList(),
+    /** Non-archived exercises offered by the add-exercise picker. */
+    val availableExercises: List<Exercise> = emptyList(),
+    val isSaving: Boolean = false,
+    val nameError: String? = null,
+    val errorMessage: String? = null,
+    /** One-shot snackbar text; the screen consumes it via [consumeMessage]. */
+    val message: String? = null,
+    /** One-shot: open the editor for this routine ([replaceCurrent] pops the create entry). */
+    val openRoutineId: String? = null,
+    val replaceCurrent: Boolean = false,
+    /** One-shot: the routine was deleted; the screen pops back. */
+    val closed: Boolean = false,
+)
+
+/**
+ * Routine editor ViewModel (plan §6.3): create/edit a routine, its exercise slots, ordering,
+ * and per-slot defaults (target sets, rep range, rest seconds). All persistence goes through
+ * [com.liftlog.app.data.repo.RoutineRepository]; multi-row operations are transactional there.
+ * Routine edits can never touch completed sessions (provenance-only `routine_id`, no FK).
+ */
+class RoutineEditorViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val routineRepository = (application as LiftLogApp).container.routineRepository
+    private val exerciseRepository = (application as LiftLogApp).container.exerciseRepository
+
+    private val _state = MutableStateFlow(RoutineEditorUiState())
+    val state: StateFlow<RoutineEditorUiState> = _state.asStateFlow()
+
+    fun load(routineId: String?) {
+        viewModelScope.launch {
+            _state.update { it.copy(isLoading = true, errorMessage = null) }
+            try {
+                exerciseRepository.ensureCatalogSeeded()
+                val exercisesById = exerciseRepository
+                    .getExercises(includeArchived = true)
+                    .associateBy { it.exerciseId }
+                val available = exercisesById.values
+                    .filter { !it.isArchived }
+                    .sortedBy { it.name.lowercase() }
+                if (routineId == null) {
+                    _state.update {
+                        it.copy(
+                            isLoading = false,
+                            routineId = null,
+                            name = "",
+                            description = "",
+                            slots = emptyList(),
+                            availableExercises = available,
+                        )
+                    }
+                } else {
+                    val routine = routineRepository.getRoutine(routineId)
+                        ?: throw IllegalArgumentException("Routine not found")
+                    val slots = routineRepository.getRoutineExercises(routineId)
+                        .sortedBy { it.exerciseOrder }
+                        .map { slot ->
+                            val exercise = exercisesById[slot.exerciseId]
+                            RoutineSlotUi(
+                                routineExerciseId = slot.routineExerciseId,
+                                exerciseId = slot.exerciseId,
+                                exerciseName = exercise?.name ?: "Unknown exercise",
+                                isBuiltIn = exercise?.isCustom == false,
+                                isArchived = exercise?.isArchived == true,
+                                targetSets = slot.targetSets,
+                                defaultRepMin = slot.defaultRepMin,
+                                defaultRepMax = slot.defaultRepMax,
+                                defaultRestSeconds = slot.defaultRestSeconds,
+                            )
+                        }
+                    _state.update {
+                        it.copy(
+                            isLoading = false,
+                            routineId = routineId,
+                            name = routine.name,
+                            description = routine.description.orEmpty(),
+                            slots = slots,
+                            availableExercises = available,
+                        )
+                    }
+                }
+            } catch (error: Exception) {
+                _state.update {
+                    it.copy(isLoading = false, errorMessage = error.message ?: "Unexpected error")
+                }
+            }
+        }
+    }
+
+    fun onNameChange(value: String) {
+        _state.update { it.copy(name = value, nameError = null) }
+    }
+
+    fun onDescriptionChange(value: String) {
+        _state.update { it.copy(description = value) }
+    }
+
+    /** Appends a slot with sensible defaults: 3 sets, the exercise's target range if any. */
+    fun addExercise(exercise: Exercise) {
+        _state.update { state ->
+            state.copy(
+                slots = state.slots + RoutineSlotUi(
+                    routineExerciseId = "",
+                    exerciseId = exercise.exerciseId,
+                    exerciseName = exercise.name,
+                    isBuiltIn = !exercise.isCustom,
+                    isArchived = exercise.isArchived,
+                    targetSets = DEFAULT_TARGET_SETS,
+                    defaultRepMin = exercise.defaultRepMin,
+                    defaultRepMax = exercise.defaultRepMax,
+                    defaultRestSeconds = null,
+                ),
+            )
+        }
+    }
+
+    fun removeSlot(index: Int) {
+        _state.update { state ->
+            if (index !in state.slots.indices) return@update state
+            state.copy(slots = state.slots.toMutableList().also { it.removeAt(index) })
+        }
+    }
+
+    /** Moves a slot up/down by [delta]; order is renumbered 1..n on save. */
+    fun moveSlot(index: Int, delta: Int) {
+        _state.update { state ->
+            val target = index + delta
+            if (index !in state.slots.indices || target !in state.slots.indices) return@update state
+            val slots = state.slots.toMutableList()
+            slots.add(target, slots.removeAt(index))
+            state.copy(slots = slots)
+        }
+    }
+
+    /**
+     * Applies validated slot defaults. [repMin]/[repMax] must be both null or both present
+     * with min <= max; [restSeconds] null or >= 0; [targetSets] >= 1 (UI validates first,
+     * the repository validation boundary re-checks on save).
+     */
+    fun updateSlotDefaults(
+        index: Int,
+        targetSets: Int,
+        repMin: Int?,
+        repMax: Int?,
+        restSeconds: Int?,
+    ) {
+        _state.update { state ->
+            if (index !in state.slots.indices) return@update state
+            val slots = state.slots.toMutableList()
+            slots[index] = slots[index].copy(
+                targetSets = targetSets,
+                defaultRepMin = repMin,
+                defaultRepMax = repMax,
+                defaultRestSeconds = restSeconds,
+            )
+            state.copy(slots = slots)
+        }
+    }
+
+    /** Persists the routine (create or update) together with its slots, transactionally. */
+    fun save() {
+        val snapshot = _state.value
+        if (snapshot.name.isBlank()) {
+            _state.update { it.copy(nameError = "Routine name must not be blank") }
+            return
+        }
+        viewModelScope.launch {
+            _state.update { it.copy(isSaving = true, nameError = null, errorMessage = null) }
+            try {
+                val routineId = snapshot.routineId
+                if (routineId == null) {
+                    val created = routineRepository.createRoutineWithExercises(
+                        routine = WorkoutRoutine(
+                            routineId = "",
+                            name = snapshot.name.trim(),
+                            description = snapshot.description.trim().ifBlank { null },
+                            createdAt = 0L,
+                            updatedAt = 0L,
+                        ),
+                        exercises = snapshot.slots.toDomainRows(""),
+                    )
+                    _state.update {
+                        it.copy(
+                            isSaving = false,
+                            routineId = created.routineId,
+                            message = "Routine created",
+                            openRoutineId = created.routineId,
+                            replaceCurrent = true,
+                        )
+                    }
+                } else {
+                    routineRepository.saveRoutineWithExercises(
+                        routine = WorkoutRoutine(
+                            routineId = routineId,
+                            name = snapshot.name.trim(),
+                            description = snapshot.description.trim().ifBlank { null },
+                            createdAt = 0L,
+                            updatedAt = 0L,
+                        ),
+                        exercises = snapshot.slots.toDomainRows(routineId),
+                    )
+                    _state.update { it.copy(isSaving = false, message = "Routine saved") }
+                }
+            } catch (error: Exception) {
+                _state.update {
+                    it.copy(isSaving = false, message = error.message ?: "Unexpected error")
+                }
+            }
+        }
+    }
+
+    /** Duplicates the current routine as an independent copy (new identities everywhere). */
+    fun duplicate() {
+        val routineId = _state.value.routineId ?: return
+        viewModelScope.launch {
+            try {
+                val copy = routineRepository.duplicateRoutine(routineId)
+                _state.update {
+                    it.copy(
+                        message = "Duplicated as “${copy.name}”",
+                        openRoutineId = copy.routineId,
+                        replaceCurrent = false,
+                    )
+                }
+            } catch (error: Exception) {
+                _state.update { it.copy(message = error.message ?: "Unexpected error") }
+            }
+        }
+    }
+
+    /** Deletes the routine (its slots CASCADE; historical sessions are never touched). */
+    fun delete() {
+        val routineId = _state.value.routineId ?: return
+        viewModelScope.launch {
+            try {
+                routineRepository.deleteRoutine(routineId)
+                _state.update { it.copy(closed = true) }
+            } catch (error: Exception) {
+                _state.update { it.copy(message = error.message ?: "Unexpected error") }
+            }
+        }
+    }
+
+    fun consumeMessage() {
+        _state.update { it.copy(message = null) }
+    }
+
+    fun consumeNavigation() {
+        _state.update { it.copy(openRoutineId = null, replaceCurrent = false) }
+    }
+
+    private fun List<RoutineSlotUi>.toDomainRows(routineId: String): List<RoutineExercise> =
+        mapIndexed { index, slot ->
+            RoutineExercise(
+                routineExerciseId = slot.routineExerciseId,
+                routineId = routineId,
+                exerciseId = slot.exerciseId,
+                exerciseOrder = index + 1,
+                targetSets = slot.targetSets,
+                defaultRepMin = slot.defaultRepMin,
+                defaultRepMax = slot.defaultRepMax,
+                defaultRestSeconds = slot.defaultRestSeconds,
+            )
+        }
+
+    private companion object {
+        const val DEFAULT_TARGET_SETS = 3
+    }
+}
