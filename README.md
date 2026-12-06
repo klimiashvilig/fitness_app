@@ -3,11 +3,16 @@
 Local-first, offline Android strength-training tracker: Kotlin + Jetpack Compose (Material 3),
 single-activity MVVM. No account, no cloud, no analytics — you own your data.
 
-**Current state:** Task 4 complete — workout execution on real persisted data: start a workout
-from a routine, empty, or a previous session; log sets with direct entry or ± steppers; explicit
-completion and warm-up distinction; per-set target range and RIR; autosave straight to the
-encrypted database with recovery after process death; finish to an honest summary and edit the
-finished session.
+**Current state:** Task 4 complete **and corrected** — workout execution on real persisted data:
+start a workout from a routine, empty, or a previous session; log sets with direct entry or ±
+steppers; explicit completion and warm-up distinction; per-set target range and RIR; autosave
+straight to the encrypted database with recovery after process death; finish to an honest summary
+and edit the finished session. The authorized corrective review (2026-12-06) hardened three
+verified behaviors: **reordering exercises never destroys logged set data** (retained rows are
+updated in place), **finishing flushes every pending edit before completing** — and refuses
+completion while a field holds text that cannot be saved — and **the one-active-workout policy is
+enforced at the database transaction boundary** (a double tap or a race can never create two
+unfinished sessions; the loser gets the resume/finish prompt). Schema stays version 1.
 
 Earlier: Task 3 — exercise library and routine templates on real persisted
 data. The frozen 53-exercise built-in catalog (fixed UUIDs, idempotent seeding, schema stays
@@ -34,7 +39,7 @@ backup/restore, and the retro style remain later tasks; the remaining Task 1 pla
 | `minSdk` | **24** (Android 7.0) | Approved decision **D1** (2026-12-05); Stack A. API 23 is not targeted. |
 | `compileSdk` | **37** (+ `compileSdkMinor = 2` → platform `android-37.2`) | Compose UI 1.13.1 requires compiling against API ≥ 37.1; AGP build directive, recorded in Task 1. |
 | `targetSdk` | **37** | Per documented policy (latest stable). |
-| Tested on | API 24 emulator (arm64), API 31 / Android 12 emulator (arm64) | Install + launch + navigation + dark-preference persistence verified 2026-12-05; Task 3 flows + instrumentation suites (50/50) verified 2026-12-06 UTC; Task 4 workout flows + full suites (75/75) and a force-stop/relaunch recovery smoke verified 2026-12-06 UTC; no physical device used. |
+| Tested on | API 24 emulator (arm64), API 31 / Android 12 emulator (arm64) | Install + launch + navigation + dark-preference persistence verified 2026-12-05; Task 3 flows + instrumentation suites (50/50) verified 2026-12-06 UTC; Task 4 workout flows + full suites (75/75) and a force-stop/relaunch recovery smoke verified 2026-12-06 UTC; Task 4 corrective review — suites (86/86 on each emulator, fresh cold-booted) + production smoke (lossless reorder, type-then-finish persistence, double-start refusal) verified 2026-12-06 UTC; no physical device used. |
 
 ## Toolchain (verified 2026-12-05 on macOS 27, Apple Silicon)
 
@@ -84,20 +89,27 @@ All commands run from the repository root with `JAVA_HOME` set (see prerequisite
                                #     androidx.sqlite 2.7.1 available — 2.7.0 is the documented
                                #     SQLCipher pairing, intentional)
 ./gradlew connectedDebugAndroidTest
-                               # ✅ VERIFIED 2026-12-06 UTC (Task 4) — 75/75 instrumentation
-                               #    tests on EACH of the API 24 (7.0) and API 31 (12) arm64
-                               #    emulators: Task 2 foundation (SQLCipher encryption proof,
-                               #    Keystore key lifecycle + RecoveryRequired, Room schema
-                               #    contract, FK cascade/restrict + transaction rollback, CRUD,
-                               #    reopen read-back) + Task 3 (catalog seeding idempotency,
-                               #    routine templates, history-preservation invariants) +
-                               #    Task 4 (WorkoutTask4Test 15: start flows, resume policy,
+                               # ✅ VERIFIED 2026-12-06 UTC (Task 4 corrective review, final
+                               #    sources) — 86/86 instrumentation tests on EACH of the API 24
+                               #    (7.0) and API 31 (12) arm64 emulators (fresh cold-booted):
+                               #    Task 2 foundation (SQLCipher encryption proof, Keystore key
+                               #    lifecycle + RecoveryRequired, Room schema contract, FK
+                               #    cascade/restrict + transaction rollback, CRUD, reopen
+                               #    read-back) + Task 3 (catalog seeding idempotency, routine
+                               #    templates, history-preservation invariants) + Task 4
+                               #    (WorkoutTask4Test 15: start flows, resume policy,
                                #    reorder/reopen persistence, per-set independence, completion
                                #    isolation, previous-performance selection, opt-in prefill,
                                #    finish, post-completion edit, routine independence, rollback,
-                               #    boundary validation) + 19 Compose UI flow tests on isolated
-                               #    encrypted test databases. Requires a booted emulator (see
-                               #    below); emulators were shut down after the Task 4 run.
+                               #    boundary validation) + 22 Compose UI flow tests on isolated
+                               #    encrypted test databases + Task4CorrectiveTest (8: lossless
+                               #    reorder incl. encrypted close/reopen, scoped removal,
+                               #    ownership/ordering rejection, concurrent starts → exactly one
+                               #    session + typed conflict, refused start leaves the session
+                               #    untouched, start-after-finish) + Task4CorrectiveUiTest (3:
+                               #    reorder keeps values visible+persisted, type-then-finish
+                               #    flush, invalid text blocks finish). Requires a booted
+                               #    emulator (see below); emulators were shut down after the run.
 ```
 
 Install and launch on a connected device/emulator:
