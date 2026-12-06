@@ -4,6 +4,7 @@ import com.liftlog.app.domain.model.BodyweightMeasurement
 import com.liftlog.app.domain.model.Exercise
 import com.liftlog.app.domain.model.ExerciseType
 import com.liftlog.app.domain.model.RoutineExercise
+import com.liftlog.app.domain.model.SessionExercise
 import com.liftlog.app.domain.model.SetEntry
 import com.liftlog.app.domain.model.WeightConvention
 import com.liftlog.app.domain.model.WorkoutRoutine
@@ -27,8 +28,12 @@ import com.liftlog.app.domain.model.WorkoutSession
  *   with min <= max — a half-specified range is rejected (§8.1 buckets are exact pairs)
  * - rir in 0..10 or NULL
  * - ordering integers >= 1 (§11.4 "ordering ints >= 1")
- * - non-blank names for exercises and routines
- * - completed_at >= started_at when both present (§11.4 timestamp sanity)
+ * - non-blank names for exercises, routines, and workout sessions
+ * - started_at is a positive UTC-millisecond timestamp; completed_at >= started_at when both
+ *   present (§11.4 timestamp sanity)
+ * - session exercise order and set numbers are normalized permutations of 1..n inside the
+ *   transactional reorder/bulk primitives (§5.3 — reordering may hold transient duplicates
+ *   mid-transaction, so the normalized result is what is validated)
  * - exercise type vs weight convention agreement (loaded types state PER_ITEM/COMBINED_TOTAL;
  *   non-loaded types are NONE — plan §6.2, added in Task 3)
  *
@@ -60,9 +65,40 @@ internal object Validation {
     }
 
     fun requireSession(session: WorkoutSession) {
+        require(session.sessionName.isNotBlank()) { "Session name must not be blank" }
+        require(session.startedAt > 0) { "started_at must be a positive UTC millisecond timestamp" }
         require(session.completedAt == null || session.completedAt >= session.startedAt) {
             "completed_at must not precede started_at"
         }
+    }
+
+    /**
+     * A session's exercise order must be a permutation of 1..n — no gaps, no duplicates,
+     * nothing below 1 (ARCHITECTURE.md §5.3 "ordering integers >= 1"; §5.3 also documents that
+     * reordering writes transient duplicates *inside* a transaction, so the normalized result
+     * is what gets validated here).
+     */
+    fun requireSessionExerciseOrdering(exercises: List<SessionExercise>) {
+        requireOrdering(
+            exercises.map { it.exerciseOrder },
+            "Session exercise order",
+        )
+    }
+
+    /** Same 1..n normalization rule for the sets of one session exercise (§5.3). */
+    fun requireSetOrdering(sets: List<SetEntry>) {
+        requireOrdering(
+            sets.map { it.setNumber },
+            "Set number",
+        )
+    }
+
+    /** An ordering is valid when it is exactly a permutation of 1..n (empty list allowed). */
+    private fun requireOrdering(values: List<Int>, label: String) {
+        if (values.isEmpty()) return
+        require(values.min() == 1) { "$label must start at 1" }
+        require(values.max() == values.size) { "$label must be contiguous 1..${values.size}" }
+        require(values.distinct().size == values.size) { "$label values must be unique" }
     }
 
     fun requireSetEntry(setEntry: SetEntry) {

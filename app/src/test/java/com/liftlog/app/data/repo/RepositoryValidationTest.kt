@@ -5,6 +5,7 @@ import com.liftlog.app.domain.model.Exercise
 import com.liftlog.app.domain.model.ExerciseCategory
 import com.liftlog.app.domain.model.ExerciseType
 import com.liftlog.app.domain.model.RoutineExercise
+import com.liftlog.app.domain.model.SessionExercise
 import com.liftlog.app.domain.model.SetEntry
 import com.liftlog.app.domain.model.WeightConvention
 import com.liftlog.app.domain.model.WorkoutRoutine
@@ -159,6 +160,59 @@ class RepositoryValidationTest {
         Validation.requireSession(session(startedAt = 1_000L, completedAt = 1_000L))
     }
 
+    @Test
+    fun sessionRejectsBlankNameAndNonPositiveStartedAt() {
+        // Task 4 start flows create sessions; the boundary rejects unusable identity/timestamps.
+        assertThrows(IllegalArgumentException::class.java) {
+            Validation.requireSession(session(startedAt = 1_000L, completedAt = null).copy(sessionName = "  "))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            Validation.requireSession(session(startedAt = 0L, completedAt = null))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            Validation.requireSession(session(startedAt = -1L, completedAt = null))
+        }
+    }
+
+    @Test
+    fun sessionExerciseOrderingMustBeAContiguousPermutation() {
+        Validation.requireSessionExerciseOrdering(
+            listOf(sessionExercise(1), sessionExercise(2), sessionExercise(3)),
+        )
+        Validation.requireSessionExerciseOrdering(emptyList())
+        // Gaps, duplicates, and zero/negative orders are all rejected at the boundary.
+        assertThrows(IllegalArgumentException::class.java) {
+            Validation.requireSessionExerciseOrdering(listOf(sessionExercise(1), sessionExercise(3)))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            Validation.requireSessionExerciseOrdering(listOf(sessionExercise(1), sessionExercise(1)))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            Validation.requireSessionExerciseOrdering(listOf(sessionExercise(0), sessionExercise(1)))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            Validation.requireSessionExerciseOrdering(listOf(sessionExercise(2), sessionExercise(3)))
+        }
+    }
+
+    @Test
+    fun setOrderingMustBeAContiguousPermutation() {
+        Validation.requireSetOrdering(
+            listOf(setEntry(setNumber = 1), setEntry(setNumber = 2).copy(setId = "b"), setEntry(setNumber = 3).copy(setId = "c")),
+        )
+        Validation.requireSetOrdering(emptyList())
+        // A gap (1 then 3) is not a normalized ordering.
+        assertThrows(IllegalArgumentException::class.java) {
+            Validation.requireSetOrdering(listOf(setEntry(setNumber = 1), setEntry(setNumber = 3).copy(setId = "b")))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            Validation.requireSetOrdering(listOf(setEntry(setNumber = 1), setEntry(setNumber = 1).copy(setId = "b")))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            Validation.requireSetOrdering(listOf(setEntry(setNumber = 2), setEntry(setNumber = 3).copy(setId = "b")))
+        }
+    }
+
     // ---- SetEntry (the §5.3 invariant core) ----
 
     @Test
@@ -287,6 +341,14 @@ class RepositoryValidationTest {
         notes = null,
         createdAt = startedAt,
         updatedAt = startedAt,
+    )
+
+    private fun sessionExercise(exerciseOrder: Int = 1) = SessionExercise(
+        sessionExerciseId = "se-$exerciseOrder",
+        sessionId = "s-1",
+        exerciseId = "ex-1",
+        exerciseOrder = exerciseOrder,
+        notes = null,
     )
 
     private fun setEntry(

@@ -1,5 +1,6 @@
 package com.liftlog.app.ui.components
 
+import com.liftlog.app.domain.model.Exercise
 import com.liftlog.app.domain.model.ExerciseCategory
 import com.liftlog.app.domain.model.ExerciseType
 import com.liftlog.app.domain.model.WeightConvention
@@ -45,3 +46,29 @@ internal fun WeightConvention.displayLabel(): String = when (this) {
  */
 internal fun ExerciseType.allowsExternalLoad(): Boolean =
     this == ExerciseType.WEIGHTED || this == ExerciseType.BODYWEIGHT_PLUS_LOAD
+
+// ---- set-logging semantics (Task 4, plan §7.2) ----
+
+/**
+ * Whether the active-workout set row shows a weight input. Only loaded types do: a
+ * bodyweight-only, reps-only, or timed exercise has no external load to record, so no irrelevant
+ * weight field is shown.
+ */
+internal fun ExerciseType.allowsWeightInput(): Boolean = allowsExternalLoad()
+
+/** Whether the set row shows a repetition input. Timed exercises log duration, not reps. */
+internal fun ExerciseType.showsRepsInput(): Boolean = this != ExerciseType.TIMED
+
+internal fun Exercise.isTimedExercise(): Boolean = exerciseType == ExerciseType.TIMED
+
+/**
+ * Explicit weight label for the set row, so the dumbbell convention is never ambiguous while
+ * training (plan §6.2: "do not mix conventions"). Bodyweight-plus-load means *additional*
+ * external load on top of bodyweight, not total system load.
+ */
+internal fun Exercise.weightInputLabel(): String = when {
+    exerciseType == ExerciseType.BODYWEIGHT_PLUS_LOAD -> "Added load (kg)"
+    weightConvention == WeightConvention.PER_ITEM -> "Weight per item (kg)"
+    weightConvention == WeightConvention.COMBINED_TOTAL -> "Total load (kg)"
+    else -> "Weight (kg)"
+}

@@ -71,7 +71,10 @@ fun HomeScreen() {
 
             item {
                 Button(
-                    onClick = { demoAction("Workout logging arrives in Task 4 (project plan §7).") },
+                    // Workout execution exists since Task 4 and is launched from the Train tab
+                    // (plan §5.2). This badged placeholder screen keeps its own demo action until
+                    // the real Home overview lands with the later Home/analytics work.
+                    onClick = { demoAction("Start workouts from the Train tab — this overview arrives later.") },
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(LiftLogSpacing.touchTargetMin),

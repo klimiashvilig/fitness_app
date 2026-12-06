@@ -31,6 +31,7 @@ import com.liftlog.app.ui.progress.ProgressScreen
 import com.liftlog.app.ui.routines.RoutineEditorScreen
 import com.liftlog.app.ui.settings.SettingsScreen
 import com.liftlog.app.ui.train.TrainScreen
+import com.liftlog.app.ui.workout.ActiveWorkoutScreen
 
 /**
  * App shell: single NavHost with the five primary destinations (plan §5) in a Material 3
@@ -94,6 +95,17 @@ fun LiftLogAppShell() {
                         navController.navigate(RoutineEditorDestination(routineId))
                     },
                     onCreateRoutine = { navController.navigate(NewRoutineDestination) },
+                    onOpenWorkout = { sessionId ->
+                        navController.navigate(WorkoutDestination(sessionId))
+                    },
+                )
+            }
+            // The active workout carries the session id, not in-memory state: reopening it after
+            // process death is a plain database read (ARCHITECTURE.md §7.3).
+            composable<WorkoutDestination> { entry ->
+                ActiveWorkoutScreen(
+                    sessionId = entry.toRoute<WorkoutDestination>().sessionId,
+                    onBack = { navController.navigateUp() },
                 )
             }
             // Create mode replaces itself with the edit entry after the first save
@@ -169,7 +181,8 @@ private fun rememberSelectedTab(destination: NavDestination?): Int {
             destination.hasRoute<HomeDestination>() -> TAB_HOME
             destination.hasRoute<TrainDestination>() ||
                 destination.hasRoute<NewRoutineDestination>() ||
-                destination.hasRoute<RoutineEditorDestination>() -> TAB_TRAIN
+                destination.hasRoute<RoutineEditorDestination>() ||
+                destination.hasRoute<WorkoutDestination>() -> TAB_TRAIN
             destination.hasRoute<ProgressDestination>() -> TAB_PROGRESS
             destination.hasRoute<HistoryDestination>() -> TAB_HISTORY
             else -> TAB_SETTINGS // Settings, ExerciseLibrary, NewExercise, ExerciseEditor

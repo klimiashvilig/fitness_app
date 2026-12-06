@@ -4,6 +4,8 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.liftlog.app.LiftLogApp
+import com.liftlog.app.data.repo.SessionRepository
+import com.liftlog.app.domain.model.WorkoutSession
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -18,20 +20,53 @@ data class RoutineSummary(
     val updatedAt: Long,
 )
 
+/** An unfinished session offered for resume (plan §5.2/§7.1, ARCHITECTURE.md §7.2). */
+data class UnfinishedSessionSummary(
+    val sessionId: String,
+    val name: String,
+    val startedAt: Long,
+)
+
+/** A completed session usable as the source of a "start based on a previous session" workout. */
+data class PreviousSessionSummary(
+    val sessionId: String,
+    val name: String,
+    val completedAt: Long,
+    val exerciseCount: Int,
+)
+
 data class TrainUiState(
     val isLoading: Boolean = true,
     val routines: List<RoutineSummary> = emptyList(),
     val errorMessage: String? = null,
+    /** null when no workout is in progress — the Train tab shows no resume action then. */
+    val unfinished: UnfinishedSessionSummary? = null,
+    val previousSessions: List<PreviousSessionSummary> = emptyList(),
+    /** One-shot snackbar text; consumed by the screen via [consumeMessage]. */
+    val message: String? = null,
+    /** One-shot: open the active workout for this session. */
+    val openWorkoutId: String? = null,
+    /** Non-null when a start was refused because a workout is already in progress (dialog). */
+    val blockedStart: UnfinishedSessionSummary? = null,
 )
 
+/** How many completed sessions the previous-session picker offers. */
+private const val PREVIOUS_SESSION_LIMIT = 10
+
 /**
- * Train-screen ViewModel (MVVM, ARCHITECTURE.md §4.1): the saved-routine list backed by
- * [com.liftlog.app.data.repo.RoutineRepository]. Starting workouts from a routine is
- * Task 4; this list only manages/opens routines (plan §5.2).
+ * Train-screen ViewModel (MVVM, ARCHITECTURE.md §4.1): the saved-routine list plus the four
+ * workout entry paths of plan §5.2/§7.1 — from a routine, empty, from a previous session, and
+ * resume of an unfinished session.
+ *
+ * Active-session policy: LiftLog keeps **one** in-progress session. Starting anything while one
+ * exists is refused with an explicit resume/finish prompt — it never silently creates a second
+ * active session and never deletes or abandons the existing one (Task 4 decision).
  */
 class TrainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val routineRepository = (application as LiftLogApp).container.routineRepository
+    private val sessionRepository: SessionRepository =
+        (application as LiftLogApp).container.sessionRepository
 
     private val _state = MutableStateFlow(TrainUiState())
     val state: StateFlow<TrainUiState> = _state.asStateFlow()
@@ -40,7 +75,7 @@ class TrainViewModel(application: Application) : AndroidViewModel(application) {
         refresh()
     }
 
-    /** Reloads the routine list (called on init and every time the screen is entered). */
+    /** Reloads the routine list, the unfinished session, and recent completed sessions. */
     fun refresh() {
         viewModelScope.launch {
             _state.update { it.copy(isLoading = true, errorMessage = null) }
@@ -54,7 +89,31 @@ class TrainViewModel(application: Application) : AndroidViewModel(application) {
                         updatedAt = routine.updatedAt,
                     )
                 }
-                _state.update { it.copy(isLoading = false, routines = summaries) }
+                val unfinished = sessionRepository.getInProgressSession()
+                val previous = sessionRepository.getRecentCompletedSessions(PREVIOUS_SESSION_LIMIT)
+                    .map { session ->
+                        PreviousSessionSummary(
+                            sessionId = session.sessionId,
+                            name = session.sessionName,
+                            completedAt = requireNotNull(session.completedAt),
+                            exerciseCount = sessionRepository
+                                .getSessionExercises(session.sessionId).size,
+                        )
+                    }
+                _state.update {
+                    it.copy(
+                        isLoading = false,
+                        routines = summaries,
+                        unfinished = unfinished?.let { session ->
+                            UnfinishedSessionSummary(
+                                sessionId = session.sessionId,
+                                name = session.sessionName,
+                                startedAt = session.startedAt,
+                            )
+                        },
+                        previousSessions = previous,
+                    )
+                }
             } catch (error: Exception) {
                 // Includes DatabaseUnusableException (RecoveryRequired) — surfaced, never
                 // crashed on; full recovery UI is Task 7 (ARCHITECTURE.md §9.2).
@@ -63,5 +122,73 @@ class TrainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         }
+    }
+
+    /** Starts an empty workout (plan §7.1). */
+    fun startEmptyWorkout() = startNewSession { sessionId ->
+        sessionRepository.startEmptyWorkout(EMPTY_WORKOUT_NAME, sessionId)
+    }
+
+    /** Starts a workout from a saved routine; the routine is only read (plan §7.1). */
+    fun startFromRoutine(routineId: String) = startNewSession { sessionId ->
+        sessionRepository.startWorkoutFromRoutine(routineId, sessionId)
+    }
+
+    /**
+     * Starts an independent workout based on a previous session: the source's exercise order and
+     * set structure carry over as editable suggestions, never its completion state, and the
+     * source session is left untouched (ARCHITECTURE.md §7.2).
+     */
+    fun startFromPreviousSession(sourceSessionId: String) = startNewSession { sessionId ->
+        sessionRepository.startWorkoutFromPreviousSession(sourceSessionId, sessionId)
+    }
+
+    /** Opens the unfinished session (resume — no new session is created). */
+    fun resumeUnfinished() {
+        val unfinished = _state.value.unfinished ?: return
+        _state.update { it.copy(openWorkoutId = unfinished.sessionId, blockedStart = null) }
+    }
+
+    fun dismissBlockedStart() {
+        _state.update { it.copy(blockedStart = null) }
+    }
+
+    fun consumeMessage() {
+        _state.update { it.copy(message = null) }
+    }
+
+    fun consumeNavigation() {
+        _state.update { it.copy(openWorkoutId = null) }
+    }
+
+    private fun startNewSession(block: suspend (startedAt: Long) -> WorkoutSession) {
+        viewModelScope.launch {
+            val unfinished = sessionRepository.getInProgressSession()
+            if (unfinished != null) {
+                // Least destructive behavior: point at the existing workout instead of creating
+                // a second active session or discarding the first one's data.
+                _state.update {
+                    it.copy(
+                        blockedStart = UnfinishedSessionSummary(
+                            sessionId = unfinished.sessionId,
+                            name = unfinished.sessionName,
+                            startedAt = unfinished.startedAt,
+                        ),
+                    )
+                }
+                return@launch
+            }
+            _state.update { it.copy(message = null) }
+            try {
+                val session = block(System.currentTimeMillis())
+                _state.update { it.copy(openWorkoutId = session.sessionId) }
+            } catch (error: Exception) {
+                _state.update { it.copy(message = error.message ?: "Could not start the workout") }
+            }
+        }
+    }
+
+    private companion object {
+        const val EMPTY_WORKOUT_NAME = "Empty workout"
     }
 }

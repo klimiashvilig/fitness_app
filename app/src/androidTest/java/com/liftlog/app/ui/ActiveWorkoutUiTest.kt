@@ -1,0 +1,545 @@
+package com.liftlog.app.ui
+
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.liftlog.app.AppContainer
+import com.liftlog.app.MainActivity
+import com.liftlog.app.data.db.TestDatabaseHarness
+import com.liftlog.app.domain.model.Exercise
+import com.liftlog.app.domain.model.ExerciseCategory
+import com.liftlog.app.domain.model.ExerciseType
+import com.liftlog.app.domain.model.RoutineExercise
+import com.liftlog.app.domain.model.WeightConvention
+import com.liftlog.app.domain.model.WorkoutRoutine
+import java.util.UUID
+import kotlinx.coroutines.runBlocking
+import org.junit.AfterClass
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.BeforeClass
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * Task 4 UI coverage for the active-workout experience (plan §7) against an isolated encrypted
+ * test database (see [UiTestSupport]): start from a routine, start empty and add an exercise,
+ * edit a set and complete it explicitly, add/remove/reorder sets, distinguish warm-ups, use
+ * previous performance + prefill, finish to an honest summary with post-completion editing, and
+ * detect/resume an unfinished workout.
+ *
+ * Durable assertions read the database back through the repository — the screen is a view over
+ * persisted state, never the source of truth. Every test starts from an empty workspace so the
+ * shared test database cannot leak routines, sessions, or an in-progress workout between tests.
+ */
+@RunWith(AndroidJUnit4::class)
+class ActiveWorkoutUiTest {
+
+    @get:Rule
+    val composeRule = createAndroidComposeRule<MainActivity>()
+
+    companion object {
+        private lateinit var harness: TestDatabaseHarness
+
+        @BeforeClass
+        @JvmStatic
+        fun setUpIsolatedContainer() {
+            val app = liftLogAppUnderTest()
+            harness = TestDatabaseHarness.forContext("ui_workout")
+            app.replaceContainerForTesting(AppContainer(app, harness.databaseName, harness.keyProvider()))
+        }
+
+        @AfterClass
+        @JvmStatic
+        fun tearDownIsolatedContainer() {
+            harness.cleanup()
+        }
+    }
+
+    /**
+     * Wipes routines and sessions between tests. LiftLog allows one in-progress workout, so a
+     * leftover active session would otherwise block (by design) the next test's start action.
+     */
+    @Before
+    fun resetWorkspace() {
+        runBlocking {
+            val sessions = sessionRepository()
+            sessions.getSessions().forEach { sessions.deleteSession(it.sessionId) }
+            val routines = liftLogAppUnderTest().container.routineRepository
+            routines.getRoutines().forEach { routines.deleteRoutine(it.routineId) }
+        }
+    }
+
+    @Test
+    fun startFromRoutineShowsItsExercisesAndConfiguredSets() {
+        val routineName = "UI Push ${UUID.randomUUID().toString().take(8)}"
+        val bench = saveExercise("UI Bench Press ${UUID.randomUUID().toString().take(8)}")
+        createRoutine(routineName, listOf(Triple(bench.exerciseId, 3, 6 to 8)))
+
+        openTrain()
+        composeRule.onNodeWithTag("start_routine_0").performClick()
+        composeRule.awaitCondition {
+            composeRule.onAllNodes(hasTestTag("exercise_row_0")).fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // The routine's exercise and configured set count are shown with their targets.
+        composeRule.onNodeWithTag("exercise_name_0").assertIsDisplayed()
+        composeRule.onNodeWithTag("set_row_0_0").assertIsDisplayed()
+        composeRule.onNodeWithTag("set_row_0_1").assertIsDisplayed()
+        composeRule.onNodeWithTag("set_row_0_2").assertIsDisplayed()
+        assertEquals("3 sets · 0 complete", setSummary(0))
+
+        // The session is real, in progress, and carries the approved provenance snapshot.
+        val session = inProgressSession()
+        assertTrue("A routine start must persist an in-progress session", session != null)
+        assertEquals(routineName, session!!.sessionName)
+        assertEquals(routineName, session.routineNameSnapshot)
+        assertEquals(routineIdFor(routineName), session.routineId)
+        assertNull(session.completedAt)
+    }
+
+    @Test
+    fun emptyWorkoutCanBeStartedAndAnExerciseAdded() {
+        val exercise = saveExercise("UI Leg Press ${UUID.randomUUID().toString().take(8)}")
+
+        openTrain()
+        composeRule.onNodeWithTag("start_empty_workout").performClick()
+        composeRule.awaitText("No exercises yet")
+        composeRule.onNodeWithTag("add_exercise_button").performClick()
+        composeRule.awaitCondition {
+            composeRule.onAllNodes(hasTestTag("picker_search")).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.setFieldText("picker_search", exercise.name.takeLast(8))
+        composeRule.onNodeWithText(exercise.name).performClick()
+
+        composeRule.awaitCondition {
+            composeRule.onAllNodes(hasTestTag("exercise_row_0")).fetchSemanticsNodes().isNotEmpty()
+        }
+        // A new workout starts without sets; adding one persists it.
+        composeRule.onNodeWithTag("exercise_add_set_0").performClick()
+        composeRule.awaitCondition {
+            composeRule.onAllNodes(hasTestTag("set_row_0_0")).fetchSemanticsNodes().isNotEmpty()
+        }
+        val session = inProgressSession()!!
+        val sessionExercises = runBlocking { sessionRepository().getSessionExercises(session.sessionId) }
+        assertEquals(1, sessionExercises.size)
+        assertEquals(exercise.exerciseId, sessionExercises[0].exerciseId)
+        assertEquals(1, runBlocking { sessionRepository().getSets(sessionExercises[0].sessionExerciseId) }.size)
+    }
+
+    @Test
+    fun workoutPickerOffersTheBuiltInCatalogOnAFreshDatabase() {
+        // The isolated test database has never opened the exercise library, so reaching the
+        // picker from a workout must seed the frozen catalog itself (ARCHITECTURE.md §5.4).
+        openTrain()
+        composeRule.onNodeWithTag("start_empty_workout").performClick()
+        composeRule.awaitText("No exercises yet")
+        composeRule.onNodeWithTag("add_exercise_button").performClick()
+        composeRule.awaitText("Bench Press")
+
+        // Picking it starts a real session exercise from the catalog.
+        composeRule.onNodeWithText("Bench Press").performClick()
+        composeRule.awaitCondition {
+            composeRule.onAllNodes(hasTestTag("exercise_row_0")).fetchSemanticsNodes().isNotEmpty()
+        }
+        val seeded = runBlocking {
+            liftLogAppUnderTest().container.exerciseRepository.getExercises(includeArchived = true)
+        }
+        assertTrue(
+            "The catalog must be seeded from the workout path",
+            seeded.any { it.name == "Bench Press" && !it.isCustom },
+        )
+    }
+
+    @Test
+    fun setValuesAreEditableAndCompletionIsExplicit() {
+        val exercise = saveExercise("UI Squat ${UUID.randomUUID().toString().take(8)}")
+        val routineName = "UI Legs ${UUID.randomUUID().toString().take(8)}"
+        createRoutine(routineName, listOf(Triple(exercise.exerciseId, 2, 5 to 8)))
+
+        openWorkoutForRoutine()
+
+        // Direct numeric entry committed with the IME action.
+        typeAndCommit("weight_field_0_0", "100")
+        composeRule.awaitCondition { committedSets().first().weightKg == 100.0 }
+        typeAndCommit("reps_field_0_0", "6")
+        composeRule.awaitCondition { committedSets().first().actualReps == 6 }
+
+        // The stepper adjusts the stored value.
+        composeRule.onNodeWithTag("weight_inc_0_0").performClick()
+        composeRule.awaitCondition { committedSets().first().weightKg == 102.5 }
+        composeRule.onNodeWithTag("weight_dec_0_0").performClick()
+        composeRule.awaitCondition { committedSets().first().weightKg == 100.0 }
+
+        // Entering values never completes the set.
+        assertFalse("Entering values must not complete a set", committedSets().first().isCompleted)
+
+        // Override the target range for this set through the details sheet.
+        composeRule.onNodeWithTag("set_details_0_0").performClick()
+        composeRule.awaitText("Set 1 details")
+        composeRule.setFieldText("set_target_min_0_0", "3")
+        composeRule.setFieldText("set_target_max_0_0", "4")
+        composeRule.onNodeWithTag("set_details_apply").performClick()
+        composeRule.awaitCondition {
+            val set = committedSets().first()
+            set.targetRepMin == 3 && set.targetRepMax == 4
+        }
+
+        // Completing is explicit and affects only the chosen set.
+        composeRule.onNodeWithTag("set_complete_0_0").performClick()
+        composeRule.awaitCondition { committedSets().first().isCompleted && !committedSets()[1].isCompleted }
+        composeRule.onNodeWithTag("set_complete_0_0").performClick()
+        composeRule.awaitCondition { !committedSets().first().isCompleted }
+    }
+
+    @Test
+    fun setsCanBeAddedMovedAndRemoved() {
+        val exercise = saveExercise("UI Row ${UUID.randomUUID().toString().take(8)}")
+        val routineName = "UI Rows ${UUID.randomUUID().toString().take(8)}"
+        createRoutine(routineName, listOf(Triple(exercise.exerciseId, 2, null to null)))
+
+        openWorkoutForRoutine()
+        composeRule.awaitCondition {
+            composeRule.onAllNodes(hasTestTag("set_row_0_1")).fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // Add a third set and give it its own weight.
+        composeRule.onNodeWithTag("exercise_add_set_0").performClick()
+        composeRule.awaitCondition {
+            composeRule.onAllNodes(hasTestTag("set_row_0_2")).fetchSemanticsNodes().isNotEmpty()
+        }
+        typeAndCommit("weight_field_0_2", "55")
+        composeRule.awaitCondition { committedSets().getOrNull(2)?.weightKg == 55.0 }
+
+        // Move it up: it becomes set 2 and keeps its own weight.
+        composeRule.onNodeWithTag("set_move_up_0_2").performClick()
+        composeRule.awaitCondition {
+            val sets = committedSets()
+            sets.size == 3 && sets[1].weightKg == 55.0 && sets.map { it.setNumber } == listOf(1, 2, 3)
+        }
+
+        // Remove a set behind a confirmation; the rest renumber 1..n.
+        composeRule.onNodeWithTag("set_details_0_2").performClick()
+        composeRule.awaitText("Set 3 details")
+        composeRule.onNodeWithTag("set_remove_button").performClick()
+        composeRule.awaitText("Remove set 3?")
+        composeRule.onNodeWithText("Remove").performClick()
+        composeRule.awaitCondition {
+            val sets = committedSets()
+            sets.size == 2 && sets.map { it.setNumber } == listOf(1, 2)
+        }
+    }
+
+    @Test
+    fun warmUpSetsAreVisuallyDistinguishable() {
+        val exercise = saveExercise("UI Warmup ${UUID.randomUUID().toString().take(8)}")
+        val routineName = "UI Warmup routine ${UUID.randomUUID().toString().take(8)}"
+        createRoutine(routineName, listOf(Triple(exercise.exerciseId, 2, null to null)))
+
+        openWorkoutForRoutine()
+        composeRule.awaitCondition {
+            composeRule.onAllNodes(hasTestTag("set_label_0_0")).fetchSemanticsNodes().isNotEmpty()
+        }
+        assertEquals("Set 1", setLabel(0, 0))
+
+        composeRule.onNodeWithTag("set_warmup_0_0").performClick()
+        composeRule.awaitCondition { committedSets().first().isWarmup }
+        // The row is labelled as a warm-up, so it can never pass for a working set.
+        assertEquals("Warm-up 1", setLabel(0, 0))
+        assertFalse(committedSets()[1].isWarmup)
+    }
+
+    @Test
+    fun exercisesCanBeRemovedAndReorderedInsideTheSession() {
+        val first = saveExercise("UI First ${UUID.randomUUID().toString().take(8)}")
+        val second = saveExercise("UI Second ${UUID.randomUUID().toString().take(8)}")
+        val routineName = "UI Order ${UUID.randomUUID().toString().take(8)}"
+        createRoutine(
+            routineName,
+            listOf(
+                Triple(first.exerciseId, 1, null to null),
+                Triple(second.exerciseId, 1, null to null),
+            ),
+        )
+
+        openWorkoutForRoutine()
+        composeRule.awaitCondition {
+            composeRule.onAllNodes(hasTestTag("exercise_row_1")).fetchSemanticsNodes().isNotEmpty()
+        }
+        assertEquals(second.exerciseId, committedExercises()[1].exerciseId)
+
+        // Move the second exercise above the first.
+        composeRule.onNodeWithTag("exercise_move_up_1").performClick()
+        composeRule.awaitCondition {
+            committedExercises().map { it.exerciseId } == listOf(second.exerciseId, first.exerciseId)
+        }
+
+        // Remove an exercise: it leaves the workout but stays in the library.
+        composeRule.onNodeWithTag("exercise_remove_0").performClick()
+        composeRule.awaitText("Remove ${exerciseName(second.exerciseId)}?")
+        composeRule.onNodeWithText("Remove").performClick()
+        composeRule.awaitCondition { committedExercises().size == 1 }
+        assertEquals(listOf(first.exerciseId), committedExercises().map { it.exerciseId })
+        val stillInLibrary = runBlocking {
+            liftLogAppUnderTest().container.exerciseRepository.getExercise(second.exerciseId)
+        }
+        assertTrue("Removing from a workout must not delete the exercise", stillInLibrary != null)
+    }
+
+    @Test
+    fun previousPerformanceIsShownAndPrefillIsOptIn() {
+        val exercise = saveExercise("UI Prefill ${UUID.randomUUID().toString().take(8)}")
+        val routineName = "UI Prefill routine ${UUID.randomUUID().toString().take(8)}"
+        createRoutine(routineName, listOf(Triple(exercise.exerciseId, 2, 6 to 8)))
+
+        // History fixture: a finished session with one logged, completed set.
+        val historySessionId = logAndFinishHistory(routineName, weightKg = 80.0, reps = 8)
+
+        openTrain()
+        composeRule.awaitText("No workout in progress")
+        composeRule.onNodeWithTag("start_routine_0").performClick()
+        composeRule.awaitCondition {
+            composeRule.onAllNodes(hasTestTag("exercise_prefill_0")).fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // The history line shows the previous load, reps, and target range.
+        composeRule.awaitCondition {
+            composeRule.onAllNodes(hasText("8 reps · 80 kg · target 6–8", substring = true))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        // The new session's sets start empty: previous reps are history, not today's values.
+        assertNull(committedSets().first().weightKg)
+        assertNull(committedSets().first().actualReps)
+
+        composeRule.onNodeWithTag("exercise_prefill_0").performClick()
+        composeRule.awaitCondition { committedSets().first().weightKg == 80.0 }
+        val prefilled = committedSets()
+        assertEquals(80.0, prefilled[0].weightKg!!, 0.0)
+        assertFalse("Prefill must not complete a set", prefilled[0].isCompleted)
+        assertNull("Prefill must not copy previous reps", prefilled[0].actualReps)
+        assertNotEquals(historySessionId, inProgressSession()!!.sessionId)
+        // The history session is untouched.
+        val historySets = runBlocking {
+            val exercises = sessionRepository().getSessionExercises(historySessionId)
+            sessionRepository().getSets(exercises[0].sessionExerciseId)
+        }
+        assertEquals(80.0, historySets[0].weightKg!!, 0.0)
+        assertTrue(historySets[0].isCompleted)
+    }
+
+    @Test
+    fun finishShowsAnHonestSummaryAndAllowsEditingAfterwards() {
+        val exercise = saveExercise("UI Finish ${UUID.randomUUID().toString().take(8)}")
+        val routineName = "UI Finish routine ${UUID.randomUUID().toString().take(8)}"
+        createRoutine(routineName, listOf(Triple(exercise.exerciseId, 2, 5 to 6)))
+
+        openWorkoutForRoutine()
+        composeRule.awaitCondition {
+            composeRule.onAllNodes(hasTestTag("set_row_0_1")).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("set_complete_0_0").performClick()
+        composeRule.awaitCondition { committedSets().first().isCompleted }
+        val sessionId = inProgressSession()!!.sessionId
+
+        composeRule.scrollUntilVisible("finish_workout", "workout_list")
+        composeRule.onNodeWithTag("finish_workout").performClick()
+        composeRule.awaitText("Workout finished")
+        composeRule.onNodeWithTag("summary_counts").assertIsDisplayed()
+        // Incomplete sets are reported as incomplete, never as logged work.
+        composeRule.awaitCondition {
+            composeRule.onAllNodes(hasText("1 completed · 1 incomplete", substring = true))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        val session = runBlocking { sessionRepository().getSession(sessionId) }!!
+        assertTrue("Finishing must store completed_at", session.completedAt != null)
+
+        // Post-completion editing keeps identity and the completion timestamp.
+        val completedAt = session.completedAt
+        composeRule.onNodeWithTag("summary_edit").performClick()
+        composeRule.awaitCondition {
+            composeRule.onAllNodes(hasTestTag("set_row_0_1")).fetchSemanticsNodes().isNotEmpty()
+        }
+        typeAndCommit("reps_field_0_1", "6")
+        composeRule.awaitCondition { setsOf(sessionId)[1].actualReps == 6 }
+        composeRule.onNodeWithContentDescription("Back").performClick()
+
+        val after = runBlocking { sessionRepository().getSession(sessionId) }!!
+        assertEquals(sessionId, after.sessionId)
+        assertEquals(completedAt, after.completedAt)
+        assertEquals(6, setsOf(sessionId)[1].actualReps)
+        // Editing a completed session never reopens it, and Train shows no resume action.
+        assertNull(runBlocking { sessionRepository().getInProgressSession() })
+        composeRule.awaitText("No workout in progress")
+    }
+
+    @Test
+    fun unfinishedWorkoutIsDetectedAndResumedInsteadOfDuplicated() {
+        val exercise = saveExercise("UI Resume ${UUID.randomUUID().toString().take(8)}")
+        val routineName = "UI Resume routine ${UUID.randomUUID().toString().take(8)}"
+        createRoutine(routineName, listOf(Triple(exercise.exerciseId, 1, null to null)))
+
+        openWorkoutForRoutine()
+        composeRule.awaitCondition {
+            composeRule.onAllNodes(hasTestTag("weight_field_0_0")).fetchSemanticsNodes().isNotEmpty()
+        }
+        typeAndCommit("weight_field_0_0", "65")
+        composeRule.awaitCondition { committedSets().first().weightKg == 65.0 }
+        val activeSessionId = inProgressSession()!!.sessionId
+
+        // Leaving and returning: the Train tab offers the resume action, not a new session.
+        composeRule.onNodeWithContentDescription("Back").performClick()
+        composeRule.awaitCondition {
+            composeRule.onAllNodes(hasTestTag("resume_workout")).fetchSemanticsNodes().isNotEmpty()
+        }
+        // Starting something else is refused with an explicit prompt (never silent).
+        composeRule.onNodeWithTag("start_empty_workout").performClick()
+        composeRule.awaitText("Workout already in progress")
+        composeRule.onNodeWithText("Not now").performClick()
+        assertEquals(1, runBlocking { sessionRepository().getSessions() }.size)
+
+        composeRule.onNodeWithTag("resume_workout").performClick()
+        composeRule.awaitCondition {
+            composeRule.onAllNodes(hasTestTag("weight_field_0_0")).fetchSemanticsNodes().isNotEmpty()
+        }
+        // The resumed session is the same record with its value intact.
+        assertEquals(activeSessionId, inProgressSession()!!.sessionId)
+        assertEquals(65.0, committedSets().first().weightKg!!, 0.0)
+        assertEquals(1, runBlocking { sessionRepository().getSessions() }.size)
+    }
+
+    // ---- helpers ----
+
+    private fun openTrain() {
+        composeRule.onNodeWithText("Train").performClick()
+        composeRule.awaitText("New routine")
+    }
+
+    /** Starts the workspace's only routine from the Train tab and waits for its set rows. */
+    private fun openWorkoutForRoutine() {
+        openTrain()
+        composeRule.awaitCondition {
+            composeRule.onAllNodes(hasTestTag("start_routine_0")).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("start_routine_0").performClick()
+        composeRule.awaitCondition {
+            composeRule.onAllNodes(hasTestTag("set_row_0_0")).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    private fun sessionRepository() = liftLogAppUnderTest().container.sessionRepository
+
+    private fun committedSets() = runBlocking {
+        val session = inProgressSession() ?: error("No in-progress session")
+        sessionRepository().getSessionExercises(session.sessionId)
+            .flatMap { sessionRepository().getSets(it.sessionExerciseId) }
+    }
+
+    private fun committedExercises() = runBlocking {
+        val session = inProgressSession() ?: error("No in-progress session")
+        sessionRepository().getSessionExercises(session.sessionId)
+    }
+
+    private fun inProgressSession() = runBlocking { sessionRepository().getInProgressSession() }
+
+    /** Sets of one specific session — used after finishing, when nothing is in progress. */
+    private fun setsOf(sessionId: String) = runBlocking {
+        sessionRepository().getSessionExercises(sessionId)
+            .flatMap { sessionRepository().getSets(it.sessionExerciseId) }
+    }
+
+    private fun routineIdFor(name: String): String = runBlocking {
+        liftLogAppUnderTest().container.routineRepository.getRoutines().first { it.name == name }.routineId
+    }
+
+    private fun exerciseName(exerciseId: String): String = runBlocking {
+        liftLogAppUnderTest().container.exerciseRepository.getExercise(exerciseId)!!.name
+    }
+
+    /** Types into a field and commits it the way a user does (IME done action). */
+    private fun typeAndCommit(tag: String, value: String) {
+        composeRule.setFieldText(tag, value)
+        composeRule.onNodeWithTag(tag).performImeAction()
+        composeRule.waitForIdle()
+    }
+
+    private fun setSummary(index: Int): String {
+        composeRule.awaitCondition {
+            composeRule.onAllNodes(hasTestTag("exercise_summary_$index")).fetchSemanticsNodes().isNotEmpty()
+        }
+        return composeRule.onNodeWithTag("exercise_summary_$index")
+            .fetchSemanticsNode()
+            .config[SemanticsProperties.Text]
+            .first()
+            .text
+    }
+
+    private fun setLabel(exerciseIndex: Int, setIndex: Int): String {
+        composeRule.awaitCondition {
+            composeRule.onAllNodes(hasTestTag("set_label_${exerciseIndex}_$setIndex"))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        return composeRule.onNodeWithTag("set_label_${exerciseIndex}_$setIndex")
+            .fetchSemanticsNode()
+            .config[SemanticsProperties.Text]
+            .first()
+            .text
+    }
+
+    /** Creates a finished session from [routineName] with one completed set (history fixture). */
+    private fun logAndFinishHistory(routineName: String, weightKg: Double, reps: Int): String = runBlocking {
+        val routine = liftLogAppUnderTest().container.routineRepository
+            .getRoutines().first { it.name == routineName }
+        val session = liftLogAppUnderTest().container.sessionRepository
+            .startWorkoutFromRoutine(routine.routineId, System.currentTimeMillis() - 3_600_000L)
+        val sessionExercise = sessionRepository().getSessionExercises(session.sessionId).first()
+        val set = sessionRepository().getSets(sessionExercise.sessionExerciseId).first()
+        sessionRepository().saveSet(set.copy(weightKg = weightKg, actualReps = reps, isCompleted = true))
+        sessionRepository().completeSession(session.sessionId, System.currentTimeMillis() - 3_000_000L)
+        session.sessionId
+    }
+
+    private fun saveExercise(name: String): Exercise = runBlocking {
+        liftLogAppUnderTest().container.exerciseRepository.saveExercise(
+            Exercise(
+                exerciseId = "",
+                name = name,
+                category = ExerciseCategory.CHEST,
+                equipment = null,
+                exerciseType = ExerciseType.WEIGHTED,
+                weightConvention = WeightConvention.COMBINED_TOTAL,
+                defaultRepMin = null,
+                defaultRepMax = null,
+                isCustom = true,
+                isArchived = false,
+                createdAt = 0L,
+                updatedAt = 0L,
+            ),
+        )
+    }
+
+    private fun createRoutine(
+        name: String,
+        slots: List<Triple<String, Int, Pair<Int?, Int?>>>,
+    ) = runBlocking {
+        liftLogAppUnderTest().container.routineRepository.createRoutineWithExercises(
+            WorkoutRoutine("", name, null, 0L, 0L),
+            slots.mapIndexed { index, (exerciseId, sets, range) ->
+                RoutineExercise("", "", exerciseId, index + 1, sets, range.first, range.second, null)
+            },
+        )
+    }
+}

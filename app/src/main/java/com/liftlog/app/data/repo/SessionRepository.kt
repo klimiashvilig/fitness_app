@@ -2,25 +2,36 @@ package com.liftlog.app.data.repo
 
 import androidx.room.withTransaction
 import com.liftlog.app.data.db.LiftLogDatabase
+import com.liftlog.app.data.db.dao.RoutineDao
 import com.liftlog.app.data.db.dao.SessionDao
 import com.liftlog.app.data.db.entity.SessionExerciseEntity
 import com.liftlog.app.data.db.entity.SetEntryEntity
 import com.liftlog.app.data.db.entity.WorkoutSessionEntity
+import com.liftlog.app.domain.model.PreviousPerformance
 import com.liftlog.app.domain.model.SessionExercise
 import com.liftlog.app.domain.model.SetEntry
 import com.liftlog.app.domain.model.WorkoutSession
 import com.liftlog.app.domain.model.newRecordId
+import com.liftlog.app.domain.model.prefillSets
+import com.liftlog.app.domain.model.resolveTargetRepRange
 
 /**
  * Session/exercise/set persistence boundary (ARCHITECTURE.md §6/§7).
  *
- * This is the persistence-layer foundation: CRUD + the in-progress query that backs
- * process-death recovery (§7.3). The workout *workflows* (start-from-routine, prefill,
- * autosave UX, finish summary) are Task 4 and compose these primitives.
+ * Task 4 adds the workout *workflows* on top of the Task 2 persistence primitives: the three
+ * non-resume start flows (routine / empty / previous session), in-session exercise and set
+ * management, the previous-performance history query, the opt-in prefill, and finishing a
+ * session. Every multi-row workflow is one repository transaction, so a failure leaves no
+ * partial session (ARCHITECTURE.md §5.3).
  *
  * Historical independence is structural: `workout_sessions.routine_id` has no FK and
  * `routine_name_snapshot` freezes the name (§5.2), so routine edits/deletes never touch
  * history; set target ranges are copied at creation and never re-derived (§5.2/§8.1).
+ *
+ * Active-session policy (Task 4): at most one in-progress session exists at a time. The
+ * callers (Train tab) query [getInProgressSession] before starting anything and offer resume
+ * instead of silently creating a second active session; nothing here deletes or abandons an
+ * unfinished session automatically.
  */
 interface SessionRepository {
 
@@ -56,18 +67,112 @@ interface SessionRepository {
 
     suspend fun deleteSet(setId: String)
 
+    /** Every set of a session across its exercises (finish summary counts). */
+    suspend fun getSetsForSession(sessionId: String): List<SetEntry>
+
+    /** The newest completed sessions, most recent first (Train's previous-session picker). */
+    suspend fun getRecentCompletedSessions(limit: Int): List<WorkoutSession>
+
     /**
      * Atomically replaces the sets of one session exercise (delete + insert in one
-     * transaction) — the reordering/rebuild primitive for later tasks (§5.3: set order is
-     * normalized within a transaction).
+     * transaction) — the reordering/rebuild primitive (§5.3: set order is normalized within a
+     * transaction). The resulting [sets] must be a 1..n permutation of set numbers.
      */
     suspend fun replaceSets(sessionExerciseId: String, sets: List<SetEntry>)
+
+    // ---- Task 4: workout start flows (ARCHITECTURE.md §7.2) ----
+
+    /**
+     * Starts a session from a routine in ONE transaction: a fresh session UUID, the routine's
+     * current name as [WorkoutSession.routineNameSnapshot], provenance [routineId], one
+     * session exercise per routine slot in slot order, and one incomplete set row per configured
+     * default set. Each set copies the resolved target range (slot default → exercise default →
+     * none) as a historical value; weight, actual reps, and RIR stay empty and every row gets a
+     * fresh UUID. The source routine is only read — editing the session can never modify it.
+     *
+     * Throws IllegalArgumentException when the routine does not exist.
+     */
+    suspend fun startWorkoutFromRoutine(routineId: String, startedAt: Long): WorkoutSession
+
+    /** Starts a session with no exercises; the user adds exercises from the library. */
+    suspend fun startEmptyWorkout(sessionName: String, startedAt: Long): WorkoutSession
+
+    /**
+     * Starts a new independent session from a previous session: fresh session/session-exercise/
+     * set UUIDs, the source's exercise order and set structure, and per set the source's weight,
+     * target range, and warm-up flag as **editable suggestions**. Actual reps, RIR, and the
+     * completion flag are never copied (a completed source set must not look completed today),
+     * and the source session is only read.
+     *
+     * Provenance stays empty: a previous session is not a routine selection, so [WorkoutSession
+     * .routineId] and its name snapshot are null.
+     */
+    suspend fun startWorkoutFromPreviousSession(
+        sourceSessionId: String,
+        startedAt: Long,
+        sessionName: String? = null,
+    ): WorkoutSession
+
+    // ---- Task 4: in-session exercise and set management ----
+
+    /**
+     * Adds one exercise at the end of the session (order = current count + 1). Sets start empty:
+     * the user adds sets explicitly. Throws IllegalArgumentException when the session does not
+     * exist or the exercise is unknown.
+     */
+    suspend fun addExercise(sessionId: String, exerciseId: String): SessionExercise
+
+    /**
+     * Atomically replaces a session's exercise rows (reorder / remove / add). The list must be a
+     * 1..n permutation of exercise orders. Existing rows keep their ids when reused, so sets of
+     * retained exercises survive; a failure rolls the whole reorder back (§5.3).
+     */
+    suspend fun replaceSessionExercises(sessionId: String, exercises: List<SessionExercise>)
+
+    /** Removes one session exercise; its sets CASCADE via the foreign key (§5.2). */
+    suspend fun deleteExercise(sessionExerciseId: String)
+
+    /**
+     * Appends an empty set after the exercise's current sets. The new set inherits the target
+     * range of the preceding set (when it has one) so the plan stays consistent; weight, actual
+     * reps, RIR stay empty, it is not a warm-up, and it is not completed.
+     */
+    suspend fun appendSet(sessionExerciseId: String): SetEntry
+
+    /** Removes one set and renumbers the exercise's remaining sets 1..n in one transaction. */
+    suspend fun removeSet(sessionExerciseId: String, setId: String)
+
+    /**
+     * Explicit opt-in prefill from a previous performance ([prefillSets] semantics): fills only
+     * fields the user has not entered, never copies actual reps/RIR/completion, appends the
+     * remaining previous sets as independent new rows, and applies everything in one
+     * transaction. Returns the resulting set rows in order.
+     */
+    suspend fun prefillFromPrevious(
+        sessionExerciseId: String,
+        previous: List<SetEntry>,
+    ): List<SetEntry>
+
+    // ---- Task 4: history reference ----
+
+    /**
+     * The most recent COMPLETED session that logged [exerciseId], excluding [excludeSessionId]
+     * (the session being logged), with that exercise's sets. Unfinished sessions never count
+     * (plan §7.3, ARCHITECTURE.md §7.2).
+     */
+    suspend fun getPreviousPerformance(
+        exerciseId: String,
+        excludeSessionId: String,
+    ): PreviousPerformance?
 }
 
 class RoomSessionRepository(
     private val database: LiftLogDatabase,
     private val sessionDao: SessionDao,
 ) : SessionRepository {
+
+    /** Exercise lookup for target-range resolution; the DAO is created once per repository. */
+    private val exerciseDao by lazy { database.exerciseDao() }
 
     override suspend fun getSessions(): List<WorkoutSession> =
         sessionDao.getAllSessions().map(WorkoutSessionEntity::toDomain)
@@ -143,6 +248,7 @@ class RoomSessionRepository(
 
     override suspend fun replaceSets(sessionExerciseId: String, sets: List<SetEntry>) {
         sets.forEach(Validation::requireSetEntry)
+        Validation.requireSetOrdering(sets)
         val sessionExercise = sessionDao.getSessionExerciseById(sessionExerciseId)
             ?: throw IllegalArgumentException("Session exercise $sessionExerciseId does not exist")
         database.withTransaction {
@@ -151,6 +257,275 @@ class RoomSessionRepository(
             sets.forEach { saveSet(it.copy(sessionExerciseId = sessionExerciseId)) }
         }
     }
+
+    override suspend fun getSetsForSession(sessionId: String): List<SetEntry> =
+        sessionDao.getSetsForSession(sessionId).map(SetEntryEntity::toDomain)
+
+    override suspend fun getRecentCompletedSessions(limit: Int): List<WorkoutSession> =
+        sessionDao.getRecentCompletedSessions(limit).map(WorkoutSessionEntity::toDomain)
+
+    // ---- Task 4 start flows ----
+
+    override suspend fun startWorkoutFromRoutine(routineId: String, startedAt: Long): WorkoutSession {
+        val routine = routineDao.getRoutineById(routineId)?.toDomain()
+            ?: throw IllegalArgumentException("Routine $routineId does not exist")
+        val slots = routineDao.getRoutineExercises(routineId).sortedBy { it.exerciseOrder }
+        val session = WorkoutSession(
+            sessionId = "",
+            routineId = routine.routineId,
+            routineNameSnapshot = routine.name,
+            sessionName = routine.name,
+            startedAt = startedAt,
+            completedAt = null,
+            notes = null,
+            createdAt = 0L,
+            updatedAt = 0L,
+        )
+        Validation.requireSession(session)
+
+        val exercisesById = exerciseDao.getAll().associateBy { it.exerciseId }
+        // Identities are generated before writing so each set block can be linked to the session
+        // exercise it belongs to; every row is a fresh UUID (plan §10 portable identity).
+        val planned = slots.mapIndexed { index, slot ->
+            val exercise = exercisesById[slot.exerciseId]
+                ?: throw IllegalArgumentException("Routine slot references unknown exercise ${slot.exerciseId}")
+            val (targetMin, targetMax) = resolveTargetRepRange(
+                overrideMin = slot.defaultRepMin,
+                overrideMax = slot.defaultRepMax,
+                exerciseDefaultMin = exercise.defaultRepMin,
+                exerciseDefaultMax = exercise.defaultRepMax,
+            )
+            SessionExercise(
+                sessionExerciseId = newRecordId(),
+                sessionId = "",
+                exerciseId = slot.exerciseId,
+                exerciseOrder = index + 1,
+                notes = null,
+            ) to (1..slot.targetSets).map { setNumber ->
+                SetEntry(
+                    setId = newRecordId(),
+                    sessionExerciseId = "",
+                    setNumber = setNumber,
+                    // A new session starts empty: no invented weight, reps, RIR, or completion.
+                    weightKg = null,
+                    actualReps = null,
+                    targetRepMin = targetMin,
+                    targetRepMax = targetMax,
+                    isWarmup = false,
+                    isCompleted = false,
+                    rir = null,
+                    createdAt = 0L,
+                    updatedAt = 0L,
+                )
+            }
+        }
+
+        return database.withTransaction {
+            val savedSession = saveSession(session)
+            planned.forEach { (exercise, sets) ->
+                val savedExercise = saveSessionExercise(exercise.copy(sessionId = savedSession.sessionId))
+                sets.forEach { saveSet(it.copy(sessionExerciseId = savedExercise.sessionExerciseId)) }
+            }
+            savedSession
+        }
+    }
+
+    override suspend fun startEmptyWorkout(sessionName: String, startedAt: Long): WorkoutSession {
+        val session = WorkoutSession(
+            sessionId = "",
+            routineId = null,
+            routineNameSnapshot = null,
+            sessionName = sessionName,
+            startedAt = startedAt,
+            completedAt = null,
+            notes = null,
+            createdAt = 0L,
+            updatedAt = 0L,
+        )
+        Validation.requireSession(session)
+        return saveSession(session)
+    }
+
+    override suspend fun startWorkoutFromPreviousSession(
+        sourceSessionId: String,
+        startedAt: Long,
+        sessionName: String?,
+    ): WorkoutSession {
+        val source = getSessionOrThrow(sourceSessionId)
+        val sourceExercises = sessionDao.getSessionExercises(sourceSessionId)
+        val sourceSetsByExercise = sourceExercises.associate { exercise ->
+            exercise.sessionExerciseId to sessionDao
+                .getSetsForSessionExercise(exercise.sessionExerciseId)
+        }
+        val now = System.currentTimeMillis()
+
+        return database.withTransaction {
+            val created = saveSession(
+                WorkoutSession(
+                    sessionId = "",
+                    // A previous session is not a routine selection: provenance stays null.
+                    routineId = null,
+                    routineNameSnapshot = null,
+                    sessionName = (sessionName ?: source.sessionName).trim(),
+                    startedAt = startedAt,
+                    completedAt = null,
+                    notes = null,
+                    createdAt = 0L,
+                    updatedAt = 0L,
+                )
+            )
+            sourceExercises.forEachIndexed { index, sourceExercise ->
+                val sessionExercise = saveSessionExercise(
+                    SessionExercise(
+                        sessionExerciseId = "",
+                        sessionId = created.sessionId,
+                        exerciseId = sourceExercise.exerciseId,
+                        exerciseOrder = index + 1,
+                        // Commentary about the previous session is not copied into the new one.
+                        notes = null,
+                    )
+                )
+                val sourceSets = sourceSetsByExercise[sourceExercise.sessionExerciseId].orEmpty()
+                    .sortedBy { it.setNumber }
+                sourceSets.forEachIndexed { setIndex, sourceSet ->
+                    saveSet(
+                        SetEntry(
+                            setId = "",
+                            sessionExerciseId = sessionExercise.sessionExerciseId,
+                            setNumber = setIndex + 1,
+                            // Suggestions only: load and plan carry over, results do not.
+                            weightKg = sourceSet.weightKg,
+                            actualReps = null,
+                            targetRepMin = sourceSet.targetRepMin,
+                            targetRepMax = sourceSet.targetRepMax,
+                            isWarmup = sourceSet.isWarmup,
+                            isCompleted = false,
+                            rir = null,
+                            createdAt = 0L,
+                            updatedAt = 0L,
+                        )
+                    )
+                }
+            }
+            created
+        }
+    }
+
+    // ---- Task 4 in-session management ----
+
+    override suspend fun addExercise(sessionId: String, exerciseId: String): SessionExercise {
+        val session = getSessionOrThrow(sessionId)
+        if (exerciseDao.getById(exerciseId) == null) {
+            throw IllegalArgumentException("Exercise $exerciseId does not exist")
+        }
+        val order = sessionDao.getSessionExercises(sessionId).size + 1
+        return saveSessionExercise(
+            SessionExercise(
+                sessionExerciseId = "",
+                sessionId = session.sessionId,
+                exerciseId = exerciseId,
+                exerciseOrder = order,
+                notes = null,
+            )
+        )
+    }
+
+    override suspend fun replaceSessionExercises(
+        sessionId: String,
+        exercises: List<SessionExercise>,
+    ) {
+        Validation.requireSessionExerciseOrdering(exercises)
+        exercises.forEach { require(it.exerciseId.isNotBlank()) }
+        getSessionOrThrow(sessionId)
+        database.withTransaction {
+            sessionDao.getSessionExercises(sessionId).forEach { deleteSessionExercise(it.sessionExerciseId) }
+            exercises.forEach { exercise ->
+                saveSessionExercise(exercise.copy(sessionId = sessionId))
+            }
+        }
+    }
+
+    override suspend fun deleteExercise(sessionExerciseId: String) {
+        sessionDao.deleteSessionExercise(sessionExerciseId)
+    }
+
+    override suspend fun appendSet(sessionExerciseId: String): SetEntry {
+        val existing = getSets(sessionExerciseId).sortedBy { it.setNumber }
+        val last = existing.lastOrNull()
+        val created = saveSet(
+            SetEntry(
+                setId = "",
+                sessionExerciseId = sessionExerciseId,
+                setNumber = (existing.maxOfOrNull { it.setNumber } ?: 0) + 1,
+                // The plan carries over so a newly added set is not target-less; the result does not.
+                weightKg = null,
+                actualReps = null,
+                targetRepMin = last?.targetRepMin,
+                targetRepMax = last?.targetRepMax,
+                isWarmup = false,
+                isCompleted = false,
+                rir = null,
+                createdAt = 0L,
+                updatedAt = 0L,
+            )
+        )
+        return created
+    }
+
+    override suspend fun removeSet(sessionExerciseId: String, setId: String) {
+        database.withTransaction {
+            val remaining = getSets(sessionExerciseId)
+                .filterNot { it.setId == setId }
+                .sortedBy { it.setNumber }
+                .mapIndexed { index, set -> set.copy(setNumber = index + 1) }
+            deleteSet(setId)
+            remaining.forEach { saveSet(it) }
+            Validation.requireSetOrdering(remaining)
+        }
+    }
+
+    override suspend fun prefillFromPrevious(
+        sessionExerciseId: String,
+        previous: List<SetEntry>,
+    ): List<SetEntry> {
+        val existing = getSets(sessionExerciseId).sortedBy { it.setNumber }
+        val merged = prefillSets(
+            sessionExerciseId = sessionExerciseId,
+            existing = existing,
+            previous = previous.sortedBy { it.setNumber },
+        )
+        replaceSets(sessionExerciseId, merged)
+        return getSets(sessionExerciseId)
+    }
+
+    override suspend fun getPreviousPerformance(
+        exerciseId: String,
+        excludeSessionId: String,
+    ): PreviousPerformance? {
+        val session = sessionDao.getMostRecentCompletedSessionForExercise(exerciseId, excludeSessionId)
+            ?: return null
+        val sets = sessionDao.getSetsForSessionExercise(
+            sessionDao.getSessionExercises(session.sessionId)
+                .firstOrNull { it.exerciseId == exerciseId }
+                ?.sessionExerciseId
+                ?: return null,
+        ).map(SetEntryEntity::toDomain)
+        return PreviousPerformance(
+            sessionId = session.sessionId,
+            sessionName = session.sessionName,
+            startedAt = session.startedAt,
+            completedAt = requireNotNull(session.completedAt),
+            exerciseId = exerciseId,
+            sets = sets,
+        )
+    }
+
+    /** Routine read access for the start-from-routine flow (routines are only ever read here). */
+    private val routineDao: RoutineDao by lazy { database.routineDao() }
+
+    private suspend fun getSessionOrThrow(sessionId: String): WorkoutSession =
+        sessionDao.getSessionById(sessionId)?.toDomain()
+            ?: throw IllegalArgumentException("Session $sessionId does not exist")
 }
 
 internal fun WorkoutSessionEntity.toDomain(): WorkoutSession = WorkoutSession(

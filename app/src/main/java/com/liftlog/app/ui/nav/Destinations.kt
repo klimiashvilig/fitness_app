@@ -48,3 +48,14 @@ object NewRoutineDestination
 /** Routine editor for an existing routine (plan §6.3). */
 @Serializable
 data class RoutineEditorDestination(val routineId: String)
+
+// ---- Task 4 sub-destination (plan §7; ARCHITECTURE.md §4.2/§7) ----
+
+/**
+ * The active workout screen for one session (plan §7). The session id — never in-memory state —
+ * is the route argument, so the screen is reconstructed from the database after process death
+ * (ARCHITECTURE.md §7.3). The same destination also renders the finished-workout summary and the
+ * post-completion edit view.
+ */
+@Serializable
+data class WorkoutDestination(val sessionId: String)

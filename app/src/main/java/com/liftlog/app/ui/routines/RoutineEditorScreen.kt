@@ -13,8 +13,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDownward
@@ -26,7 +24,6 @@ import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -58,21 +55,15 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.liftlog.app.domain.model.Exercise
-import com.liftlog.app.domain.model.ExerciseCategory
 import com.liftlog.app.ui.components.BackTopBar
 import com.liftlog.app.ui.components.EmptyState
 import com.liftlog.app.ui.components.ErrorState
 import com.liftlog.app.ui.components.LoadingState
+import com.liftlog.app.ui.components.ExercisePickerSheet
 import com.liftlog.app.ui.components.MiniTag
-import com.liftlog.app.ui.components.displayLabel
-import com.liftlog.app.ui.components.filterExercises
 import com.liftlog.app.ui.theme.LiftLogSpacing
 import com.liftlog.app.ui.theme.LocalLiftLogColors
 import com.liftlog.app.ui.theme.tabular
-
-/** Upper bound for the picker list so search + category chips stay reachable on tall lists. */
-private val PickerListMaxHeight = 420.dp
 
 /** Upper bound for the slot-defaults sheet content (scrolls internally beyond it). */
 private val SheetContentMaxHeight = 640.dp
@@ -560,110 +551,6 @@ private fun SlotDefaultsSheet(
             ) {
                 Text("Apply")
             }
-        }
-    }
-}
-
-/**
- * Exercise picker for routine slots: search + category filter (composing with AND),
- * built-in/custom labels, archived exercises excluded (the repository's default listing).
- */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun ExercisePickerSheet(
-    exercises: List<Exercise>,
-    onDismiss: () -> Unit,
-    onPick: (Exercise) -> Unit,
-) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val colors = LocalLiftLogColors.current
-    var query by remember { mutableStateOf("") }
-    var categoryName by remember { mutableStateOf<String?>(null) }
-    val category = categoryName?.let { name ->
-        ExerciseCategory.entries.firstOrNull { it.name == name }
-    }
-    val visible = filterExercises(exercises, query, category)
-
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = LiftLogSpacing.md),
-        ) {
-            Text(
-                text = "Add exercise",
-                style = MaterialTheme.typography.titleLarge,
-                color = colors.textPrimary,
-            )
-            Spacer(Modifier.heightIn(min = LiftLogSpacing.xs))
-            OutlinedTextField(
-                value = query,
-                onValueChange = { query = it },
-                label = { Text("Search exercises") },
-                singleLine = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("picker_search"),
-            )
-            Spacer(Modifier.heightIn(min = LiftLogSpacing.xs))
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(LiftLogSpacing.xs)) {
-                item {
-                    FilterChip(
-                        selected = category == null,
-                        onClick = { categoryName = null },
-                        label = { Text("All") },
-                        modifier = Modifier.heightIn(min = LiftLogSpacing.touchTargetMin),
-                    )
-                }
-                items(ExerciseCategory.entries.toList()) { exerciseCategory ->
-                    FilterChip(
-                        selected = category == exerciseCategory,
-                        onClick = { categoryName = exerciseCategory.name },
-                        label = { Text(exerciseCategory.displayLabel()) },
-                        modifier = Modifier.heightIn(min = LiftLogSpacing.touchTargetMin),
-                    )
-                }
-            }
-            Spacer(Modifier.heightIn(min = LiftLogSpacing.xs))
-            if (visible.isEmpty()) {
-                EmptyState(
-                    title = "No matches",
-                    subtitle = "Try a different search or category.",
-                )
-            } else {
-                LazyColumn(Modifier.fillMaxWidth().heightIn(max = PickerListMaxHeight)) {
-                    items(visible, key = { it.exerciseId }) { exercise ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onPick(exercise) }
-                                .heightIn(min = LiftLogSpacing.touchTargetMin)
-                                .padding(vertical = LiftLogSpacing.xs),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    text = exercise.name,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = colors.textPrimary,
-                                )
-                                Text(
-                                    text = "${exercise.category.displayLabel()} · ${exercise.exerciseType.displayLabel()}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = colors.textSecondary,
-                                )
-                            }
-                            MiniTag(if (exercise.isCustom) "Custom" else "Built-in")
-                        }
-                        HorizontalDivider(color = colors.divider)
-                    }
-                }
-            }
-            Spacer(Modifier.heightIn(min = LiftLogSpacing.md))
         }
     }
 }
