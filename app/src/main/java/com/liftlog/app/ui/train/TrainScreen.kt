@@ -149,16 +149,19 @@ fun TrainScreen(
                 }
                 Button(
                     onClick = viewModel::startEmptyWorkout,
+                    // Disabled while a start is in flight so a double tap cannot fire two
+                    // requests (the repository transaction is the real enforcement).
+                    enabled = !state.isStarting,
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = LiftLogSpacing.touchTargetMin)
                         .testTag("start_empty_workout"),
                 ) {
-                    Text("Start empty workout")
+                    Text(if (state.isStarting) "Starting…" else "Start empty workout")
                 }
                 TextButton(
                     onClick = { previousSessionPickerOpen = true },
-                    enabled = state.previousSessions.isNotEmpty(),
+                    enabled = state.previousSessions.isNotEmpty() && !state.isStarting,
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = LiftLogSpacing.touchTargetMin)
@@ -218,6 +221,7 @@ fun TrainScreen(
                             (if (routine.exerciseCount == 1) "exercise" else "exercises") +
                             " · edited " + formatDay(routine.updatedAt),
                         startTag = "start_routine_$index",
+                        startEnabled = !state.isStarting,
                         onStart = { viewModel.startFromRoutine(routine.routineId) },
                         onClick = { onOpenRoutine(routine.routineId) },
                     )
@@ -264,6 +268,7 @@ private fun RoutineRow(
     name: String,
     summary: String,
     startTag: String,
+    startEnabled: Boolean,
     onStart: () -> Unit,
     onClick: () -> Unit,
 ) {
@@ -290,6 +295,7 @@ private fun RoutineRow(
         }
         IconButton(
             onClick = onStart,
+            enabled = startEnabled,
             modifier = Modifier.testTag(startTag),
         ) {
             Icon(Icons.Filled.PlayArrow, contentDescription = "Start $name")

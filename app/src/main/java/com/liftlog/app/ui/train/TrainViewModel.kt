@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.liftlog.app.LiftLogApp
+import com.liftlog.app.data.repo.ActiveSessionConflictException
 import com.liftlog.app.data.repo.SessionRepository
 import com.liftlog.app.domain.model.WorkoutSession
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -48,6 +49,12 @@ data class TrainUiState(
     val openWorkoutId: String? = null,
     /** Non-null when a start was refused because a workout is already in progress (dialog). */
     val blockedStart: UnfinishedSessionSummary? = null,
+    /**
+     * True while a start request is in flight: the start actions are disabled so a double tap
+     * cannot fire two requests (the repository transaction is the real enforcement — this is
+     * only the accidental-double-tap guard, corrective review Finding C).
+     */
+    val isStarting: Boolean = false,
 )
 
 /** How many completed sessions the previous-session picker offers. */
@@ -60,7 +67,10 @@ private const val PREVIOUS_SESSION_LIMIT = 10
  *
  * Active-session policy: LiftLog keeps **one** in-progress session. Starting anything while one
  * exists is refused with an explicit resume/finish prompt — it never silently creates a second
- * active session and never deletes or abandons the existing one (Task 4 decision).
+ * active session and never deletes or abandons the existing one (Task 4 decision). The policy is
+ * enforced transactionally by the repository (every start path checks-and-inserts in one
+ * serialized transaction); the UI's pre-check and [TrainUiState.isStarting] guard are
+ * convenience only, so a lost start race still lands on the same prompt.
  */
 class TrainViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -162,28 +172,49 @@ class TrainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun startNewSession(block: suspend (startedAt: Long) -> WorkoutSession) {
+        // Synchronous in-flight guard: a second tap before this request finishes is ignored, so
+        // a double tap cannot queue two starts. The repository's transactional
+        // unfinished-session check is the real enforcement (corrective review Finding C).
+        if (_state.value.isStarting) return
+        _state.update { it.copy(isStarting = true) }
         viewModelScope.launch {
-            val unfinished = sessionRepository.getInProgressSession()
-            if (unfinished != null) {
-                // Least destructive behavior: point at the existing workout instead of creating
-                // a second active session or discarding the first one's data.
+            try {
+                val unfinished = sessionRepository.getInProgressSession()
+                if (unfinished != null) {
+                    // Least destructive behavior: point at the existing workout instead of creating
+                    // a second active session or discarding the first one's data.
+                    _state.update {
+                        it.copy(
+                            blockedStart = UnfinishedSessionSummary(
+                                sessionId = unfinished.sessionId,
+                                name = unfinished.sessionName,
+                                startedAt = unfinished.startedAt,
+                            ),
+                        )
+                    }
+                    return@launch
+                }
+                _state.update { it.copy(message = null) }
+                val session = block(System.currentTimeMillis())
+                _state.update { it.copy(openWorkoutId = session.sessionId) }
+            } catch (conflict: ActiveSessionConflictException) {
+                // Lost a start race — another path won the transaction and created (or already
+                // had) the active session. Surface the same resume/finish prompt for the winning
+                // session; never create a second active workout.
+                val winner = conflict.unfinishedSession
                 _state.update {
                     it.copy(
                         blockedStart = UnfinishedSessionSummary(
-                            sessionId = unfinished.sessionId,
-                            name = unfinished.sessionName,
-                            startedAt = unfinished.startedAt,
+                            sessionId = winner.sessionId,
+                            name = winner.sessionName,
+                            startedAt = winner.startedAt,
                         ),
                     )
                 }
-                return@launch
-            }
-            _state.update { it.copy(message = null) }
-            try {
-                val session = block(System.currentTimeMillis())
-                _state.update { it.copy(openWorkoutId = session.sessionId) }
             } catch (error: Exception) {
                 _state.update { it.copy(message = error.message ?: "Could not start the workout") }
+            } finally {
+                _state.update { it.copy(isStarting = false) }
             }
         }
     }

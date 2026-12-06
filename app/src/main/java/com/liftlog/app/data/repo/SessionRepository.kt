@@ -16,6 +16,15 @@ import com.liftlog.app.domain.model.prefillSets
 import com.liftlog.app.domain.model.resolveTargetRepRange
 
 /**
+ * Raised when a workout start is refused because an unfinished session already exists (plan
+ * §7.2 one-active-workout policy, enforced transactionally by the start flows). Carries the
+ * existing session so the UI can offer the resume / finish-first dialog instead of creating a
+ * second active session or discarding the first one's data.
+ */
+class ActiveSessionConflictException(val unfinishedSession: WorkoutSession) :
+    IllegalStateException("A workout is already in progress: ${unfinishedSession.sessionName}")
+
+/**
  * Session/exercise/set persistence boundary (ARCHITECTURE.md §6/§7).
  *
  * Task 4 adds the workout *workflows* on top of the Task 2 persistence primitives: the three
@@ -28,10 +37,12 @@ import com.liftlog.app.domain.model.resolveTargetRepRange
  * `routine_name_snapshot` freezes the name (§5.2), so routine edits/deletes never touch
  * history; set target ranges are copied at creation and never re-derived (§5.2/§8.1).
  *
- * Active-session policy (Task 4): at most one in-progress session exists at a time. The
- * callers (Train tab) query [getInProgressSession] before starting anything and offer resume
- * instead of silently creating a second active session; nothing here deletes or abandons an
- * unfinished session automatically.
+ * Active-session policy (Task 4, hardened by the Task 4 corrective review): at most one
+ * in-progress session exists at a time, enforced **at the transaction boundary** — every start
+ * path checks [getInProgressSession] and inserts inside one serialized `withTransaction` block,
+ * so two concurrent starts cannot both win; the loser receives [ActiveSessionConflictException]
+ * carrying the existing session (the Train tab offers resume instead of creating a second
+ * active session). Nothing here deletes or abandons an unfinished session automatically.
  */
 interface SessionRepository {
 
@@ -81,6 +92,10 @@ interface SessionRepository {
     suspend fun replaceSets(sessionExerciseId: String, sets: List<SetEntry>)
 
     // ---- Task 4: workout start flows (ARCHITECTURE.md §7.2) ----
+    //
+    // All three start paths enforce the one-active-workout policy transactionally: the
+    // unfinished-session check and the insertion happen in one serialized database transaction,
+    // so concurrent starts cannot both succeed; the loser receives [ActiveSessionConflictException].
 
     /**
      * Starts a session from a routine in ONE transaction: a fresh session UUID, the routine's
@@ -124,8 +139,12 @@ interface SessionRepository {
 
     /**
      * Atomically replaces a session's exercise rows (reorder / remove / add). The list must be a
-     * 1..n permutation of exercise orders. Existing rows keep their ids when reused, so sets of
-     * retained exercises survive; a failure rolls the whole reorder back (§5.3).
+     * 1..n permutation of exercise orders. Retained rows (non-blank ids belonging to this
+     * session) are updated **in place — never deleted** — so their primary keys and their
+     * CASCADE-owned set rows survive a reorder untouched; rows the list omits are explicitly
+     * removed (destructive for that exercise only); blank-id rows are added and must reference a
+     * known exercise. A row id from another session is rejected, never reassigned. A failure
+     * rolls the whole operation back without deleting any sets (§5.3).
      */
     suspend fun replaceSessionExercises(sessionId: String, exercises: List<SessionExercise>)
 
@@ -321,6 +340,7 @@ class RoomSessionRepository(
         }
 
         return database.withTransaction {
+            requireNoActiveSession()
             val savedSession = saveSession(session)
             planned.forEach { (exercise, sets) ->
                 val savedExercise = saveSessionExercise(exercise.copy(sessionId = savedSession.sessionId))
@@ -343,7 +363,10 @@ class RoomSessionRepository(
             updatedAt = 0L,
         )
         Validation.requireSession(session)
-        return saveSession(session)
+        return database.withTransaction {
+            requireNoActiveSession()
+            saveSession(session)
+        }
     }
 
     override suspend fun startWorkoutFromPreviousSession(
@@ -360,6 +383,7 @@ class RoomSessionRepository(
         val now = System.currentTimeMillis()
 
         return database.withTransaction {
+            requireNoActiveSession()
             val created = saveSession(
                 WorkoutSession(
                     sessionId = "",
@@ -436,11 +460,46 @@ class RoomSessionRepository(
     ) {
         Validation.requireSessionExerciseOrdering(exercises)
         exercises.forEach { require(it.exerciseId.isNotBlank()) }
+        val submittedIds = exercises.map { it.sessionExerciseId }.filter { it.isNotBlank() }
+        require(submittedIds.distinct().size == submittedIds.size) {
+            "A session exercise id may appear at most once"
+        }
         getSessionOrThrow(sessionId)
         database.withTransaction {
-            sessionDao.getSessionExercises(sessionId).forEach { deleteSessionExercise(it.sessionExerciseId) }
+            val existing = sessionDao.getSessionExercises(sessionId)
+            val existingById = existing.associateBy { it.sessionExerciseId }
+            // Ownership validation before any write (corrective review §5): a submitted row must
+            // either reuse a row of THIS session — and a retained row keeps its exercise, it is
+            // reordered, not reassigned — or be an explicit add (blank id) of a known exercise.
+            // Foreign row ids are rejected, never silently repaired.
+            exercises.forEach { submitted ->
+                val retained = existingById[submitted.sessionExerciseId]
+                when {
+                    retained != null -> require(retained.exerciseId == submitted.exerciseId) {
+                        "Session exercise ${submitted.sessionExerciseId} cannot change its " +
+                            "exercise while retained"
+                    }
+                    submitted.sessionExerciseId.isNotBlank() -> throw IllegalArgumentException(
+                        "Session exercise ${submitted.sessionExerciseId} does not belong to session $sessionId",
+                    )
+                    else -> require(exerciseDao.getById(submitted.exerciseId) != null) {
+                        "Exercise ${submitted.exerciseId} does not exist"
+                    }
+                }
+            }
+            // Retained rows are updated IN PLACE. Room's upsert inserts and falls back to a
+            // plain UPDATE on primary-key conflict (verified in the generated SessionDao_Impl —
+            // never a delete), so the row keeps its id and its CASCADE-owned set rows are never
+            // touched. This is what makes a reorder lossless (corrective review Finding A).
             exercises.forEach { exercise ->
                 saveSessionExercise(exercise.copy(sessionId = sessionId))
+            }
+            // Only rows the submission omits were explicitly removed; their sets CASCADE with
+            // them, and nothing else is destroyed.
+            existing.forEach { row ->
+                if (row.sessionExerciseId !in submittedIds) {
+                    deleteSessionExercise(row.sessionExerciseId)
+                }
             }
         }
     }
@@ -526,6 +585,20 @@ class RoomSessionRepository(
     private suspend fun getSessionOrThrow(sessionId: String): WorkoutSession =
         sessionDao.getSessionById(sessionId)?.toDomain()
             ?: throw IllegalArgumentException("Session $sessionId does not exist")
+
+    /**
+     * One-active-workout policy (plan §7.2): at most one unfinished session may exist. Called
+     * inside each start flow's transaction — Room serializes `withTransaction` blocks on a
+     * single transaction executor, so the check-and-insert is atomic and two concurrent starts
+     * cannot both win (corrective review Finding C). The UI's pre-check and in-flight guard are
+     * convenience only; this is the enforcement boundary.
+     */
+    private suspend fun requireNoActiveSession() {
+        val active = sessionDao.getInProgressSession()
+        if (active != null) {
+            throw ActiveSessionConflictException(active.toDomain())
+        }
+    }
 }
 
 internal fun WorkoutSessionEntity.toDomain(): WorkoutSession = WorkoutSession(
