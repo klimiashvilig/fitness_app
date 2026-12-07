@@ -3,16 +3,28 @@
 Local-first, offline Android strength-training tracker: Kotlin + Jetpack Compose (Material 3),
 single-activity MVVM. No account, no cloud, no analytics — you own your data.
 
-**Current state:** Task 4 complete **and corrected** — workout execution on real persisted data:
+**Current state:** Task 5 complete — history, historical editing, bodyweight tracking, and real
+Home summaries on persisted data. The History tab lists completed workouts newest-first with
+duration, exercise count, and completed-set counts (unfinished sessions never appear); every
+session opens into a compact logbook detail showing every set, target range, warm-up flag, and
+completed state; **any completed workout can now be edited or deleted from History** (resolves
+plan KI-10) — editing reuses the Task 4 autosave editor but can never reopen the session, move
+its `started_at`/`completed_at`, or re-point its routine provenance, and deletion requires an
+explicit confirmation and removes only the session and its owned rows. Progress has a real
+bodyweight section: add/edit/delete measurements with irregular local date/times preserved at
+millisecond precision, latest-vs-previous difference by timestamp (never insertion order), and
+"first measurement" instead of a fake zero. Home shows the last completed workout and the latest
+bodyweight from reactive database queries — no demo data. Schema stays version 1. Weights are
+stored in kilograms — no kg/lb preference exists yet (plan KI-8 remains deferred).
+
+Earlier: Task 4 complete **and corrected** — workout execution on real persisted data:
 start a workout from a routine, empty, or a previous session; log sets with direct entry or ±
 steppers; explicit completion and warm-up distinction; per-set target range and RIR; autosave
-straight to the encrypted database with recovery after process death; finish to an honest summary
-and edit the finished session. The authorized corrective review (2026-12-06) hardened three
-verified behaviors: **reordering exercises never destroys logged set data** (retained rows are
-updated in place), **finishing flushes every pending edit before completing** — and refuses
-completion while a field holds text that cannot be saved — and **the one-active-workout policy is
-enforced at the database transaction boundary** (a double tap or a race can never create two
-unfinished sessions; the loser gets the resume/finish prompt). Schema stays version 1.
+straight to the encrypted database with recovery after process death; finish to an honest summary.
+The authorized corrective review (2026-12-06) hardened three verified behaviors:
+**reordering exercises never destroys logged set data**, **finishing flushes every pending edit
+before completing**, and **the one-active-workout policy is enforced at the database transaction
+boundary**.
 
 Earlier: Task 3 — exercise library and routine templates on real persisted
 data. The frozen 53-exercise built-in catalog (fixed UUIDs, idempotent seeding, schema stays
@@ -22,10 +34,9 @@ edit/reorder/duplicate/delete-with-confirmation, per-exercise default sets / tar
 rest, add-exercise picker) are implemented and verified on the API 24 + API 31 emulators.
 Routine edits never touch completed sessions (provenance-only `routine_id` + frozen name
 snapshot). LiftLog keeps **one** in-progress workout: starting another while one is unfinished
-prompts you to resume or finish it instead of silently creating a second active session. Weights
-are stored in kilograms — no kg/lb preference exists yet. Progress charts, body-weight history,
-backup/restore, and the retro style remain later tasks; the remaining Task 1 placeholder screens
-(Home overview, Progress, History) stay clearly badged.
+prompts you to resume or finish it instead of silently creating a second active session.
+Exercise-progression charts, bodyweight charts, backup/restore, and the retro style remain
+later tasks; the Progress chart card is the last explicitly badged demo screen (Task 6).
 
 ## Documentation (source of truth)
 
@@ -39,7 +50,7 @@ backup/restore, and the retro style remain later tasks; the remaining Task 1 pla
 | `minSdk` | **24** (Android 7.0) | Approved decision **D1** (2026-12-05); Stack A. API 23 is not targeted. |
 | `compileSdk` | **37** (+ `compileSdkMinor = 2` → platform `android-37.2`) | Compose UI 1.13.1 requires compiling against API ≥ 37.1; AGP build directive, recorded in Task 1. |
 | `targetSdk` | **37** | Per documented policy (latest stable). |
-| Tested on | API 24 emulator (arm64), API 31 / Android 12 emulator (arm64) | Install + launch + navigation + dark-preference persistence verified 2026-12-05; Task 3 flows + instrumentation suites (50/50) verified 2026-12-06 UTC; Task 4 workout flows + full suites (75/75) and a force-stop/relaunch recovery smoke verified 2026-12-06 UTC; Task 4 corrective review — suites (86/86 on each emulator, fresh cold-booted) + production smoke (lossless reorder, type-then-finish persistence, double-start refusal) verified 2026-12-06 UTC; no physical device used. |
+| Tested on | API 24 emulator (arm64), API 31 / Android 12 emulator (arm64) | Install + launch + navigation + dark-preference persistence verified 2026-12-05; Task 3 flows + instrumentation suites (50/50) verified 2026-12-06 UTC; Task 4 workout flows + full suites (75/75) and a force-stop/relaunch recovery smoke verified 2026-12-06 UTC; Task 4 corrective review — suites (86/86 on each emulator, fresh cold-booted) + production smoke (lossless reorder, type-then-finish persistence, double-start refusal) verified 2026-12-06 UTC; Task 5 — suites (**113/113 on each emulator**, fresh cold-booted, final sources) + adb-driven production smoke (multi-session History order, edit-from-History persistence through force-stop/relaunch, routine-provenance and sibling-session invariants, delete scoping, bodyweight add/edit/delete with non-chronological irregular timestamps, Home summaries, unfinished-workout exclusion/resume) verified 2026-12-06/07 UTC; no physical device used. |
 
 ## Toolchain (verified 2026-12-05 on macOS 27, Apple Silicon)
 
@@ -78,37 +89,35 @@ All commands run from the repository root with `JAVA_HOME` set (see prerequisite
 ./gradlew assembleDebug        # ✅ VERIFIED 2026-12-06 UTC (Task 3) — BUILD SUCCESSFUL;
                                #    APK at app/build/outputs/apk/debug/app-debug.apk
                                #    (includes libsqlcipher.so for all 4 ABIs)
-./gradlew testDebugUnitTest    # ✅ VERIFIED 2026-12-06 UTC (Task 4) — 53/53 JVM unit tests pass
-                               #    (repository validation 19 + workout domain/prefill 8 +
+./gradlew testDebugUnitTest    # ✅ VERIFIED 2026-12-07 UTC (Task 5) — 70/70 JVM unit tests pass
+                               #    (repository validation 21 + bodyweight analytics 4 +
+                               #     bodyweight input/DST conversion 11 + workout domain/prefill 8 +
                                #     workout input parsing 5 + seed-catalog contract 7 +
                                #     exercise filtering 6 + dark-theme resolution 3 +
                                #     palette WCAG contrast guards 5)
-./gradlew lintDebug            # ✅ VERIFIED 2026-12-06 UTC (Task 3) — no errors
-                               #    (2 informational notes: Gradle 9.9.3 available — 9.6.0 is
-                               #     the AGP-9.5-blessed wrapper version, intentional;
+./gradlew lintDebug            # ✅ VERIFIED 2026-12-07 UTC (Task 5) — 0 errors
+                               #    (known intentional informational notes unchanged: Gradle 9.9.3
+                               #     available — 9.6.0 is the AGP-9.5-blessed wrapper version;
                                #     androidx.sqlite 2.7.1 available — 2.7.0 is the documented
-                               #     SQLCipher pairing, intentional)
+                               #     SQLCipher pairing)
 ./gradlew connectedDebugAndroidTest
-                               # ✅ VERIFIED 2026-12-06 UTC (Task 4 corrective review, final
-                               #    sources) — 86/86 instrumentation tests on EACH of the API 24
-                               #    (7.0) and API 31 (12) arm64 emulators (fresh cold-booted):
+                               # ✅ VERIFIED 2026-12-07 UTC (Task 5, final sources) — 113/113
+                               #    instrumentation tests on EACH of the API 24 (7.0) and API 31
+                               #    (12) arm64 emulators (fresh cold-booted):
                                #    Task 2 foundation (SQLCipher encryption proof, Keystore key
                                #    lifecycle + RecoveryRequired, Room schema contract, FK
                                #    cascade/restrict + transaction rollback, CRUD, reopen
                                #    read-back) + Task 3 (catalog seeding idempotency, routine
                                #    templates, history-preservation invariants) + Task 4
-                               #    (WorkoutTask4Test 15: start flows, resume policy,
-                               #    reorder/reopen persistence, per-set independence, completion
-                               #    isolation, previous-performance selection, opt-in prefill,
-                               #    finish, post-completion edit, routine independence, rollback,
-                               #    boundary validation) + 22 Compose UI flow tests on isolated
-                               #    encrypted test databases + Task4CorrectiveTest (8: lossless
-                               #    reorder incl. encrypted close/reopen, scoped removal,
-                               #    ownership/ordering rejection, concurrent starts → exactly one
-                               #    session + typed conflict, refused start leaves the session
-                               #    untouched, start-after-finish) + Task4CorrectiveUiTest (3:
-                               #    reorder keeps values visible+persisted, type-then-finish
-                               #    flush, invalid text blocks finish). Requires a booted
+                               #    (WorkoutTask4Test 15, ActiveWorkoutUiTest 10) + Task 4
+                               #    corrective (Task4CorrectiveTest 8, Task4CorrectiveUiTest 3)
+                               #    + Task 5 (HistoryTask5Test 10: history ordering/counts,
+                               #    edit identity + provenance + sibling-session invariants,
+                               #    delete scoping, encrypted close/reopen; BodyweightTask5Test
+                               #    7: CRUD, irregular-timestamp precision, timestamp-ordered
+                               #    latest/previous, validation; Task5UiTest 10 Compose UI flows:
+                               #    history/detail/edit/delete, bodyweight CRUD + summary,
+                               #    Home summaries, recreation persistence). Requires a booted
                                #    emulator (see below); emulators were shut down after the run.
 ```
 
@@ -127,6 +136,16 @@ force-stop`, relaunch → the unfinished workout is offered for resume and every
 warm-up flag, and the completion flag are intact; finish → summary with duration and
 completed/incomplete counts; relaunch again → "No workout in progress" and the finished session
 is offered as previous-session history — 0 fatal exceptions.
+Task 5 production smoke (2026-12-06/07 UTC, adb-driven against the **production** app and
+database, fresh installs on fresh cold-booted emulators): two completed workouts appear in
+History newest-first; a workout is edited from History (weight persisted) and survives
+`am force-stop`/relaunch with the same identity; two further sessions started from one routine —
+editing the newer one leaves the older one and the routine's defaults untouched; deleting one
+session removes only it (cancel performs no write); two bodyweight measurements with irregular
+dates inserted non-chronologically produce the correct latest/previous/difference, and editing
+and deleting the latest recalculate the summary; Home shows the last workout and bodyweight and
+both tap targets navigate; an unfinished workout is absent from History and offered for resume in
+Train — 0 fatal exceptions.
 
 Create a local test emulator (verified 2026-12-05):
 
@@ -161,24 +180,37 @@ app/src/main/java/com/liftlog/app/
 │                                       #   SetEntry, Bodyweight, preferences, record IDs) +
 │                                       #   Task 4 pure logic (prefill merge, summary/counts,
 │                                       #   duration, target-range resolution)
+├── domain/analytics/                   # Pure bodyweight analytics (sortedNewestFirst,
+│                                       #   latestAndPrevious, differenceKg — Task 5)
 └── ui/
     ├── theme/                          # Design tokens: colors (Modern/Retro × light/dark),
     │                                   #   typography (tabular numerals), spacing, shapes, theme resolver
-    ├── nav/                            # Type-safe routes + bottom-nav shell + Task 3 sub-destinations
+    ├── nav/                            # Type-safe routes + bottom-nav shell + Task 3/5 sub-destinations
+    │                                   #   (incl. SessionDetail + EditCompletedWorkout on the History tab)
     ├── components/                     # Shared composables (SectionCard, DemoBadge, MiniTag,
     │                                   #   BackTopBar, ScreenStates, ExerciseLabels, ExerciseFilter)
-    ├── home/ progress/ history/        # Task 1 placeholder screens (badged demo data)
+    ├── home/                           # Home over real data (Task 5): last-workout + bodyweight
+    │                                   #   summary cards, reactive; demo cards removed
+    ├── progress/                       # Progress (Task 5): real bodyweight CRUD + latest/previous
+    │                                   #   summary; the exercise-chart card stays a badged demo (Task 6)
+    ├── history/                        # History list, session detail, delete confirmation (Task 5);
+    │                                   #   completed-session editing reuses ui/workout via a History
+    │                                   #   route that never touches the active-workout flow
     ├── train/                          # Routine list over real persisted data (Task 3)
     ├── routines/                       # Routine editor: slots, defaults, reorder, duplicate, delete
     ├── exerciselibrary/                # Library browser + exercise editor (create/edit/archive)
+    ├── bodyweight/                     # Bodyweight input parsing + local↔UTC conversion (Calendar-based,
+    │                                   #   DST gap/overlap documented — Task 5)
     └── settings/                       # Settings (+ SettingsViewModel); exercise-library row real
 app/src/test/                           # JVM unit tests (validation incl. seed-catalog contract,
                                         #   theme resolution, palette contrast, exercise filtering,
-                                        #   workout prefill/summary rules, numeric-input parsing)
+                                        #   workout prefill/summary rules, numeric-input parsing,
+                                        #   bodyweight analytics + local↔UTC/DST conversion)
 app/src/androidTest/                    # Instrumentation tests (encryption proof, key lifecycle,
                                         #   schema contract, FK/transaction behavior, CRUD, catalog
                                         #   seeding, routine templates, history preservation,
-                                        #   workout execution, Compose UI flows on isolated test
+                                        #   workout execution, history summary queries, bodyweight
+                                        #   CRUD/ordering rules, Compose UI flows on isolated test
                                         #   databases)
 ```
 
@@ -192,9 +224,11 @@ app/src/androidTest/                    # Instrumentation tests (encryption proo
   re-running seeding never overwrites user edits, archived state, or custom exercises. Details:
   `ARCHITECTURE.md` §5.4/§5.5 and plan §27 decision log.
 - Demo/placeholder content on screens is explicitly badged "DEMO DATA" and is removed or put
-  behind an explicit demo mechanism in Task 8 (plan §26). Workout execution is real since Task 4
-  and launched from the Train tab; Home's overview, Progress, and History stay badged until
-  Tasks 5–6 (History browsing/editing/deleting a finished workout is Task 5 — plan KI-10).
+  behind an explicit demo mechanism in Task 8 (plan §26). Workout execution is real since Task 4;
+  Home, Progress, and History are real since Task 5. The only remaining demo content is the
+  exercise-progression chart card on Progress (Task 6). Plan KI-10 (finished workouts could not be
+  edited/deleted from History) is resolved: every completed session can be opened, edited, and
+  deleted from its History detail.
 - **Units:** weights are stored and displayed in kilograms; a kg/lb preference does not exist yet,
   so no conversion is applied at the input/display boundary (recorded as plan KI-8 — the conversion
   will live in the UI layer only, never in the database or domain).
