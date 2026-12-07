@@ -9,6 +9,7 @@ import com.liftlog.app.domain.model.Exercise
 import com.liftlog.app.domain.model.PreviousPerformance
 import com.liftlog.app.domain.model.SessionExercise
 import com.liftlog.app.domain.model.SetEntry
+import com.liftlog.app.domain.model.WorkoutSession
 import com.liftlog.app.domain.model.WorkoutSummary
 import com.liftlog.app.ui.components.allowsWeightInput
 import com.liftlog.app.ui.components.isTimedExercise
@@ -631,7 +632,9 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
             ?: throw IllegalArgumentException("Workout not found")
         val sessionNotes = state.sessionNotesText.trim().ifBlank { null }
         if (session.notes != sessionNotes) {
-            sessionRepository.saveSession(session.copy(notes = sessionNotes))
+            // Completed sessions flush through the historical-edit boundary (Task 5): the
+            // flush can never alter identity, timestamps, or provenance.
+            saveSessionPersistingNotes(session, state.sessionNotesText)
         }
         val storedExercises = sessionRepository.getSessionExercises(sessionId)
         state.exercises.forEach { exercise ->
@@ -703,14 +706,30 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
         val sessionId = _state.value.sessionId ?: return
         val session = sessionRepository.getSession(sessionId) ?: return
         try {
-            sessionRepository.saveSession(
-                session.copy(notes = _state.value.sessionNotesText.trim().ifBlank { null })
-            )
+            saveSessionPersistingNotes(session, _state.value.sessionNotesText)
             _state.update { it.copy(saveErrorMessage = null) }
         } catch (error: Exception) {
             _state.update {
                 it.copy(saveErrorMessage = "Could not save notes: ${error.message ?: "unknown error"}")
             }
+        }
+    }
+
+    /**
+     * Session-note write dispatch (Task 5): a completed session is saved through the
+     * historical-edit boundary ([SessionRepository.saveCompletedSession]) so identity,
+     * timestamps, and provenance are frozen at the repository level; an unfinished session
+     * uses the regular [SessionRepository.saveSession].
+     */
+    private suspend fun saveSessionPersistingNotes(
+        session: WorkoutSession,
+        notesText: String,
+    ) {
+        val updated = session.copy(notes = notesText.trim().ifBlank { null })
+        if (session.completedAt != null) {
+            sessionRepository.saveCompletedSession(updated)
+        } else {
+            sessionRepository.saveSession(updated)
         }
     }
 

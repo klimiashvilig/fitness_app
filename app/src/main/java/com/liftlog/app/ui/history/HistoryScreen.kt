@@ -4,48 +4,65 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.FitnessCenter
+import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextOverflow
-import kotlinx.coroutines.launch
-import com.liftlog.app.ui.components.DemoBadge
-import com.liftlog.app.ui.components.SectionCard
+import androidx.compose.ui.platform.testTag
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.liftlog.app.domain.model.CompletedSessionSummary
+import com.liftlog.app.ui.components.EmptyState
+import com.liftlog.app.ui.components.ErrorState
+import com.liftlog.app.ui.components.LoadingState
 import com.liftlog.app.ui.theme.LiftLogSpacing
 import com.liftlog.app.ui.theme.LocalLiftLogColors
 import com.liftlog.app.ui.theme.tabular
+import com.liftlog.app.ui.workout.formatDuration
+import java.text.DateFormat
+import java.util.Date
 
 /**
- * Task 1 placeholder: history list layout per plan §5.4 (date, name, exercise count, set
- * count, duration; reverse-chronological demo entries). Session detail/edit/delete arrive
- * in Task 5.
+ * History screen (Task 5, plan §5.4/§9.1): completed workouts in reverse-chronological order
+ * over real persisted data — no demo entries. Unfinished sessions never appear here; they
+ * stay in Train/resume (plan §7.2).
+ *
+ * Each row is a compact logbook line: name, localized completion date, duration when valid,
+ * exercise count, and set counts with completed sets stated explicitly (incomplete sets are
+ * never counted as completed work). Selecting a row opens the session detail.
  */
 @Composable
-fun HistoryScreen() {
+fun HistoryScreen(
+    onStartWorkout: () -> Unit,
+    onOpenSession: (String) -> Unit,
+    viewModel: HistoryViewModel = viewModel(),
+) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val state by viewModel.state.collectAsStateWithLifecycle(lifecycleOwner)
     val colors = LocalLiftLogColors.current
-    val snackbarHostState = remember { SnackbarHostState() }
-    val scope = rememberCoroutineScope()
-    val onSessionClick: () -> Unit = {
-        scope.launch {
-            snackbarHostState.showSnackbar("Session detail arrives in Task 5 (project plan §9.1).")
-        }
-    }
 
-    Scaffold(snackbarHost = { SnackbarHost(snackbarHostState) }) { padding ->
+    Scaffold { padding ->
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding),
+                .padding(padding)
+                .testTag("history_list"),
             contentPadding = PaddingValues(
                 start = LiftLogSpacing.md,
                 end = LiftLogSpacing.md,
@@ -55,45 +72,114 @@ fun HistoryScreen() {
             verticalArrangement = Arrangement.spacedBy(LiftLogSpacing.sm),
         ) {
             item {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(LiftLogSpacing.xxs),
-                ) {
-                    Text(
-                        text = "History",
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = colors.textPrimary,
-                    )
-                    DemoBadge()
-                }
+                Text(
+                    text = "History",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = colors.textPrimary,
+                )
             }
 
-            item { SessionCard("Friday · Push Day", "5 exercises · 18 sets · 42 min", onSessionClick) }
-            item { SessionCard("Wednesday · Pull Day", "4 exercises · 16 sets · 38 min", onSessionClick) }
-            item { SessionCard("Monday · Legs", "5 exercises · 15 sets · 45 min", onSessionClick) }
-            item { SessionCard("Friday · Push Day", "5 exercises · 17 sets · 40 min", onSessionClick) }
-            item { SessionCard("Wednesday · Full body", "6 exercises · 18 sets · 51 min", onSessionClick) }
+            when {
+                state.isLoading -> item { LoadingState() }
+
+                state.errorMessage != null -> item {
+                    ErrorState(
+                        message = state.errorMessage!!,
+                        onRetry = viewModel::retry,
+                    )
+                }
+
+                state.sessions.isEmpty() -> item {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(LiftLogSpacing.sm),
+                        modifier = Modifier.testTag("history_empty"),
+                    ) {
+                        EmptyState(
+                            title = "No completed workouts yet",
+                            subtitle = "Finish a workout and it will appear here with every " +
+                                "logged set.",
+                        )
+                        Button(
+                            onClick = onStartWorkout,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = LiftLogSpacing.touchTargetMin)
+                                .testTag("history_start_workout"),
+                        ) {
+                            Icon(Icons.Filled.FitnessCenter, contentDescription = null)
+                            Text(
+                                "Start a workout",
+                                modifier = Modifier.padding(start = LiftLogSpacing.xs),
+                            )
+                        }
+                    }
+                }
+
+                else -> items(state.sessions.size) { index ->
+                    val session = state.sessions[index]
+                    HistoryRow(
+                        session = session,
+                        onClick = { onOpenSession(session.sessionId) },
+                    )
+                    HorizontalDivider(color = colors.divider)
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun SessionCard(dateName: String, stats: String, onClick: () -> Unit) {
+private fun HistoryRow(
+    session: CompletedSessionSummary,
+    onClick: () -> Unit,
+) {
     val colors = LocalLiftLogColors.current
-    Column(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick),
-        verticalArrangement = Arrangement.spacedBy(LiftLogSpacing.xxs),
+            .clickable(onClick = onClick)
+            .heightIn(min = LiftLogSpacing.touchTargetMin)
+            .padding(vertical = LiftLogSpacing.xs)
+            .testTag("history_row_${session.sessionId}"),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        SectionCard(title = dateName) {
+        // The row-level testTag above is the queryable identity: tags on text inside a
+        // clickable row are absorbed by the merged semantics tree (the Task 3 Compose
+        // lesson), so tests target the row and assert its merged text.
+        Column(Modifier.weight(1f)) {
             Text(
-                text = stats,
-                style = MaterialTheme.typography.bodyMedium.tabular(),
+                text = session.sessionName,
+                style = MaterialTheme.typography.bodyLarge,
+                color = colors.textPrimary,
+            )
+            Text(
+                text = buildString {
+                    append(formatDay(session.completedAt))
+                    val duration = session.durationMillis
+                    if (duration != null) append(" · ${formatDuration(duration)}")
+                },
+                style = MaterialTheme.typography.bodySmall.tabular(),
                 color = colors.textSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = buildString {
+                    append("${session.exerciseCount} " +
+                        (if (session.exerciseCount == 1) "exercise" else "exercises"))
+                    append(" · ${session.totalSetCount} " +
+                        (if (session.totalSetCount == 1) "set" else "sets"))
+                    append(" · ${session.completedSetCount} completed")
+                },
+                style = MaterialTheme.typography.bodySmall.tabular(),
+                color = colors.textSecondary,
             )
         }
+        Icon(
+            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = "Open ${session.sessionName}",
+            tint = colors.textSecondary,
+        )
     }
 }
+
+private fun formatDay(epochMillis: Long?): String =
+    epochMillis?.let { DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(it)) } ?: "—"

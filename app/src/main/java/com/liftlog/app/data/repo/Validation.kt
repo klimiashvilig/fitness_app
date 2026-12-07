@@ -22,7 +22,7 @@ import com.liftlog.app.domain.model.WorkoutSession
  * (RepositoryValidationTest) and mirrored by instrumentation tests.
  *
  * Semantics match ARCHITECTURE.md §5.3 + the §11.4 import validator:
- * - weight_kg >= 0 or NULL; bodyweight weight_kg >= 0 (non-null)
+ * - weight_kg >= 0 or NULL; bodyweight weight_kg positive and finite (Task 5) + measured_at > 0
  * - actual_reps >= 0 or NULL
  * - target rep range: both bounds NULL (the explicit "Unspecified" bucket) or both present
  *   with min <= max — a half-specified range is rejected (§8.1 buckets are exact pairs)
@@ -115,8 +115,20 @@ internal object Validation {
         }
     }
 
+    /**
+     * A bodyweight measurement must carry a **positive, finite** kilogram value — zero and
+     * negative weights are meaningless for body mass, and NaN/infinity can never be stored
+     * legitimately (Task 5, `LIFTLOG_TASK5_PROMPT.md` §4). [measuredAt] must be a positive
+     * UTC-millisecond timestamp, consistent with the session `started_at` rule; notes are
+     * unconstrained nullable text (no rule to enforce).
+     */
     fun requireBodyweight(measurement: BodyweightMeasurement) {
-        require(measurement.weightKg >= 0.0) { "Bodyweight must be >= 0" }
+        require(measurement.weightKg.isFinite() && measurement.weightKg > 0.0) {
+            "Bodyweight must be a positive, finite number of kilograms"
+        }
+        require(measurement.measuredAt > 0) {
+            "measured_at must be a positive UTC millisecond timestamp"
+        }
     }
 
     /** Both bounds NULL (Unspecified bucket) or both present with min <= max (§5.3/§8.1). */

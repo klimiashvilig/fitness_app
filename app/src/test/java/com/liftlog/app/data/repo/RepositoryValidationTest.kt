@@ -277,12 +277,42 @@ class RepositoryValidationTest {
     // ---- Bodyweight ----
 
     @Test
-    fun bodyweightRejectsNegativeWeight() {
+    fun bodyweightRejectsNonPositiveWeight() {
+        // Task 5: a bodyweight must be positive — zero and negative are meaningless (§4).
         assertThrows(IllegalArgumentException::class.java) {
             Validation.requireBodyweight(bodyweight(weightKg = -0.1))
         }
-        Validation.requireBodyweight(bodyweight(weightKg = 0.0))
+        assertThrows(IllegalArgumentException::class.java) {
+            Validation.requireBodyweight(bodyweight(weightKg = 0.0))
+        }
+        Validation.requireBodyweight(bodyweight(weightKg = 0.1))
         Validation.requireBodyweight(bodyweight(weightKg = 82.35))
+    }
+
+    @Test
+    fun bodyweightRejectsNonFiniteWeight() {
+        // NaN and infinity can never be stored legitimately (Task 5 §4).
+        assertThrows(IllegalArgumentException::class.java) {
+            Validation.requireBodyweight(bodyweight(weightKg = Double.NaN))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            Validation.requireBodyweight(bodyweight(weightKg = Double.POSITIVE_INFINITY))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            Validation.requireBodyweight(bodyweight(weightKg = Double.NEGATIVE_INFINITY))
+        }
+    }
+
+    @Test
+    fun bodyweightRejectsNonPositiveMeasuredAt() {
+        // measured_at is a real timestamp: positive UTC millis, consistent with started_at (§4).
+        assertThrows(IllegalArgumentException::class.java) {
+            Validation.requireBodyweight(bodyweight(weightKg = 80.0, measuredAt = 0L))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            Validation.requireBodyweight(bodyweight(weightKg = 80.0, measuredAt = -1L))
+        }
+        Validation.requireBodyweight(bodyweight(weightKg = 80.0, measuredAt = 1L))
     }
 
     // ---- fixtures ----
@@ -373,9 +403,9 @@ class RepositoryValidationTest {
         updatedAt = 1L,
     )
 
-    private fun bodyweight(weightKg: Double) = BodyweightMeasurement(
+    private fun bodyweight(weightKg: Double, measuredAt: Long = 1L) = BodyweightMeasurement(
         measurementId = "bw-1",
-        measuredAt = 1L,
+        measuredAt = measuredAt,
         weightKg = weightKg,
         notes = null,
         createdAt = 1L,

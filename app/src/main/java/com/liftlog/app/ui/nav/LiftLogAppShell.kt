@@ -26,6 +26,7 @@ import androidx.navigation.toRoute
 import com.liftlog.app.ui.exerciselibrary.ExerciseEditorScreen
 import com.liftlog.app.ui.exerciselibrary.ExerciseLibraryScreen
 import com.liftlog.app.ui.history.HistoryScreen
+import com.liftlog.app.ui.history.SessionDetailScreen
 import com.liftlog.app.ui.home.HomeScreen
 import com.liftlog.app.ui.progress.ProgressScreen
 import com.liftlog.app.ui.routines.RoutineEditorScreen
@@ -87,7 +88,17 @@ fun LiftLogAppShell() {
             startDestination = HomeDestination,
             modifier = Modifier.padding(innerPadding),
         ) {
-            composable<HomeDestination> { HomeScreen() }
+            // Task 5 Home summaries: the last-workout card opens the session's History
+            // detail; the bodyweight card opens the Progress tab's bodyweight section.
+            composable<HomeDestination> {
+                HomeScreen(
+                    onStartWorkout = { navController.navigate(TrainDestination) },
+                    onOpenSession = { sessionId ->
+                        navController.navigate(SessionDetailDestination(sessionId))
+                    },
+                    onOpenProgress = { navController.navigate(ProgressDestination) },
+                )
+            }
 
             composable<TrainDestination> {
                 TrainScreen(
@@ -133,7 +144,35 @@ fun LiftLogAppShell() {
             }
 
             composable<ProgressDestination> { ProgressScreen() }
-            composable<HistoryDestination> { HistoryScreen() }
+
+            // Task 5 history: real completed-session list; the empty state routes to Train.
+            composable<HistoryDestination> {
+                HistoryScreen(
+                    onStartWorkout = { navController.navigate(TrainDestination) },
+                    onOpenSession = { sessionId ->
+                        navController.navigate(SessionDetailDestination(sessionId))
+                    },
+                )
+            }
+            // Historical detail (read-only logbook) with the edit/delete actions; edit opens
+            // the Task 4 editor over the completed session without touching the resume flow.
+            composable<SessionDetailDestination> { entry ->
+                val sessionId = entry.toRoute<SessionDetailDestination>().sessionId
+                SessionDetailScreen(
+                    sessionId = sessionId,
+                    onBack = { navController.navigateUp() },
+                    onEdit = { navController.navigate(EditCompletedWorkoutDestination(sessionId)) },
+                )
+            }
+            // History-tab editor entry for a completed session: same editor screen as the
+            // active workout, but the route keeps the History tab highlighted and the
+            // session is already completed — nothing here can create an active workout.
+            composable<EditCompletedWorkoutDestination> { entry ->
+                ActiveWorkoutScreen(
+                    sessionId = entry.toRoute<EditCompletedWorkoutDestination>().sessionId,
+                    onBack = { navController.navigateUp() },
+                )
+            }
 
             composable<SettingsDestination> {
                 SettingsScreen(
@@ -184,7 +223,10 @@ private fun rememberSelectedTab(destination: NavDestination?): Int {
                 destination.hasRoute<RoutineEditorDestination>() ||
                 destination.hasRoute<WorkoutDestination>() -> TAB_TRAIN
             destination.hasRoute<ProgressDestination>() -> TAB_PROGRESS
-            destination.hasRoute<HistoryDestination>() -> TAB_HISTORY
+            // Task 5 history sub-destinations stay under the History tab (KI-10 resolution).
+            destination.hasRoute<HistoryDestination>() ||
+                destination.hasRoute<SessionDetailDestination>() ||
+                destination.hasRoute<EditCompletedWorkoutDestination>() -> TAB_HISTORY
             else -> TAB_SETTINGS // Settings, ExerciseLibrary, NewExercise, ExerciseEditor
         }
     }

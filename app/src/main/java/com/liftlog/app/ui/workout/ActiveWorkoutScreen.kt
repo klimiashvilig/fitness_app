@@ -183,6 +183,7 @@ fun ActiveWorkoutScreen(
                 onSessionNotes = viewModel::onSessionNotesChange,
                 onSessionNotesCommit = viewModel::commitSessionNotes,
                 onFinish = viewModel::finish,
+                onDone = onBack,
             )
         }
     }
@@ -316,6 +317,7 @@ private fun ActiveWorkoutList(
     onSessionNotes: (String) -> Unit,
     onSessionNotesCommit: () -> Unit,
     onFinish: () -> Unit,
+    onDone: () -> Unit,
 ) {
     val colors = LocalLiftLogColors.current
     LazyColumn(
@@ -412,17 +414,43 @@ private fun ActiveWorkoutList(
         }
 
         item {
-            Button(
-                onClick = onFinish,
-                enabled = !state.isFinishing,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = LiftLogSpacing.touchTargetMin)
-                    .testTag("finish_workout"),
-            ) {
-                Icon(Icons.Filled.CheckCircle, contentDescription = null)
-                Spacer(Modifier.width(LiftLogSpacing.xs))
-                Text(text = if (state.isFinishing) "Finishing…" else "Finish workout")
+            if (state.completedAt != null) {
+                // Task 5 (KI-10): a COMPLETED session being edited (post-completion "Edit
+                // sets" or the History detail's edit route). The write model is autosave —
+                // say so explicitly — and the completion timestamp is never touched here,
+                // so there is nothing to "finish": an explicit Done replaces the inert
+                // Finish button.
+                Column(verticalArrangement = Arrangement.spacedBy(LiftLogSpacing.xxs)) {
+                    Text(
+                        text = "This workout is finished — changes save automatically and the " +
+                            "completion date stays as it is.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textSecondary,
+                        modifier = Modifier.testTag("completed_edit_notice"),
+                    )
+                    Button(
+                        onClick = onDone,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = LiftLogSpacing.touchTargetMin)
+                            .testTag("completed_edit_done"),
+                    ) {
+                        Text(text = "Done")
+                    }
+                }
+            } else {
+                Button(
+                    onClick = onFinish,
+                    enabled = !state.isFinishing,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = LiftLogSpacing.touchTargetMin)
+                        .testTag("finish_workout"),
+                ) {
+                    Icon(Icons.Filled.CheckCircle, contentDescription = null)
+                    Spacer(Modifier.width(LiftLogSpacing.xs))
+                    Text(text = if (state.isFinishing) "Finishing…" else "Finish workout")
+                }
             }
         }
     }

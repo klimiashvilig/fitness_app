@@ -4,6 +4,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -56,6 +57,13 @@ internal fun ComposeTestRule.setFieldText(tag: String, text: String, attempts: I
         // Transient IME/animation races can throw or silently drop injected keys on slow
         // emulators; every attempt is self-verifying and retried.
         runCatching {
+            // A field can also be missing entirely for a moment on a cold first screen:
+            // the top bar composes before the scrollable content (seen on the exercise
+            // editor's first test of a class). Wait for the node instead of burning the
+            // whole attempt budget instantly on not-found exceptions.
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
+            }
             onNodeWithTag(tag).performClick()
             onNodeWithTag(tag).performTextClearance()
             if (text.isNotEmpty()) {

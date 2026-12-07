@@ -7,6 +7,7 @@ import androidx.room.Upsert
 import com.liftlog.app.data.db.entity.SessionExerciseEntity
 import com.liftlog.app.data.db.entity.SetEntryEntity
 import com.liftlog.app.data.db.entity.WorkoutSessionEntity
+import kotlinx.coroutines.flow.Flow
 
 /**
  * Data access for `workout_sessions`, `session_exercises`, and `set_entries`
@@ -59,6 +60,59 @@ interface SessionDao {
     /** The newest completed sessions, most recent first (Train's "start from a previous session"). */
     @Query("SELECT * FROM workout_sessions WHERE completed_at IS NOT NULL ORDER BY completed_at DESC LIMIT :limit")
     suspend fun getRecentCompletedSessions(limit: Int): List<WorkoutSessionEntity>
+
+    // ---- Task 5: history list queries (plan §5.4/§9.1) ----
+    //
+    // Summary projection only (never the full set tree per row), newest-first by completed_at
+    // with a deterministic tie-break on session_id for equal timestamps. Reactive Flow queries
+    // so History and Home summaries update when sessions change (ARCHITECTURE.md §4.1).
+
+    /**
+     * Every completed session as a summary row, newest `completed_at` first; ties are broken by
+     * `session_id` ascending so equal timestamps render in a stable, deterministic order.
+     * Unfinished sessions are excluded — they belong to Train/resume, never to history.
+     */
+    @Query(
+        """
+        SELECT s.*,
+            (SELECT COUNT(*) FROM session_exercises se WHERE se.session_id = s.session_id)
+                AS exercise_count,
+            (SELECT COUNT(*) FROM set_entries st
+                JOIN session_exercises se2 ON se2.session_exercise_id = st.session_exercise_id
+                WHERE se2.session_id = s.session_id AND st.is_completed = 1)
+                AS completed_set_count,
+            (SELECT COUNT(*) FROM set_entries st2
+                JOIN session_exercises se3 ON se3.session_exercise_id = st2.session_exercise_id
+                WHERE se3.session_id = s.session_id)
+                AS total_set_count
+        FROM workout_sessions s
+        WHERE s.completed_at IS NOT NULL
+        ORDER BY s.completed_at DESC, s.session_id ASC
+        """
+    )
+    fun observeCompletedSessionSummaries(): Flow<List<CompletedSessionSummaryRow>>
+
+    /** The newest completed session summary row (Home's last-workout card), same tie-break. */
+    @Query(
+        """
+        SELECT s.*,
+            (SELECT COUNT(*) FROM session_exercises se WHERE se.session_id = s.session_id)
+                AS exercise_count,
+            (SELECT COUNT(*) FROM set_entries st
+                JOIN session_exercises se2 ON se2.session_exercise_id = st.session_exercise_id
+                WHERE se2.session_id = s.session_id AND st.is_completed = 1)
+                AS completed_set_count,
+            (SELECT COUNT(*) FROM set_entries st2
+                JOIN session_exercises se3 ON se3.session_exercise_id = st2.session_exercise_id
+                WHERE se3.session_id = s.session_id)
+                AS total_set_count
+        FROM workout_sessions s
+        WHERE s.completed_at IS NOT NULL
+        ORDER BY s.completed_at DESC, s.session_id ASC
+        LIMIT 1
+        """
+    )
+    fun observeLatestCompletedSessionSummary(): Flow<CompletedSessionSummaryRow?>
 
     @Query("UPDATE workout_sessions SET completed_at = :completedAt, updated_at = :updatedAt WHERE session_id = :sessionId")
     suspend fun completeSession(sessionId: String, completedAt: Long, updatedAt: Long)

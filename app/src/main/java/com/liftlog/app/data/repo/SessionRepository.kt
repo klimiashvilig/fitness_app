@@ -2,11 +2,13 @@ package com.liftlog.app.data.repo
 
 import androidx.room.withTransaction
 import com.liftlog.app.data.db.LiftLogDatabase
+import com.liftlog.app.data.db.dao.CompletedSessionSummaryRow
 import com.liftlog.app.data.db.dao.RoutineDao
 import com.liftlog.app.data.db.dao.SessionDao
 import com.liftlog.app.data.db.entity.SessionExerciseEntity
 import com.liftlog.app.data.db.entity.SetEntryEntity
 import com.liftlog.app.data.db.entity.WorkoutSessionEntity
+import com.liftlog.app.domain.model.CompletedSessionSummary
 import com.liftlog.app.domain.model.PreviousPerformance
 import com.liftlog.app.domain.model.SessionExercise
 import com.liftlog.app.domain.model.SetEntry
@@ -14,6 +16,8 @@ import com.liftlog.app.domain.model.WorkoutSession
 import com.liftlog.app.domain.model.newRecordId
 import com.liftlog.app.domain.model.prefillSets
 import com.liftlog.app.domain.model.resolveTargetRepRange
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 
 /**
  * Raised when a workout start is refused because an unfinished session already exists (plan
@@ -183,6 +187,30 @@ interface SessionRepository {
         exerciseId: String,
         excludeSessionId: String,
     ): PreviousPerformance?
+
+    // ---- Task 5: history list + historical-edit boundary (plan §5.4/§9.1, §23) ----
+
+    /**
+     * Reactive completed-session history, newest `completed_at` first with a deterministic
+     * `session_id` tie-break. Summary projection only — the list never loads the full set
+     * tree of every session. Unfinished sessions are excluded (they belong to Train/resume).
+     */
+    fun observeCompletedHistory(): Flow<List<CompletedSessionSummary>>
+
+    /** Reactive newest completed session summary (Home's last-workout card); null when none. */
+    fun observeLatestCompletedHistory(): Flow<CompletedSessionSummary?>
+
+    /**
+     * The historical-edit write boundary: saves an **already completed** session, preserving
+     * identity and everything the edit must not change — `session_id`, `started_at`,
+     * `completed_at` (the session can never be reopened by an edit), `routine_id`,
+     * `routine_name_snapshot`, and `created_at` are taken from the stored row. Only the
+     * session name and notes are editable here (Task 5, `LIFTLOG_TASK5_PROMPT.md` §3.3).
+     *
+     * Throws IllegalArgumentException when the session does not exist or is not completed —
+     * an edit path can never silently complete or reopen a session.
+     */
+    suspend fun saveCompletedSession(session: WorkoutSession): WorkoutSession
 }
 
 class RoomSessionRepository(
@@ -224,6 +252,11 @@ class RoomSessionRepository(
         sessionDao.completeSession(sessionId, completedAt, System.currentTimeMillis())
     }
 
+    /**
+     * Deleting an already-missing session is a safe no-op (the SQL DELETE simply matches no
+     * rows) — Task 5 deletion flows re-check existence in the UI, and this boundary never
+     * throws on a missing id.
+     */
     override suspend fun deleteSession(sessionId: String) {
         sessionDao.deleteSession(sessionId)
     }
@@ -578,6 +611,46 @@ class RoomSessionRepository(
             sets = sets,
         )
     }
+
+    // ---- Task 5: history list + historical-edit boundary ----
+
+    override fun observeCompletedHistory(): Flow<List<CompletedSessionSummary>> =
+        sessionDao.observeCompletedSessionSummaries().map { rows -> rows.map(::toSummary) }
+
+    override fun observeLatestCompletedHistory(): Flow<CompletedSessionSummary?> =
+        sessionDao.observeLatestCompletedSessionSummary().map { row -> row?.let(::toSummary) }
+
+    override suspend fun saveCompletedSession(session: WorkoutSession): WorkoutSession {
+        val stored = sessionDao.getSessionById(session.sessionId)?.toDomain()
+            ?: throw IllegalArgumentException("Session ${session.sessionId} does not exist")
+        require(stored.completedAt != null) {
+            "Session ${session.sessionId} is not completed — it cannot be edited as history"
+        }
+        // Identity, lifecycle timestamps, and routine provenance are frozen: an edit can never
+        // reopen the session, move its timestamps, or re-point its provenance (plan §7.4/§9.1).
+        val editable = session.copy(
+            startedAt = stored.startedAt,
+            completedAt = stored.completedAt,
+            routineId = stored.routineId,
+            routineNameSnapshot = stored.routineNameSnapshot,
+            createdAt = stored.createdAt,
+        )
+        Validation.requireSession(editable)
+        val saved = editable.toEntity(updatedAt = System.currentTimeMillis())
+        sessionDao.upsertSession(saved)
+        return saved.toDomain()
+    }
+
+    private fun toSummary(row: CompletedSessionSummaryRow) = CompletedSessionSummary(
+        sessionId = row.sessionId,
+        sessionName = row.sessionName,
+        startedAt = row.startedAt,
+        completedAt = row.completedAt,
+        routineNameSnapshot = row.routineNameSnapshot,
+        exerciseCount = row.exerciseCount,
+        totalSetCount = row.totalSetCount,
+        completedSetCount = row.completedSetCount,
+    )
 
     /** Routine read access for the start-from-routine flow (routines are only ever read here). */
     private val routineDao: RoutineDao by lazy { database.routineDao() }

@@ -59,3 +59,24 @@ data class RoutineEditorDestination(val routineId: String)
  */
 @Serializable
 data class WorkoutDestination(val sessionId: String)
+
+// ---- Task 5 sub-destinations (plan §5.4/§9.1, §23; resolves KI-10) ----
+
+/**
+ * The read-only detail of one **completed** session (History row → detail): every exercise and
+ * set exactly as persisted, plus the edit and delete actions. Like every route here, the id —
+ * never in-memory state — is the argument, so the screen survives process death as a plain
+ * database read.
+ */
+@Serializable
+data class SessionDetailDestination(val sessionId: String)
+
+/**
+ * Editing a completed session from its History detail (KI-10 resolution). Deliberately a
+ * separate route from [WorkoutDestination]: it renders the same Task 4 editor over a session
+ * that is already completed, stays under the History tab in the bottom bar, and never routes
+ * through the unfinished-session resume/start flow — editing cannot create or touch an active
+ * workout (plan §7.4/§9.1).
+ */
+@Serializable
+data class EditCompletedWorkoutDestination(val sessionId: String)
