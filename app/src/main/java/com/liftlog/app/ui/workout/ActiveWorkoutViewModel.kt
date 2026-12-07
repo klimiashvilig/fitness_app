@@ -88,6 +88,8 @@ data class ActiveWorkoutUiState(
     /** True once the workout is finished and the summary is shown (plan §7.4). */
     val showSummary: Boolean = false,
     val isFinishing: Boolean = false,
+    /** An exit is flushing pending edits before the screen pops (Task 5 corrective pass). */
+    val isExiting: Boolean = false,
     /** A write failed: the message is actionable and the entered text stays on screen. */
     val saveErrorMessage: String? = null,
     /** One-shot snackbar text; consumed by the screen via [consumeMessage]. */
@@ -463,20 +465,7 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
         // inline and keep the session open until the user corrects or clears them.
         val invalid = collectInvalidBuffers(snapshot)
         if (invalid.isNotEmpty()) {
-            _state.update { state ->
-                state.copy(
-                    saveErrorMessage = "Fix or clear the highlighted input before finishing",
-                    exercises = state.exercises.mapIndexed { exerciseIndex, exercise ->
-                        val problems = invalid.filter { it.exerciseIndex == exerciseIndex }
-                        exercise.copy(
-                            sets = exercise.sets.mapIndexed { setIndex, set ->
-                                val problem = problems.firstOrNull { it.setIndex == setIndex }
-                                if (problem == null) set else set.copy(inputError = problem.message)
-                            },
-                        )
-                    },
-                )
-            }
+            markInvalidBuffers(invalid, "Fix or clear the highlighted input before finishing")
             return
         }
         viewModelScope.launch {
@@ -500,6 +489,60 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
                     it.copy(
                         isFinishing = false,
                         saveErrorMessage = error.message ?: "Could not finish the workout",
+                    )
+                }
+            }
+        }
+    }
+
+    /**
+     * Safe-exit path for the editor (Task 5 corrective pass). Every way of leaving this screen —
+     * the completed-session Done button, the top-bar back, the summary's Done, and the
+     * system/gesture back — routes through here, so exiting can never discard typed input:
+     * pending debounced jobs are cancelled, every current text buffer (session notes, exercise
+     * notes, weight, reps, target range, RIR) is flushed through the SAME [flushAllBuffers] the
+     * finish flow uses — writes serialize under [writeMutex], and a completed session's fields
+     * go through the historical-edit boundary, so identity, `started_at`, `completed_at`,
+     * provenance, and creation timestamps stay frozen — and [onExited] (the actual navigation)
+     * runs only after every write succeeds.
+     *
+     * Uncommittable text blocks the exit exactly like [finish] does: the offending fields are
+     * marked inline, an actionable message is shown, and the buffers stay on screen until
+     * corrected or cleared. A flush failure likewise keeps the user in the editor with the
+     * entered text intact and the error surfaced. Before the first load completes (or after a
+     * load failure) there is nothing to flush, so the exit proceeds immediately — the user is
+     * never trapped on a broken screen.
+     */
+    fun requestExit(onExited: () -> Unit) {
+        val snapshot = _state.value
+        if (snapshot.isExiting) return
+        if (snapshot.sessionId == null || snapshot.isLoading) {
+            onExited()
+            return
+        }
+        val invalid = collectInvalidBuffers(snapshot)
+        if (invalid.isNotEmpty()) {
+            markInvalidBuffers(invalid, "Fix or clear the highlighted input before leaving")
+            return
+        }
+        // Set synchronously so a double-tapped Done cannot navigate twice.
+        _state.update { it.copy(isExiting = true, saveErrorMessage = null) }
+        viewModelScope.launch {
+            try {
+                // Deterministic flush, the same pattern as [finish]: cancel the debounced jobs
+                // first — a job waiting on the mutex is cancelled, never joined — then write
+                // every buffer under the mutex so no commit can land after the screen pops.
+                commitJobs.values.forEach { it.cancel() }
+                commitJobs.clear()
+                writeMutex.withLock { flushAllBuffers() }
+                onExited()
+            } catch (error: Exception) {
+                // Persistence failed: keep the user in the editor, the entered text stays on
+                // screen, and the message is actionable; the exit can be retried.
+                _state.update {
+                    it.copy(
+                        isExiting = false,
+                        saveErrorMessage = error.message ?: "Could not save the changes",
                     )
                 }
             }
@@ -555,75 +598,39 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
         }
     }
 
-    // ---- finish-time flush (corrective review Finding B) ----
-
-    /** One text buffer that cannot be committed, located by exercise/set index. */
-    private data class InvalidBuffer(
-        val exerciseIndex: Int,
-        val setIndex: Int,
-        val message: String,
-    )
+    // ---- finish/exit-time flush (corrective review Finding B; Task 5 corrective pass) ----
 
     /**
-     * Validates every current text buffer with the same rules the debounced commit path uses,
-     * so [finish] can refuse completion while uncommittable text is on screen. Empty buffers are
-     * valid (they commit null); only unparsable or out-of-range text blocks.
+     * Marks the offending set fields inline ([WorkoutSetUi.inputError]) and surfaces one
+     * actionable message, shared by [finish] and [requestExit] so both gates behave identically.
+     * The buffers themselves are never modified — correcting or clearing a field is the only way
+     * past the gate.
      */
-    private fun collectInvalidBuffers(state: ActiveWorkoutUiState): List<InvalidBuffer> {
-        val invalid = mutableListOf<InvalidBuffer>()
-        state.exercises.forEachIndexed { exerciseIndex, exercise ->
-            exercise.sets.forEachIndexed { setIndex, set ->
-                val label = "${exercise.name} · Set ${set.setNumber}"
-                when (val weightProblem = parseWeightText(set.weightText)) {
-                    is WeightParse.Invalid ->
-                        invalid += InvalidBuffer(exerciseIndex, setIndex, "$label: ${weightProblem.message}")
-                    else -> Unit
-                }
-                when (val repsProblem = parseIntText(set.repsText, "Reps")) {
-                    is IntParse.Invalid ->
-                        invalid += InvalidBuffer(exerciseIndex, setIndex, "$label: ${repsProblem.message}")
-                    else -> Unit
-                }
-                // Target range: all-or-nothing, whole numbers ≥ 0, min ≤ max (mirrors persistTarget).
-                val minText = set.targetMinText.trim()
-                val maxText = set.targetMaxText.trim()
-                if (minText.isNotEmpty() || maxText.isNotEmpty()) {
-                    val min = minText.toIntOrNull()
-                    val max = maxText.toIntOrNull()
-                    val targetProblem = when {
-                        min == null || max == null -> "Target reps need a whole number in both boxes"
-                        min < 0 || max < 0 -> "Target reps must be 0 or more"
-                        min > max -> "Target minimum must not exceed maximum"
-                        else -> null
-                    }
-                    if (targetProblem != null) {
-                        invalid += InvalidBuffer(exerciseIndex, setIndex, "$label: $targetProblem")
-                    }
-                }
-                // RIR: whole number 0..MAX_RIR (mirrors persistRir).
-                val rirText = set.rirText.trim()
-                if (rirText.isNotEmpty()) {
-                    val rir = rirText.toIntOrNull()
-                    if (rir == null || rir !in 0..MAX_RIR) {
-                        invalid += InvalidBuffer(
-                            exerciseIndex,
-                            setIndex,
-                            "$label: RIR must be a whole number from 0 to $MAX_RIR",
-                        )
-                    }
-                }
-            }
+    private fun markInvalidBuffers(invalid: List<InvalidBuffer>, message: String) {
+        _state.update { state ->
+            state.copy(
+                saveErrorMessage = message,
+                exercises = state.exercises.mapIndexed { exerciseIndex, exercise ->
+                    val problems = invalid.filter { it.exerciseIndex == exerciseIndex }
+                    exercise.copy(
+                        sets = exercise.sets.mapIndexed { setIndex, set ->
+                            val problem = problems.firstOrNull { it.setIndex == setIndex }
+                            if (problem == null) set else set.copy(inputError = problem.message)
+                        },
+                    )
+                },
+            )
         }
-        return invalid
     }
 
     /**
      * Writes through every current text buffer — session notes, each exercise's notes, and each
      * set's weight, reps, target range, and RIR — using the same parse rules as the debounced
      * commit path, but with failures propagating so [finish] can never complete a session with
-     * unflushed edits. Only rows whose value actually changes are written, so untouched sets keep
-     * their timestamps. Must be called while holding [writeMutex]; stored rows are re-read so a
-     * stale in-memory copy never wins.
+     * unflushed edits and [requestExit] can never navigate away with unflushed edits. Only rows
+     * whose value actually changes are written, so untouched sets keep their timestamps. Must be
+     * called while holding [writeMutex]; stored rows are re-read so a stale in-memory copy never
+     * wins.
      */
     private suspend fun flushAllBuffers() {
         val state = _state.value
@@ -890,9 +897,74 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
     private companion object {
         /** Debounce for typed numeric/text entry before it is written through (§7.3). */
         const val TEXT_COMMIT_DEBOUNCE_MS = 450L
-        const val MAX_RIR = 10
         const val KEY_SESSION_NOTES = "session-notes"
     }
+}
+
+/**
+ * One text buffer that cannot be committed, located by exercise/set index. Returned by
+ * [collectInvalidBuffers], the shared validation gate of [ActiveWorkoutViewModel.finish] and
+ * [ActiveWorkoutViewModel.requestExit].
+ */
+internal data class InvalidBuffer(
+    val exerciseIndex: Int,
+    val setIndex: Int,
+    val message: String,
+)
+
+/**
+ * Validates every current text buffer with the same rules the debounced commit path uses, so
+ * [ActiveWorkoutViewModel.finish] can refuse completion and [ActiveWorkoutViewModel.requestExit]
+ * can refuse navigation while uncommittable text is on screen. Empty buffers are valid (they
+ * commit null); only unparsable or out-of-range text blocks. Pure function over the UI state —
+ * JVM-unit-testable (ARCHITECTURE.md §16.1).
+ */
+internal fun collectInvalidBuffers(state: ActiveWorkoutUiState): List<InvalidBuffer> {
+    val invalid = mutableListOf<InvalidBuffer>()
+    state.exercises.forEachIndexed { exerciseIndex, exercise ->
+        exercise.sets.forEachIndexed { setIndex, set ->
+            val label = "${exercise.name} · Set ${set.setNumber}"
+            when (val weightProblem = parseWeightText(set.weightText)) {
+                is WeightParse.Invalid ->
+                    invalid += InvalidBuffer(exerciseIndex, setIndex, "$label: ${weightProblem.message}")
+                else -> Unit
+            }
+            when (val repsProblem = parseIntText(set.repsText, "Reps")) {
+                is IntParse.Invalid ->
+                    invalid += InvalidBuffer(exerciseIndex, setIndex, "$label: ${repsProblem.message}")
+                else -> Unit
+            }
+            // Target range: all-or-nothing, whole numbers ≥ 0, min ≤ max (mirrors persistTarget).
+            val minText = set.targetMinText.trim()
+            val maxText = set.targetMaxText.trim()
+            if (minText.isNotEmpty() || maxText.isNotEmpty()) {
+                val min = minText.toIntOrNull()
+                val max = maxText.toIntOrNull()
+                val targetProblem = when {
+                    min == null || max == null -> "Target reps need a whole number in both boxes"
+                    min < 0 || max < 0 -> "Target reps must be 0 or more"
+                    min > max -> "Target minimum must not exceed maximum"
+                    else -> null
+                }
+                if (targetProblem != null) {
+                    invalid += InvalidBuffer(exerciseIndex, setIndex, "$label: $targetProblem")
+                }
+            }
+            // RIR: whole number 0..MAX_RIR (mirrors persistRir).
+            val rirText = set.rirText.trim()
+            if (rirText.isNotEmpty()) {
+                val rir = rirText.toIntOrNull()
+                if (rir == null || rir !in 0..MAX_RIR) {
+                    invalid += InvalidBuffer(
+                        exerciseIndex,
+                        setIndex,
+                        "$label: RIR must be a whole number from 0 to $MAX_RIR",
+                    )
+                }
+            }
+        }
+    }
+    return invalid
 }
 
 /**

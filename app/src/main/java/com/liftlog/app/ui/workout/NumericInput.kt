@@ -67,6 +67,9 @@ internal const val WEIGHT_STEP_KG = 2.5
 /** Reps step increment. */
 internal const val REPS_STEP = 1
 
+/** RIR ceiling shared by the commit path and the finish/exit validation gate (plan §7.2). */
+internal const val MAX_RIR = 10
+
 /**
  * Human-readable duration from milliseconds: "45 s", "42 min", or "1 h 05 min". Null input (an
  * unfinished session, or invalid stored timestamps) renders as a dash rather than a negative

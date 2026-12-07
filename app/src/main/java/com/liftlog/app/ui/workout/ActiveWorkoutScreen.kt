@@ -1,5 +1,6 @@
 package com.liftlog.app.ui.workout
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -112,6 +113,13 @@ fun ActiveWorkoutScreen(
 
     LaunchedEffect(sessionId) { viewModel.load(sessionId) }
 
+    // Task 5 corrective pass: EVERY exit path — the top-bar back, the completed-session Done,
+    // the summary's Done, and the system/gesture back — routes through the ViewModel's flush
+    // gate, so pending debounced edits are written through before the screen pops and no route
+    // can bypass the flush. Invalid text blocks the exit and stays visible in the editor.
+    val requestExit = { viewModel.requestExit(onBack) }
+    BackHandler { requestExit() }
+
     // One-shot events are consumed BEFORE acting so re-keying cannot cancel the snackbar.
     LaunchedEffect(state.message) {
         val message = state.message
@@ -132,7 +140,7 @@ fun ActiveWorkoutScreen(
         topBar = {
             BackTopBar(
                 title = state.sessionName.ifBlank { "Workout" },
-                onBack = onBack,
+                onBack = requestExit,
             )
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -152,7 +160,7 @@ fun ActiveWorkoutScreen(
                 onEdit = viewModel::resumeEditing,
                 onNotesChange = viewModel::onSessionNotesChange,
                 onNotesCommit = viewModel::commitSessionNotes,
-                onDone = onBack,
+                onDone = requestExit,
             )
 
             else -> ActiveWorkoutList(
@@ -183,7 +191,7 @@ fun ActiveWorkoutScreen(
                 onSessionNotes = viewModel::onSessionNotesChange,
                 onSessionNotesCommit = viewModel::commitSessionNotes,
                 onFinish = viewModel::finish,
-                onDone = onBack,
+                onDone = requestExit,
             )
         }
     }
