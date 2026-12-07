@@ -3,14 +3,19 @@
 Local-first, offline Android strength-training tracker: Kotlin + Jetpack Compose (Material 3),
 single-activity MVVM. No account, no cloud, no analytics — you own your data.
 
-**Current state:** Task 5 complete — history, historical editing, bodyweight tracking, and real
-Home summaries on persisted data. The History tab lists completed workouts newest-first with
-duration, exercise count, and completed-set counts (unfinished sessions never appear); every
-session opens into a compact logbook detail showing every set, target range, warm-up flag, and
-completed state; **any completed workout can now be edited or deleted from History** (resolves
-plan KI-10) — editing reuses the Task 4 autosave editor but can never reopen the session, move
-its `started_at`/`completed_at`, or re-point its routine provenance, and deletion requires an
-explicit confirmation and removes only the session and its owned rows. Progress has a real
+**Current state:** Task 5 complete **and corrected** — history, historical editing, bodyweight
+tracking, and real Home summaries on persisted data. The History tab lists completed workouts
+newest-first with duration, exercise count, and completed-set counts (unfinished sessions never
+appear); every session opens into a compact logbook detail showing every set, target range,
+warm-up flag, and completed state; **any completed workout can now be edited or deleted from
+History** (resolves plan KI-10) — editing reuses the Task 4 autosave editor but can never reopen
+the session, move its `started_at`/`completed_at`, or re-point its routine provenance, and
+deletion requires an explicit confirmation and removes only the session and its owned rows. The
+authorized corrective pass (2026-12-07) hardened historical editing: **every way of leaving the
+editor — Done, top-bar back, summary Done, and the system/gesture back — flushes pending debounced
+edits to the database before navigating**, so the last edit can never be silently discarded;
+invalid text blocks the exit (inline error, buffer kept) and a failed write keeps you in the
+editor with your text intact. Progress has a real
 bodyweight section: add/edit/delete measurements with irregular local date/times preserved at
 millisecond precision, latest-vs-previous difference by timestamp (never insertion order), and
 "first measurement" instead of a fake zero. Home shows the last completed workout and the latest
@@ -50,7 +55,7 @@ later tasks; the Progress chart card is the last explicitly badged demo screen (
 | `minSdk` | **24** (Android 7.0) | Approved decision **D1** (2026-12-05); Stack A. API 23 is not targeted. |
 | `compileSdk` | **37** (+ `compileSdkMinor = 2` → platform `android-37.2`) | Compose UI 1.13.1 requires compiling against API ≥ 37.1; AGP build directive, recorded in Task 1. |
 | `targetSdk` | **37** | Per documented policy (latest stable). |
-| Tested on | API 24 emulator (arm64), API 31 / Android 12 emulator (arm64) | Install + launch + navigation + dark-preference persistence verified 2026-12-05; Task 3 flows + instrumentation suites (50/50) verified 2026-12-06 UTC; Task 4 workout flows + full suites (75/75) and a force-stop/relaunch recovery smoke verified 2026-12-06 UTC; Task 4 corrective review — suites (86/86 on each emulator, fresh cold-booted) + production smoke (lossless reorder, type-then-finish persistence, double-start refusal) verified 2026-12-06 UTC; Task 5 — suites (**113/113 on each emulator**, fresh cold-booted, final sources) + adb-driven production smoke (multi-session History order, edit-from-History persistence through force-stop/relaunch, routine-provenance and sibling-session invariants, delete scoping, bodyweight add/edit/delete with non-chronological irregular timestamps, Home summaries, unfinished-workout exclusion/resume) verified 2026-12-06/07 UTC; no physical device used. |
+| Tested on | API 24 emulator (arm64), API 31 / Android 12 emulator (arm64) | Install + launch + navigation + dark-preference persistence verified 2026-12-05; Task 3 flows + instrumentation suites (50/50) verified 2026-12-06 UTC; Task 4 workout flows + full suites (75/75) and a force-stop/relaunch recovery smoke verified 2026-12-06 UTC; Task 4 corrective review — suites (86/86 on each emulator, fresh cold-booted) + production smoke (lossless reorder, type-then-finish persistence, double-start refusal) verified 2026-12-06 UTC; Task 5 — suites (**113/113 on each emulator**, fresh cold-booted, final sources) + adb-driven production smoke (multi-session History order, edit-from-History persistence through force-stop/relaunch, routine-provenance and sibling-session invariants, delete scoping, bodyweight add/edit/delete with non-chronological irregular timestamps, Home summaries, unfinished-workout exclusion/resume) verified 2026-12-06/07 UTC; Task 5 corrective pass — suites (**119/119 on each emulator**, fresh cold-booted, final sources) + production smoke (immediate Done/Back/system-back after editing persisted, invalid-input exit blocking) verified 2026-12-07 UTC; no physical device used. |
 
 ## Toolchain (verified 2026-12-05 on macOS 27, Apple Silicon)
 
@@ -89,21 +94,22 @@ All commands run from the repository root with `JAVA_HOME` set (see prerequisite
 ./gradlew assembleDebug        # ✅ VERIFIED 2026-12-06 UTC (Task 3) — BUILD SUCCESSFUL;
                                #    APK at app/build/outputs/apk/debug/app-debug.apk
                                #    (includes libsqlcipher.so for all 4 ABIs)
-./gradlew testDebugUnitTest    # ✅ VERIFIED 2026-12-07 UTC (Task 5) — 70/70 JVM unit tests pass
-                               #    (repository validation 21 + bodyweight analytics 4 +
-                               #     bodyweight input/DST conversion 11 + workout domain/prefill 8 +
-                               #     workout input parsing 5 + seed-catalog contract 7 +
-                               #     exercise filtering 6 + dark-theme resolution 3 +
-                               #     palette WCAG contrast guards 5)
+./gradlew testDebugUnitTest    # ✅ VERIFIED 2026-12-07 UTC (Task 5 corrective pass) — 77/77 JVM
+                               #    unit tests pass (repository validation 21 + bodyweight
+                               #     analytics 4 + bodyweight input/DST conversion 11 + workout
+                               #     domain/prefill 8 + workout input parsing 5 + finish/exit
+                               #     validation gate 7 + seed-catalog contract 7 + exercise
+                               #     filtering 6 + dark-theme resolution 3 + palette WCAG
+                               #     contrast guards 5)
 ./gradlew lintDebug            # ✅ VERIFIED 2026-12-07 UTC (Task 5) — 0 errors
                                #    (known intentional informational notes unchanged: Gradle 9.9.3
                                #     available — 9.6.0 is the AGP-9.5-blessed wrapper version;
                                #     androidx.sqlite 2.7.1 available — 2.7.0 is the documented
                                #     SQLCipher pairing)
 ./gradlew connectedDebugAndroidTest
-                               # ✅ VERIFIED 2026-12-07 UTC (Task 5, final sources) — 113/113
-                               #    instrumentation tests on EACH of the API 24 (7.0) and API 31
-                               #    (12) arm64 emulators (fresh cold-booted):
+                               # ✅ VERIFIED 2026-12-07 UTC (Task 5 corrective pass, final
+                               #    sources) — 119/119 instrumentation tests on EACH of the API
+                               #    24 (7.0) and API 31 (12) arm64 emulators (fresh cold-booted):
                                #    Task 2 foundation (SQLCipher encryption proof, Keystore key
                                #    lifecycle + RecoveryRequired, Room schema contract, FK
                                #    cascade/restrict + transaction rollback, CRUD, reopen
@@ -117,7 +123,11 @@ All commands run from the repository root with `JAVA_HOME` set (see prerequisite
                                #    7: CRUD, irregular-timestamp precision, timestamp-ordered
                                #    latest/previous, validation; Task5UiTest 10 Compose UI flows:
                                #    history/detail/edit/delete, bodyweight CRUD + summary,
-                               #    Home summaries, recreation persistence). Requires a booted
+                               #    Home summaries, recreation persistence) + Task 5 corrective
+                               #    (Task5CorrectiveUiTest 6: immediate-Done flush for values and
+                               #    notes, top-bar + system-back flush, invalid-input exit
+                               #    blocking, persistence-failure blocking, identity/timestamp/
+                               #    provenance preservation). Requires a booted
                                #    emulator (see below); emulators were shut down after the run.
 ```
 
@@ -146,6 +156,14 @@ dates inserted non-chronologically produce the correct latest/previous/differenc
 and deleting the latest recalculate the summary; Home shows the last workout and bodyweight and
 both tap targets navigate; an unfinished workout is absent from History and offered for resume in
 Train — 0 fatal exceptions.
+Task 5 corrective-pass smoke (2026-12-07 UTC, adb-driven against the **production** app and
+database, fresh installs on fresh cold-booted emulators): a finished workout is edited from
+History and **Done tapped immediately** after a weight change → the new weight persists and the
+Started/Finished timestamps stay frozen; reps changed and the **top-bar Back tapped immediately**
+→ persisted; weight changed and the **system back** used → persisted; an invalid weight **blocks
+the exit** with the inline error and the buffer retained, and correcting it unblocks the exit with
+the corrected value stored; `am force-stop`/relaunch reloads every edited value — 0 fatal
+exceptions.
 
 Create a local test emulator (verified 2026-12-05):
 
