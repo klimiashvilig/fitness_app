@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!--
+        Debug-build-only Compose test host (DebugTestHostActivity): the rule-composed
+        alternative to MainActivity for tests that inject their own ViewModel/content.
+        Merged into the debug variant only — release builds never contain this activity.
+    -->
+    <application>
+        <activity
+            android:name=".DebugTestHostActivity"
+            android:exported="false" />
+    </application>
+
+</manifest>

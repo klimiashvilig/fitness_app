@@ -216,6 +216,7 @@ fun ActiveWorkoutScreen(
                 exerciseIndex = exerciseIndex,
                 setIndex = setIndex,
                 set = set,
+                editable = !state.isExiting,
                 onDismiss = { setDetailsIndex = null },
                 onTargetChange = { min, max ->
                     viewModel.onTargetTextChange(exerciseIndex, setIndex, min, max)
@@ -328,6 +329,10 @@ private fun ActiveWorkoutList(
     onDone: () -> Unit,
 ) {
     val colors = LocalLiftLogColors.current
+    // Task 5 corrective follow-up: while the exit flush is in flight the whole editor is
+    // read-only — every input/mutation control below is disabled (the ViewModel's callback
+    // guards are the second line of defense). Exit routes (Done/Back) stay active on purpose.
+    val editable = !state.isExiting
     LazyColumn(
         modifier = Modifier
             .fillMaxWidth()
@@ -370,6 +375,7 @@ private fun ActiveWorkoutList(
                     index = index,
                     total = state.exercises.size,
                     exercise = exercise,
+                    editable = editable,
                     expanded = exercise.sessionExerciseId !in collapsedExercises,
                     onToggle = { onToggleExercise(exercise.sessionExerciseId) },
                     onMoveUp = { onMoveExercise(index, -1) },
@@ -397,6 +403,7 @@ private fun ActiveWorkoutList(
         item {
             TextButton(
                 onClick = onAddExercise,
+                enabled = editable,
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = LiftLogSpacing.touchTargetMin)
@@ -412,6 +419,7 @@ private fun ActiveWorkoutList(
             OutlinedTextField(
                 value = state.sessionNotesText,
                 onValueChange = onSessionNotes,
+                enabled = editable,
                 keyboardActions = KeyboardActions(onDone = { onSessionNotesCommit() }),
                 label = { Text("Session notes (optional)") },
                 maxLines = 3,
@@ -449,7 +457,7 @@ private fun ActiveWorkoutList(
             } else {
                 Button(
                     onClick = onFinish,
-                    enabled = !state.isFinishing,
+                    enabled = !state.isFinishing && editable,
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = LiftLogSpacing.touchTargetMin)
@@ -469,6 +477,7 @@ private fun ExerciseBlock(
     index: Int,
     total: Int,
     exercise: WorkoutExerciseUi,
+    editable: Boolean,
     expanded: Boolean,
     onToggle: () -> Unit,
     onMoveUp: () -> Unit,
@@ -524,18 +533,19 @@ private fun ExerciseBlock(
             }
             IconButton(
                 onClick = onMoveUp,
-                enabled = index > 0,
+                enabled = editable && index > 0,
                 modifier = Modifier.testTag("exercise_move_up_$index"),
             ) {
                 Icon(Icons.Filled.ArrowUpward, contentDescription = "Move exercise up")
             }
             IconButton(
                 onClick = onMoveDown,
-                enabled = index < total - 1,
+                enabled = editable && index < total - 1,
                 modifier = Modifier.testTag("exercise_move_down_$index"),
             ) {
                 Icon(Icons.Filled.ArrowDownward, contentDescription = "Move exercise down")
             }
+            // Collapse/expand is view state, not a data mutation — stays active during a flush.
             IconButton(onClick = onToggle, modifier = Modifier.testTag("exercise_toggle_$index")) {
                 Icon(
                     if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
@@ -544,6 +554,7 @@ private fun ExerciseBlock(
             }
             IconButton(
                 onClick = onRemove,
+                enabled = editable,
                 modifier = Modifier.testTag("exercise_remove_$index"),
             ) {
                 Icon(Icons.Filled.Close, contentDescription = "Remove exercise from workout")
@@ -567,6 +578,7 @@ private fun ExerciseBlock(
                 )
                 TextButton(
                     onClick = onPrefill,
+                    enabled = editable,
                     modifier = Modifier
                         .heightIn(min = LiftLogSpacing.touchTargetMin)
                         .testTag("exercise_prefill_$index"),
@@ -593,6 +605,7 @@ private fun ExerciseBlock(
                     exerciseIndex = index,
                     setIndex = setIndex,
                     set = set,
+                    editable = editable,
                     onMoveUp = { onMoveSet(setIndex, -1) },
                     onMoveDown = { onMoveSet(setIndex, 1) },
                     onOpenDetails = { onOpenSetDetails(setIndex) },
@@ -610,6 +623,7 @@ private fun ExerciseBlock(
             }
             TextButton(
                 onClick = onAddSet,
+                enabled = editable,
                 modifier = Modifier
                     .heightIn(min = LiftLogSpacing.touchTargetMin)
                     .testTag("exercise_add_set_$index"),
@@ -623,6 +637,7 @@ private fun ExerciseBlock(
         OutlinedTextField(
             value = exercise.notesText,
             onValueChange = onNotes,
+            enabled = editable,
             keyboardActions = KeyboardActions(onDone = { onNotesCommit() }),
             label = { Text("Exercise notes (optional)") },
             singleLine = true,
@@ -646,6 +661,7 @@ private fun SetRow(
     exerciseIndex: Int,
     setIndex: Int,
     set: WorkoutSetUi,
+    editable: Boolean,
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit,
     onOpenDetails: () -> Unit,
@@ -670,6 +686,7 @@ private fun SetRow(
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(
                 onClick = { onToggleComplete(!set.isCompleted) },
+                enabled = editable,
                 modifier = Modifier.testTag("set_complete_${exerciseIndex}_$setIndex"),
             ) {
                 Icon(
@@ -692,18 +709,31 @@ private fun SetRow(
             FilterChip(
                 selected = set.isWarmup,
                 onClick = { onToggleWarmup(!set.isWarmup) },
+                enabled = editable,
                 label = { Text("Warm-up") },
                 modifier = Modifier
                     .heightIn(min = LiftLogSpacing.touchTargetMin)
                     .testTag("set_warmup_${exerciseIndex}_$setIndex"),
             )
-            IconButton(onMoveUp, modifier = Modifier.testTag("set_move_up_${exerciseIndex}_$setIndex")) {
+            IconButton(
+                onMoveUp,
+                enabled = editable,
+                modifier = Modifier.testTag("set_move_up_${exerciseIndex}_$setIndex"),
+            ) {
                 Icon(Icons.Filled.ArrowUpward, contentDescription = "Move set up")
             }
-            IconButton(onMoveDown, modifier = Modifier.testTag("set_move_down_${exerciseIndex}_$setIndex")) {
+            IconButton(
+                onMoveDown,
+                enabled = editable,
+                modifier = Modifier.testTag("set_move_down_${exerciseIndex}_$setIndex"),
+            ) {
                 Icon(Icons.Filled.ArrowDownward, contentDescription = "Move set down")
             }
-            IconButton(onOpenDetails, modifier = Modifier.testTag("set_details_${exerciseIndex}_$setIndex")) {
+            IconButton(
+                onOpenDetails,
+                enabled = editable,
+                modifier = Modifier.testTag("set_details_${exerciseIndex}_$setIndex"),
+            ) {
                 Icon(Icons.Filled.Tune, contentDescription = "Edit target reps, RIR, and remove set")
             }
         }
@@ -715,6 +745,7 @@ private fun SetRow(
             if (set.allowsWeight) {
                 ValueStepper(
                     modifier = Modifier.weight(1f),
+                    enabled = editable,
                     value = set.weightText,
                     label = "kg",
                     onValueChange = onWeightText,
@@ -732,6 +763,7 @@ private fun SetRow(
             if (set.showsReps) {
                 ValueStepper(
                     modifier = Modifier.weight(1f),
+                    enabled = editable,
                     value = set.repsText,
                     label = "Reps",
                     onValueChange = onRepsText,
@@ -780,6 +812,7 @@ private fun ValueStepper(
     descriptionLabel: String,
     focusManager: FocusManager,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
 ) {
     Row(
         modifier = modifier,
@@ -790,6 +823,7 @@ private fun ValueStepper(
                 onDecrease()
                 focusManager.clearFocus()
             },
+            enabled = enabled,
             modifier = Modifier.testTag(decreaseTag),
         ) {
             Icon(Icons.Filled.Remove, contentDescription = "Decrease $descriptionLabel")
@@ -797,6 +831,7 @@ private fun ValueStepper(
         OutlinedTextField(
             value = value,
             onValueChange = onValueChange,
+            enabled = enabled,
             label = { Text(label) },
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = ImeAction.Done),
@@ -815,6 +850,7 @@ private fun ValueStepper(
                 onIncrease()
                 focusManager.clearFocus()
             },
+            enabled = enabled,
             modifier = Modifier.testTag(increaseTag),
         ) {
             Icon(Icons.Filled.Add, contentDescription = "Increase $descriptionLabel")
@@ -829,6 +865,7 @@ private fun SetDetailsSheet(
     exerciseIndex: Int,
     setIndex: Int,
     set: WorkoutSetUi,
+    editable: Boolean,
     onDismiss: () -> Unit,
     onTargetChange: (String, String) -> Unit,
     onRirChange: (String) -> Unit,
@@ -884,6 +921,7 @@ private fun SetDetailsSheet(
                 OutlinedTextField(
                     value = minText,
                     onValueChange = { minText = it },
+                    enabled = editable,
                     label = { Text("Target reps min") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -894,6 +932,7 @@ private fun SetDetailsSheet(
                 OutlinedTextField(
                     value = maxText,
                     onValueChange = { maxText = it },
+                    enabled = editable,
                     label = { Text("Target reps max") },
                     singleLine = true,
                     isError = targetError != null,
@@ -908,6 +947,7 @@ private fun SetDetailsSheet(
             OutlinedTextField(
                 value = rirText,
                 onValueChange = { rirText = it },
+                enabled = editable,
                 label = { Text("RIR — reps in reserve (optional)") },
                 singleLine = true,
                 isError = rirError != null,
@@ -924,7 +964,7 @@ private fun SetDetailsSheet(
                     onRirChange(rirText)
                     onDismiss()
                 },
-                enabled = targetError == null && rirError == null,
+                enabled = editable && targetError == null && rirError == null,
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = LiftLogSpacing.touchTargetMin)
@@ -935,6 +975,7 @@ private fun SetDetailsSheet(
 
             OutlinedButton(
                 onClick = onRemove,
+                enabled = editable,
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = LiftLogSpacing.touchTargetMin)
@@ -1050,9 +1091,12 @@ private fun WorkoutSummaryView(
         }
 
         item {
+            // Task 5 corrective follow-up: read-only while the exit flush is in flight —
+            // the final note is a workout-data buffer like every other editor field.
             OutlinedTextField(
                 value = state.sessionNotesText,
                 onValueChange = onNotesChange,
+                enabled = !state.isExiting,
                 keyboardActions = KeyboardActions(onDone = { onNotesCommit() }),
                 label = { Text("Final note (optional)") },
                 maxLines = 3,

@@ -88,7 +88,14 @@ data class ActiveWorkoutUiState(
     /** True once the workout is finished and the summary is shown (plan §7.4). */
     val showSummary: Boolean = false,
     val isFinishing: Boolean = false,
-    /** An exit is flushing pending edits before the screen pops (Task 5 corrective pass). */
+    /**
+     * An exit is flushing pending edits before the screen pops (Task 5 corrective pass).
+     * While true the editor is **read-only** (Task 5 corrective follow-up): the screen disables
+     * every input/mutation control and every input/mutation callback is rejected here, so an
+     * edit typed during the flush can never schedule a NEW debounce job after the cancellation
+     * below — such a job could be cleared by the navigation before it fired, silently losing
+     * the edit. A failed flush restores editability with every buffer intact (correct/retry).
+     */
     val isExiting: Boolean = false,
     /** A write failed: the message is actionable and the entered text stays on screen. */
     val saveErrorMessage: String? = null,
@@ -108,7 +115,10 @@ data class ActiveWorkoutUiState(
  * Write model: every meaningful mutation is persisted immediately through [SessionRepository]
  * (there is no per-set Save button). Typed numeric/text entry is debounced by
  * [TEXT_COMMIT_DEBOUNCE_MS] and also committed on IME action; mutations are user-action driven,
- * so recomposition or configuration change can never duplicate a row.
+ * so recomposition or configuration change can never duplicate a row. While an exit flush is in
+ * flight ([ActiveWorkoutUiState.isExiting]) the editor is locked read-only — every input and
+ * mutation callback is rejected — so no edit can schedule a new debounce job that navigation
+ * would drop (Task 5 corrective follow-up).
  *
  * Completion is always explicit: entering a load or reps never marks a set complete, and
  * toggling completion updates only that set.
@@ -130,6 +140,16 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
      * otherwise let the later write resurrect the earlier row's values — a lost update.
      */
     private val writeMutex = Mutex()
+
+    /**
+     * The editor is read-only while the exit flush is in flight (Task 5 corrective follow-up).
+     * [requestExit] cancels the pending debounce jobs, so an edit accepted during the flush
+     * would schedule a NEW job that navigation could clear before it fires — silently losing
+     * the edit. Every input/mutation callback checks this first: the disabled UI controls
+     * ([ActiveWorkoutUiState.isExiting]) are the first line of defense, this guard covers
+     * callbacks already queued or invoked from somewhere else.
+     */
+    private val isEditorLocked: Boolean get() = _state.value.isExiting
 
     /** Loads (or reloads) the session from the database, preserving in-flight text buffers. */
     fun load(sessionId: String) {
@@ -246,15 +266,20 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
     // ---- session-level ----
 
     fun onSessionNotesChange(value: String) {
+        if (isEditorLocked) return
         _state.update { it.copy(sessionNotesText = value) }
         scheduleCommit(KEY_SESSION_NOTES) { persistSessionNotes() }
     }
 
-    fun commitSessionNotes() = commitNow(KEY_SESSION_NOTES) { persistSessionNotes() }
+    fun commitSessionNotes() {
+        if (isEditorLocked) return
+        commitNow(KEY_SESSION_NOTES) { persistSessionNotes() }
+    }
 
     // ---- exercises ----
 
     fun addExercise(exercise: Exercise) {
+        if (isEditorLocked) return
         val sessionId = _state.value.sessionId ?: return
         runMutation("Could not add the exercise") {
             sessionRepository.addExercise(sessionId, exercise.exerciseId)
@@ -263,6 +288,7 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
 
     /** Removes the exercise row from the session; the library exercise itself is untouched. */
     fun removeExercise(index: Int) {
+        if (isEditorLocked) return
         val exercise = _state.value.exercises.getOrNull(index) ?: return
         runMutation("Could not remove the exercise") {
             sessionRepository.deleteExercise(exercise.sessionExerciseId)
@@ -271,6 +297,7 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
 
     /** Moves an exercise up/down and persists the new order (1..n) transactionally. */
     fun moveExercise(index: Int, delta: Int) {
+        if (isEditorLocked) return
         val snapshot = _state.value
         val sessionId = snapshot.sessionId ?: return
         val target = index + delta
@@ -294,6 +321,7 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun onExerciseNotesChange(index: Int, value: String) {
+        if (isEditorLocked) return
         val exercise = _state.value.exercises.getOrNull(index) ?: return
         _state.update { current ->
             current.copy(
@@ -308,6 +336,7 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun commitExerciseNotes(index: Int) {
+        if (isEditorLocked) return
         val exercise = _state.value.exercises.getOrNull(index) ?: return
         val value = exercise.notesText
         commitNow(exerciseNotesKey(exercise.sessionExerciseId)) {
@@ -317,6 +346,7 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
 
     /** Opt-in prefill of one exercise from its most recent completed performance (plan §7.3). */
     fun prefillFromPrevious(index: Int) {
+        if (isEditorLocked) return
         val exercise = _state.value.exercises.getOrNull(index) ?: return
         val previous = exercise.previous ?: return
         runMutation("Could not prefill from the previous session") {
@@ -328,6 +358,7 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
     // ---- sets ----
 
     fun addSet(index: Int) {
+        if (isEditorLocked) return
         val exercise = _state.value.exercises.getOrNull(index) ?: return
         runMutation("Could not add the set") {
             sessionRepository.appendSet(exercise.sessionExerciseId)
@@ -335,6 +366,7 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun removeSet(exerciseIndex: Int, setIndex: Int) {
+        if (isEditorLocked) return
         val exercise = _state.value.exercises.getOrNull(exerciseIndex) ?: return
         val set = exercise.sets.getOrNull(setIndex) ?: return
         runMutation("Could not remove the set") {
@@ -343,6 +375,7 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun moveSet(exerciseIndex: Int, setIndex: Int, delta: Int) {
+        if (isEditorLocked) return
         val exercise = _state.value.exercises.getOrNull(exerciseIndex) ?: return
         val target = setIndex + delta
         if (setIndex !in exercise.sets.indices || target !in exercise.sets.indices) return
@@ -358,28 +391,33 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun onWeightTextChange(exerciseIndex: Int, setIndex: Int, value: String) {
+        if (isEditorLocked) return
         updateSetText(exerciseIndex, setIndex) { it.copy(weightText = value, inputError = null) }
         val set = setAt(exerciseIndex, setIndex) ?: return
         scheduleCommit(weightKey(set.setId)) { persistWeight(exerciseIndex, setIndex) }
     }
 
     fun commitWeight(exerciseIndex: Int, setIndex: Int) {
+        if (isEditorLocked) return
         val set = setAt(exerciseIndex, setIndex) ?: return
         commitNow(weightKey(set.setId)) { persistWeight(exerciseIndex, setIndex) }
     }
 
     fun onRepsTextChange(exerciseIndex: Int, setIndex: Int, value: String) {
+        if (isEditorLocked) return
         updateSetText(exerciseIndex, setIndex) { it.copy(repsText = value, inputError = null) }
         val set = setAt(exerciseIndex, setIndex) ?: return
         scheduleCommit(repsKey(set.setId)) { persistReps(exerciseIndex, setIndex) }
     }
 
     fun commitReps(exerciseIndex: Int, setIndex: Int) {
+        if (isEditorLocked) return
         val set = setAt(exerciseIndex, setIndex) ?: return
         commitNow(repsKey(set.setId)) { persistReps(exerciseIndex, setIndex) }
     }
 
     fun onTargetTextChange(exerciseIndex: Int, setIndex: Int, min: String, max: String) {
+        if (isEditorLocked) return
         updateSetText(exerciseIndex, setIndex) {
             it.copy(targetMinText = min, targetMaxText = max, inputError = null)
         }
@@ -388,23 +426,27 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun commitTarget(exerciseIndex: Int, setIndex: Int) {
+        if (isEditorLocked) return
         val set = setAt(exerciseIndex, setIndex) ?: return
         commitNow(targetKey(set.setId)) { persistTarget(exerciseIndex, setIndex) }
     }
 
     fun onRirTextChange(exerciseIndex: Int, setIndex: Int, value: String) {
+        if (isEditorLocked) return
         updateSetText(exerciseIndex, setIndex) { it.copy(rirText = value, inputError = null) }
         val set = setAt(exerciseIndex, setIndex) ?: return
         scheduleCommit(rirKey(set.setId)) { persistRir(exerciseIndex, setIndex) }
     }
 
     fun commitRir(exerciseIndex: Int, setIndex: Int) {
+        if (isEditorLocked) return
         val set = setAt(exerciseIndex, setIndex) ?: return
         commitNow(rirKey(set.setId)) { persistRir(exerciseIndex, setIndex) }
     }
 
     /** Weight stepper: steps the stored value, or the entered one when it parses. */
     fun adjustWeight(exerciseIndex: Int, setIndex: Int, deltaKg: Double) {
+        if (isEditorLocked) return
         val set = setAt(exerciseIndex, setIndex) ?: return
         mutateSet(set.setId, "weight") { row ->
             val base = stepperBase(row.weightKg, set.weightText) ?: 0.0
@@ -413,6 +455,7 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun adjustReps(exerciseIndex: Int, setIndex: Int, delta: Int) {
+        if (isEditorLocked) return
         val set = setAt(exerciseIndex, setIndex) ?: return
         mutateSet(set.setId, "reps") { row ->
             val stored = row.actualReps
@@ -428,6 +471,7 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
 
     /** Warm-up flag is a per-set structure decision (plan §7.2). */
     fun toggleWarmup(exerciseIndex: Int, setIndex: Int, value: Boolean) {
+        if (isEditorLocked) return
         val set = setAt(exerciseIndex, setIndex) ?: return
         mutateSet(set.setId, "warm-up flag") { row -> row.copy(isWarmup = value) }
     }
@@ -437,6 +481,7 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
      * updates that one set and nothing else.
      */
     fun toggleComplete(exerciseIndex: Int, setIndex: Int, value: Boolean) {
+        if (isEditorLocked) return
         val set = setAt(exerciseIndex, setIndex) ?: return
         mutateSet(set.setId, "completion") { row -> row.copy(isCompleted = value) }
     }
@@ -460,7 +505,9 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
     fun finish() {
         val snapshot = _state.value
         val sessionId = snapshot.sessionId ?: return
-        if (snapshot.isFinishing || snapshot.completedAt != null) return
+        // The exit-flush lock covers finish too: completing mid-flush would write after the
+        // navigation the exit is already performing (Task 5 corrective follow-up).
+        if (snapshot.isExiting || snapshot.isFinishing || snapshot.completedAt != null) return
         // Refuse completion while any buffer holds uncommittable text: mark the offending fields
         // inline and keep the session open until the user corrects or clears them.
         val invalid = collectInvalidBuffers(snapshot)
@@ -509,9 +556,19 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
      * Uncommittable text blocks the exit exactly like [finish] does: the offending fields are
      * marked inline, an actionable message is shown, and the buffers stay on screen until
      * corrected or cleared. A flush failure likewise keeps the user in the editor with the
-     * entered text intact and the error surfaced. Before the first load completes (or after a
-     * load failure) there is nothing to flush, so the exit proceeds immediately — the user is
-     * never trapped on a broken screen.
+     * entered text intact and the error surfaced — and restores editability, so the user can
+     * correct or retry. Before the first load completes (or after a load failure) there is
+     * nothing to flush, so the exit proceeds immediately — the user is never trapped on a
+     * broken screen.
+     *
+     * While the flush runs the editor is **read-only** (Task 5 corrective follow-up): the job
+     * cancellation above only stops edits that were already scheduled — an edit accepted during
+     * the flush would schedule a NEW debounce job that navigation could clear before it fired,
+     * silently losing the edit. So [ActiveWorkoutUiState.isExiting] locks the editor: the
+     * screen disables every input/mutation control, and every input/mutation callback (plus
+     * [finish]) is rejected here as the second line of defense for callbacks already queued or
+     * invoked elsewhere. Exit routes (Done/Back) deliberately stay active — they re-enter this
+     * guarded method, which is idempotent while `isExiting` is true.
      */
     fun requestExit(onExited: () -> Unit) {
         val snapshot = _state.value
@@ -547,6 +604,18 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
                 }
             }
         }
+    }
+
+    /**
+     * Test-only seam (instrumentation; never called by production code — the same role
+     * [LiftLogApp.replaceContainerForTesting] plays for the database): takes/releases
+     * [writeMutex] so a test can hold the exit flush suspended mid-flight and observe the
+     * locked editor deterministically instead of racing the real flush.
+     */
+    internal fun lockWriteMutexForTesting(): Boolean = writeMutex.tryLock()
+
+    internal fun unlockWriteMutexForTesting() {
+        writeMutex.unlock()
     }
 
     /** Returns from the summary to the (still completed) session for post-completion edits. */
