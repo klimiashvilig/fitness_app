@@ -19,7 +19,12 @@ editor with your text intact. The authorized corrective follow-up (2026-12-07) c
 that fix left open: **the editor is locked while the exit flush is in flight** — every control
 disables (`isExiting`) and every mutation callback is guarded, so an edit landing mid-flush can
 no longer schedule a debounce job the exit would cancel; exit routes stay tappable (re-entry is
-idempotent) and a failed flush restores editability with your text intact. Progress has a real
+idempotent) and a failed flush restores editability with your text intact. The authorized final
+polish pass (2026-12-08) completed the Task 5 workout-screen UX: transient overlays (exercise
+picker, set-details sheet, removal confirmations) are dismissed as soon as an exit starts, and
+one-shot messages (save errors, blocked-exit validation, "Workout finished") now actually
+present — they are queued through an unbounded event channel collected by a single screen-level
+effect, in order, with no stale replay after navigation (resolves plan KI-11). Progress has a real
 bodyweight section: add/edit/delete measurements with irregular local date/times preserved at
 millisecond precision, latest-vs-previous difference by timestamp (never insertion order), and
 "first measurement" instead of a fake zero. Home shows the last completed workout and the latest
@@ -282,12 +287,14 @@ app/src/debug/                          # Debug-variant-only host activity (Debu
 - Known accessibility finding KI-6 (plan §29): the approved secondary-text token `#737970`
   measures 4.06:1 on the approved background — below WCAG AA 4.5:1 for normal text; a fix is
   pending user decision.
-- Known finding KI-11 (plan §29): save-error and one-shot confirmation snackbars are removed
-  within ~1 frame by the consume-then-show `LaunchedEffect` pattern (material3 cancels the
-  suspended `showSnackbar` when the caller is cancelled — verified from the library sources), so
-  the messages are effectively invisible to users and tests; no data is lost and blocked-exit
-  messages are duplicated inline. Recorded during the Task 5 corrective follow-up, deliberately
-  not fixed (outside its authorized scope) — fix options pending user decision.
+- Known finding KI-11 (plan §29) is **resolved** (Task 5 final polish, 2026-12-08): save-error
+  and one-shot confirmation snackbars were removed within ~1 frame by the consume-then-show
+  `LaunchedEffect` pattern (material3 cancels the suspended `showSnackbar` when the caller is
+  cancelled — verified from the library sources), so the messages were effectively invisible to
+  users and tests. The workout screen now queues one-shot events through an unbounded `Channel`
+  exposed as a Flow and collected by ONE screen-level effect: every message presents in order,
+  consecutive messages queue instead of cancelling the first, and buffered events are discarded
+  when the screen's ViewModel clears — no stale replay after navigating away and back.
 - The database is encrypted at rest with SQLCipher; its 32-byte key is wrapped by an Android
   Keystore AES-256-GCM key and stored (wrapped) in app-private `files/db_key.enc` — never in
   plaintext, never logged (`ARCHITECTURE.md` §9). If the Keystore wrap key is ever lost while a
