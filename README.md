@@ -15,7 +15,11 @@ authorized corrective pass (2026-12-07) hardened historical editing: **every way
 editor — Done, top-bar back, summary Done, and the system/gesture back — flushes pending debounced
 edits to the database before navigating**, so the last edit can never be silently discarded;
 invalid text blocks the exit (inline error, buffer kept) and a failed write keeps you in the
-editor with your text intact. Progress has a real
+editor with your text intact. The authorized corrective follow-up (2026-12-07) closed the window
+that fix left open: **the editor is locked while the exit flush is in flight** — every control
+disables (`isExiting`) and every mutation callback is guarded, so an edit landing mid-flush can
+no longer schedule a debounce job the exit would cancel; exit routes stay tappable (re-entry is
+idempotent) and a failed flush restores editability with your text intact. Progress has a real
 bodyweight section: add/edit/delete measurements with irregular local date/times preserved at
 millisecond precision, latest-vs-previous difference by timestamp (never insertion order), and
 "first measurement" instead of a fake zero. Home shows the last completed workout and the latest
@@ -55,7 +59,7 @@ later tasks; the Progress chart card is the last explicitly badged demo screen (
 | `minSdk` | **24** (Android 7.0) | Approved decision **D1** (2026-12-05); Stack A. API 23 is not targeted. |
 | `compileSdk` | **37** (+ `compileSdkMinor = 2` → platform `android-37.2`) | Compose UI 1.13.1 requires compiling against API ≥ 37.1; AGP build directive, recorded in Task 1. |
 | `targetSdk` | **37** | Per documented policy (latest stable). |
-| Tested on | API 24 emulator (arm64), API 31 / Android 12 emulator (arm64) | Install + launch + navigation + dark-preference persistence verified 2026-12-05; Task 3 flows + instrumentation suites (50/50) verified 2026-12-06 UTC; Task 4 workout flows + full suites (75/75) and a force-stop/relaunch recovery smoke verified 2026-12-06 UTC; Task 4 corrective review — suites (86/86 on each emulator, fresh cold-booted) + production smoke (lossless reorder, type-then-finish persistence, double-start refusal) verified 2026-12-06 UTC; Task 5 — suites (**113/113 on each emulator**, fresh cold-booted, final sources) + adb-driven production smoke (multi-session History order, edit-from-History persistence through force-stop/relaunch, routine-provenance and sibling-session invariants, delete scoping, bodyweight add/edit/delete with non-chronological irregular timestamps, Home summaries, unfinished-workout exclusion/resume) verified 2026-12-06/07 UTC; Task 5 corrective pass — suites (**119/119 on each emulator**, fresh cold-booted, final sources) + production smoke (immediate Done/Back/system-back after editing persisted, invalid-input exit blocking) verified 2026-12-07 UTC; no physical device used. |
+| Tested on | API 24 emulator (arm64), API 31 / Android 12 emulator (arm64) | Install + launch + navigation + dark-preference persistence verified 2026-12-05; Task 3 flows + instrumentation suites (50/50) verified 2026-12-06 UTC; Task 4 workout flows + full suites (75/75) and a force-stop/relaunch recovery smoke verified 2026-12-06 UTC; Task 4 corrective review — suites (86/86 on each emulator, fresh cold-booted) + production smoke (lossless reorder, type-then-finish persistence, double-start refusal) verified 2026-12-06 UTC; Task 5 — suites (**113/113 on each emulator**, fresh cold-booted, final sources) + adb-driven production smoke (multi-session History order, edit-from-History persistence through force-stop/relaunch, routine-provenance and sibling-session invariants, delete scoping, bodyweight add/edit/delete with non-chronological irregular timestamps, Home summaries, unfinished-workout exclusion/resume) verified 2026-12-06/07 UTC; Task 5 corrective pass — suites (**119/119 on each emulator**, fresh cold-booted, final sources) + production smoke (immediate Done/Back/system-back after editing persisted, invalid-input exit blocking) verified 2026-12-07 UTC; Task 5 corrective follow-up — suites (**122/122 on each emulator**, fresh cold-booted, final sources) + production smoke (immediate-Back edit persisted through resume, editor locked only while the flush is in flight, completed-edit through Done with frozen timestamps) verified 2026-12-07/08 UTC; no physical device used. |
 
 ## Toolchain (verified 2026-12-05 on macOS 27, Apple Silicon)
 
@@ -107,9 +111,10 @@ All commands run from the repository root with `JAVA_HOME` set (see prerequisite
                                #     androidx.sqlite 2.7.1 available — 2.7.0 is the documented
                                #     SQLCipher pairing)
 ./gradlew connectedDebugAndroidTest
-                               # ✅ VERIFIED 2026-12-07 UTC (Task 5 corrective pass, final
-                               #    sources) — 119/119 instrumentation tests on EACH of the API
-                               #    24 (7.0) and API 31 (12) arm64 emulators (fresh cold-booted):
+                               # ✅ VERIFIED 2026-12-08 00:09 UTC (Task 5 corrective follow-up,
+                               #    final sources) — 122/122 instrumentation tests on EACH of
+                               #    the API 24 (7.0) and API 31 (12) arm64 emulators (fresh
+                               #    cold-booted):
                                #    Task 2 foundation (SQLCipher encryption proof, Keystore key
                                #    lifecycle + RecoveryRequired, Room schema contract, FK
                                #    cascade/restrict + transaction rollback, CRUD, reopen
@@ -127,7 +132,13 @@ All commands run from the repository root with `JAVA_HOME` set (see prerequisite
                                #    (Task5CorrectiveUiTest 6: immediate-Done flush for values and
                                #    notes, top-bar + system-back flush, invalid-input exit
                                #    blocking, persistence-failure blocking, identity/timestamp/
-                               #    provenance preservation). Requires a booted
+                               #    provenance preservation) + Task 5 corrective follow-up
+                               #    (Task5ExitLockUiTest 2: every editor control locked and
+                               #    immutable while the exit flush is in flight while exit
+                               #    routes stay enabled, failed flush restores editability with
+                               #    the text intact and a corrected retry persists;
+                               #    Task5ExitLockViewModelTest 1: all 24 callbacks guarded while
+                               #    the write mutex is held). Requires a booted
                                #    emulator (see below); emulators were shut down after the run.
 ```
 
@@ -164,6 +175,14 @@ Started/Finished timestamps stay frozen; reps changed and the **top-bar Back tap
 the exit** with the inline error and the buffer retained, and correcting it unblocks the exit with
 the corrected value stored; `am force-stop`/relaunch reloads every edited value — 0 fatal
 exceptions.
+Task 5 corrective-follow-up smoke (2026-12-08 00:09 UTC, adb-driven against the **production** app
+and database, fresh installs on fresh cold-booted emulators): an empty workout's weight/reps were
+typed and the **top-bar Back tapped immediately** → the exit flush persisted them and Train
+offered the workout for resume; **resume showed the typed values in enabled fields** (the editor
+is locked only while the flush is in flight — normal editing is never locked); the finished
+workout was edited from History (**weight → 88, Done tapped immediately**) → the detail reloaded
+88 with the Started/Finished timestamps unchanged; `am force-stop`/relaunch reloaded the corrected
+weight — 0 fatal exceptions.
 
 Create a local test emulator (verified 2026-12-05):
 
@@ -228,8 +247,13 @@ app/src/androidTest/                    # Instrumentation tests (encryption proo
                                         #   schema contract, FK/transaction behavior, CRUD, catalog
                                         #   seeding, routine templates, history preservation,
                                         #   workout execution, history summary queries, bodyweight
-                                        #   CRUD/ordering rules, Compose UI flows on isolated test
-                                        #   databases)
+                                        #   CRUD/ordering rules, exit-flush/exit-lock regression,
+                                        #   Compose UI flows on isolated test databases)
+app/src/debug/                          # Debug-variant-only host activity (DebugTestHostActivity)
+                                        #   giving Compose UI tests a clean window — the production
+                                        #   MainActivity sets content in onCreate and cannot be
+                                        #   composed over; merged into the debug manifest only,
+                                        #   never in release
 ```
 
 ## Notes
@@ -258,6 +282,12 @@ app/src/androidTest/                    # Instrumentation tests (encryption proo
 - Known accessibility finding KI-6 (plan §29): the approved secondary-text token `#737970`
   measures 4.06:1 on the approved background — below WCAG AA 4.5:1 for normal text; a fix is
   pending user decision.
+- Known finding KI-11 (plan §29): save-error and one-shot confirmation snackbars are removed
+  within ~1 frame by the consume-then-show `LaunchedEffect` pattern (material3 cancels the
+  suspended `showSnackbar` when the caller is cancelled — verified from the library sources), so
+  the messages are effectively invisible to users and tests; no data is lost and blocked-exit
+  messages are duplicated inline. Recorded during the Task 5 corrective follow-up, deliberately
+  not fixed (outside its authorized scope) — fix options pending user decision.
 - The database is encrypted at rest with SQLCipher; its 32-byte key is wrapped by an Android
   Keystore AES-256-GCM key and stored (wrapped) in app-private `files/db_key.enc` — never in
   plaintext, never logged (`ARCHITECTURE.md` §9). If the Keystore wrap key is ever lost while a
