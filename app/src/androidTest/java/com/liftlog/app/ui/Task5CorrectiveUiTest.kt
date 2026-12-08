@@ -3,6 +3,7 @@ package com.liftlog.app.ui
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -269,6 +270,17 @@ class Task5CorrectiveUiTest {
 
         // Correcting the field unblocks the exit, and the corrected value is what gets stored.
         composeRule.setFieldText("weight_field_0_0", "80")
+        // KI-11 (Task 5): the blocked Done queued a snackbar and the debounced "abc" commit
+        // queued another; they present back-to-back. A snackbar that is on screen intercepts the
+        // test harness's click dispatch, so the corrected tap waits until neither snackbar text
+        // remains — the established Task 4/5 pattern (Task4CorrectiveUiTest). Typing "80" clears
+        // the inline field error, so the weight message is absent from both channels by now.
+        val blockExitMsg = "Fix or clear the highlighted input before leaving"
+        val weightErrMsg = "Weight must be a number, e.g. 70 or 72.5"
+        composeRule.awaitCondition(timeoutMillis = 30_000) {
+            composeRule.onAllNodes(hasText(blockExitMsg)).fetchSemanticsNodes().isEmpty() &&
+                composeRule.onAllNodes(hasText(weightErrMsg)).fetchSemanticsNodes().isEmpty()
+        }
         composeRule.scrollWorkoutListUntilVisible("completed_edit_done", "workout_list")
         composeRule.onNodeWithTag("completed_edit_done").performClick()
         composeRule.awaitCondition {

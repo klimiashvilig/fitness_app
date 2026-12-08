@@ -358,7 +358,13 @@ class ActiveWorkoutUiTest {
         composeRule.scrollUntilVisible("finish_workout", "workout_list")
         composeRule.onNodeWithTag("finish_workout").performClick()
         composeRule.awaitText("Workout finished")
-        composeRule.onNodeWithTag("summary_counts").assertIsDisplayed()
+        // KI-11 (Task 5): "Workout finished" is now also the snackbar text, so awaitText can be
+        // satisfied by the snackbar alone — before the summary's lazy list has placed
+        // summary_counts. Poll for the displayed state (the established Task 5 pattern) instead
+        // of asserting once at an arbitrary moment of the first frame.
+        composeRule.awaitCondition {
+            runCatching { composeRule.onNodeWithTag("summary_counts").assertIsDisplayed() }.isSuccess
+        }
         // Incomplete sets are reported as incomplete, never as logged work.
         composeRule.awaitCondition {
             composeRule.onAllNodes(hasText("1 completed · 1 incomplete", substring = true))
@@ -367,7 +373,13 @@ class ActiveWorkoutUiTest {
         val session = runBlocking { sessionRepository().getSession(sessionId) }!!
         assertTrue("Finishing must store completed_at", session.completedAt != null)
 
-        // Post-completion editing keeps identity and the completion timestamp.
+        // Post-completion editing keeps identity and the completion timestamp. The finish
+        // snackbar can still be on screen here, and a snackbar on screen intercepts the test
+        // harness's click dispatch; the summary header shares the snackbar's text, so the
+        // dismissal is observed by node count (header alone = dismissed).
+        composeRule.awaitCondition {
+            composeRule.onAllNodes(hasText("Workout finished")).fetchSemanticsNodes().size <= 1
+        }
         val completedAt = session.completedAt
         composeRule.onNodeWithTag("summary_edit").performClick()
         composeRule.awaitCondition {

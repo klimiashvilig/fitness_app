@@ -5,6 +5,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -272,6 +273,20 @@ class Task4CorrectiveUiTest {
 
         // Correcting the field unblocks completion, and the corrected value is what gets stored.
         composeRule.setFieldText("weight_field_0_0", "80")
+        // KI-11 (Task 5): the blocked Finish queued a snackbar and the debounced "abc" commit
+        // queued another; they present back-to-back. A snackbar that is on screen intercepts the
+        // test harness's click dispatch, so the corrected tap waits until neither snackbar text
+        // remains. The wait is an awaitCondition poll — the established Task 5 pattern — which
+        // yields to each snackbar's dismissal cycle; driving the wait through repeated taps (or a
+        // raw sleep loop) instead stalls the snackbar on screen. Production is unaffected: the
+        // button sits above the snackbar and a real tap lands on it. A real regression still
+        // fails via the awaitText / assertions below.
+        val blockFinishMsg = "Fix or clear the highlighted input before finishing"
+        val weightErrMsg = "Weight must be a number, e.g. 70 or 72.5"
+        composeRule.awaitCondition(timeoutMillis = 30_000) {
+            composeRule.onAllNodesWithText(blockFinishMsg).fetchSemanticsNodes().isEmpty() &&
+                composeRule.onAllNodesWithText(weightErrMsg).fetchSemanticsNodes().isEmpty()
+        }
         composeRule.onNodeWithTag("finish_workout").performClick()
         composeRule.awaitText("Workout finished")
         val finishedSets = setsOf(sessionId)

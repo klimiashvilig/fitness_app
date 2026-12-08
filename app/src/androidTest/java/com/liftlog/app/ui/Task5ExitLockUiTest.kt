@@ -4,6 +4,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -67,8 +68,8 @@ import org.junit.runner.RunWith
  * - a failed flush restores editability with every entered value preserved, the exit routes
  *   stay reachable, and a successful retry persists the corrected value and exits normally
  *   (test 3, a completed session; the failure is latched on the ViewModel's `isExiting`
- *   transition rather than snackbar timing, which the screen's one-shot consumption can
- *   cancel — see the Task 5 corrective follow-up record).
+ *   transition — the deterministic latch this suite has always used, independent of snackbar
+ *   presentation, which `Task5SnackbarUiTest` now covers directly after the KI-11 fix).
  *
  * The exit gate itself (validation, flush, frozen-identity boundary, every route) is covered
  * by `Task5CorrectiveUiTest`; the pure validation rules by `ui/workout/ExitValidationTest`.
@@ -268,6 +269,20 @@ class Task5ExitLockUiTest {
         val stored = runBlocking { sessionRepository().getSession(session.sessionId) }!!
         assertEquals(session.startedAt, stored.startedAt)
         assertEquals(session.completedAt, stored.completedAt)
+
+        // KI-11 (Task 5): the failed flush surfaced its error as a buffered one-shot snackbar
+        // ("Set <id> no longer exists in this workout" — the debounced "88" commit re-read the
+        // vanished row and returned silently, so this is the only error snackbar). A snackbar
+        // that is on screen intercepts the test harness's click dispatch (the established Task
+        // 4/5 finding), so the retry waits for it to present and then dismiss before clicking.
+        composeRule.awaitCondition {
+            composeRule.onAllNodes(hasText("no longer exists in this workout", substring = true))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.awaitCondition {
+            composeRule.onAllNodes(hasText("no longer exists in this workout", substring = true))
+                .fetchSemanticsNodes().isEmpty()
+        }
 
         // Repair the storage and retry: the corrected value is what gets persisted, and the
         // second exit succeeds (the exit route fires only after a successful flush).

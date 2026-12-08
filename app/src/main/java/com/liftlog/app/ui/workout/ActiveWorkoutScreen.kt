@@ -120,19 +120,27 @@ fun ActiveWorkoutScreen(
     val requestExit = { viewModel.requestExit(onBack) }
     BackHandler { requestExit() }
 
-    // One-shot events are consumed BEFORE acting so re-keying cannot cancel the snackbar.
-    LaunchedEffect(state.message) {
-        val message = state.message
-        if (message != null) {
-            viewModel.consumeMessage()
+    // KI-11 fix (Task 5 final polish): ONE screen-level collector for the ViewModel's buffered
+    // one-shot snackbar events. `showSnackbar` suspends until the snackbar is dismissed, so a
+    // second event arriving mid-display is queued — never lost, and never cancelling the first
+    // (the old consume-then-show LaunchedEffect pattern re-keyed on state and cancelled the
+    // suspended showSnackbar, which made these messages effectively invisible).
+    LaunchedEffect(viewModel) {
+        viewModel.snackbarMessages.collect { message ->
             snackbarHostState.showSnackbar(message)
         }
     }
-    LaunchedEffect(state.saveErrorMessage) {
-        val message = state.saveErrorMessage
-        if (message != null) {
-            viewModel.consumeSaveError()
-            snackbarHostState.showSnackbar(message)
+
+    // Task 5 final polish (issue 1): transient overlays — the exercise picker, the set-details
+    // sheet, and both removal confirmations — must not stay interactive while the exit flush is
+    // in flight. They are dismissed as soon as `isExiting` is set; the ViewModel's callback
+    // guards remain the authoritative second line of defense, and the exit routes are untouched.
+    LaunchedEffect(state.isExiting) {
+        if (state.isExiting) {
+            pickerOpen = false
+            setDetailsIndex = null
+            removeExerciseIndex = null
+            removeSetIndex = null
         }
     }
 

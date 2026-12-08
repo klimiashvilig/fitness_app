@@ -15,11 +15,15 @@ import com.liftlog.app.ui.components.allowsWeightInput
 import com.liftlog.app.ui.components.isTimedExercise
 import com.liftlog.app.ui.components.showsRepsInput
 import com.liftlog.app.ui.components.weightInputLabel
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -97,10 +101,6 @@ data class ActiveWorkoutUiState(
      * the edit. A failed flush restores editability with every buffer intact (correct/retry).
      */
     val isExiting: Boolean = false,
-    /** A write failed: the message is actionable and the entered text stays on screen. */
-    val saveErrorMessage: String? = null,
-    /** One-shot snackbar text; consumed by the screen via [consumeMessage]. */
-    val message: String? = null,
     /** Load failure (including the RecoveryRequired database state, ARCHITECTURE.md §9.2). */
     val errorMessage: String? = null,
 )
@@ -122,6 +122,11 @@ data class ActiveWorkoutUiState(
  *
  * Completion is always explicit: entering a load or reps never marks a set complete, and
  * toggling completion updates only that set.
+ *
+ * One-shot messages (save errors, the blocked-exit message, confirmations) are NOT state: they
+ * travel through [snackbarMessages], a buffered event stream the screen collects once, so no
+ * state re-key can cancel a snackbar mid-presentation (KI-11 fix). Persistent inline validation
+ * stays in UI state ([WorkoutSetUi.inputError]).
  */
 class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -131,6 +136,23 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
 
     private val _state = MutableStateFlow(ActiveWorkoutUiState())
     val state: StateFlow<ActiveWorkoutUiState> = _state.asStateFlow()
+
+    /**
+     * Buffered one-shot snackbar events (KI-11 fix, Task 5 final polish). The previous design
+     * kept the text in state (`message`/`saveErrorMessage`) and the screen consumed it inside a
+     * `LaunchedEffect` keyed on it — the consume re-keyed the effect and CANCELLED the suspended
+     * `showSnackbar` (material3 removes the snackbar when its caller is cancelled), so save
+     * errors, the blocked-exit message, and confirmations were effectively invisible. Events now
+     * travel through an unbounded channel: one arriving while another snackbar is on screen is
+     * queued — never lost and never cancelling the one being shown — and the screen's single
+     * collector presents them in order. The channel lives with this ViewModel (owned by its nav
+     * back-stack entry), so events are never replayed after navigating away and back, and
+     * [onCleared] discards anything left over.
+     */
+    private val snackbarEvents = Channel<String>(Channel.UNLIMITED)
+
+    /** Screen-side view of [snackbarEvents]: one event per snackbar, in emission order. */
+    val snackbarMessages: Flow<String> = snackbarEvents.receiveAsFlow()
 
     private val commitJobs = mutableMapOf<String, Job>()
 
@@ -351,7 +373,7 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
         val previous = exercise.previous ?: return
         runMutation("Could not prefill from the previous session") {
             sessionRepository.prefillFromPrevious(exercise.sessionExerciseId, previous.sets)
-            _state.update { it.copy(message = "Prefilled from ${previous.sessionName}") }
+            emitSnackbarEvent("Prefilled from ${previous.sessionName}")
         }
     }
 
@@ -516,7 +538,7 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
             return
         }
         viewModelScope.launch {
-            _state.update { it.copy(isFinishing = true, saveErrorMessage = null) }
+            _state.update { it.copy(isFinishing = true) }
             try {
                 // Deterministic flush: cancel the debounced jobs — every buffer is committed
                 // synchronously below — so no job can fire after completion. The write mutex is
@@ -527,17 +549,12 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
                     flushAllBuffers()
                     sessionRepository.completeSession(sessionId, System.currentTimeMillis())
                 }
-                _state.update {
-                    it.copy(isFinishing = false, showSummary = true, message = "Workout finished")
-                }
+                _state.update { it.copy(isFinishing = false, showSummary = true) }
+                emitSnackbarEvent("Workout finished")
                 reload()
             } catch (error: Exception) {
-                _state.update {
-                    it.copy(
-                        isFinishing = false,
-                        saveErrorMessage = error.message ?: "Could not finish the workout",
-                    )
-                }
+                _state.update { it.copy(isFinishing = false) }
+                emitSnackbarEvent(error.message ?: "Could not finish the workout")
             }
         }
     }
@@ -583,7 +600,7 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
             return
         }
         // Set synchronously so a double-tapped Done cannot navigate twice.
-        _state.update { it.copy(isExiting = true, saveErrorMessage = null) }
+        _state.update { it.copy(isExiting = true) }
         viewModelScope.launch {
             try {
                 // Deterministic flush, the same pattern as [finish]: cancel the debounced jobs
@@ -596,12 +613,8 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
             } catch (error: Exception) {
                 // Persistence failed: keep the user in the editor, the entered text stays on
                 // screen, and the message is actionable; the exit can be retried.
-                _state.update {
-                    it.copy(
-                        isExiting = false,
-                        saveErrorMessage = error.message ?: "Could not save the changes",
-                    )
-                }
+                _state.update { it.copy(isExiting = false) }
+                emitSnackbarEvent(error.message ?: "Could not save the changes")
             }
         }
     }
@@ -623,12 +636,25 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
         _state.update { it.copy(showSummary = false) }
     }
 
-    fun consumeMessage() {
-        _state.update { it.copy(message = null) }
+    /** Queues one snackbar event. The channel is unbounded, so this never blocks or drops. */
+    private fun emitSnackbarEvent(message: String) {
+        snackbarEvents.trySend(message)
     }
 
-    fun consumeSaveError() {
-        _state.update { it.copy(saveErrorMessage = null) }
+    /**
+     * Test-only seam (instrumentation; never called by production code — the same role
+     * [lockWriteMutexForTesting] plays for the exit flush): true while a snackbar event is
+     * buffered and unpublished, letting a test prove that no error path was entered. Replaces
+     * the removed `saveErrorMessage` state assertion.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    internal fun hasPendingSnackbarEvent(): Boolean = !snackbarEvents.isEmpty
+
+    override fun onCleared() {
+        // The ViewModel is cleared together with its nav entry: discard anything still buffered
+        // so no event can resurface when the screen is opened again (KI-11 fix: no stale
+        // replay after navigating away and back).
+        snackbarEvents.cancel()
     }
 
     // ---- persistence ----
@@ -637,12 +663,11 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
     private fun runMutation(failureMessage: String, block: suspend () -> Unit) {
         viewModelScope.launch {
             writeMutex.withLock {
-                _state.update { it.copy(saveErrorMessage = null) }
                 try {
                     block()
                     reload()
                 } catch (error: Exception) {
-                    _state.update { it.copy(saveErrorMessage = error.message ?: failureMessage) }
+                    emitSnackbarEvent(error.message ?: failureMessage)
                 }
             }
         }
@@ -652,16 +677,13 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
     private fun mutateSet(setId: String, label: String, transform: (SetEntry) -> SetEntry) {
         viewModelScope.launch {
             writeMutex.withLock {
-                _state.update { it.copy(saveErrorMessage = null) }
                 try {
                     val row = sessionRepository.getSet(setId)
                         ?: throw IllegalArgumentException("Set no longer exists")
                     sessionRepository.saveSet(transform(row))
                     reload()
                 } catch (error: Exception) {
-                    _state.update {
-                        it.copy(saveErrorMessage = "Could not save $label: ${error.message ?: "unknown error"}")
-                    }
+                    emitSnackbarEvent("Could not save $label: ${error.message ?: "unknown error"}")
                 }
             }
         }
@@ -670,15 +692,14 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
     // ---- finish/exit-time flush (corrective review Finding B; Task 5 corrective pass) ----
 
     /**
-     * Marks the offending set fields inline ([WorkoutSetUi.inputError]) and surfaces one
-     * actionable message, shared by [finish] and [requestExit] so both gates behave identically.
-     * The buffers themselves are never modified — correcting or clearing a field is the only way
-     * past the gate.
+     * Marks the offending set fields inline ([WorkoutSetUi.inputError] — persistent UI state,
+     * never snackbar-only) and queues one actionable snackbar event, shared by [finish] and
+     * [requestExit] so both gates behave identically. The buffers themselves are never modified
+     * — correcting or clearing a field is the only way past the gate.
      */
     private fun markInvalidBuffers(invalid: List<InvalidBuffer>, message: String) {
         _state.update { state ->
             state.copy(
-                saveErrorMessage = message,
                 exercises = state.exercises.mapIndexed { exerciseIndex, exercise ->
                     val problems = invalid.filter { it.exerciseIndex == exerciseIndex }
                     exercise.copy(
@@ -690,6 +711,7 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
                 },
             )
         }
+        emitSnackbarEvent(message)
     }
 
     /**
@@ -783,11 +805,8 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
         val session = sessionRepository.getSession(sessionId) ?: return
         try {
             saveSessionPersistingNotes(session, _state.value.sessionNotesText)
-            _state.update { it.copy(saveErrorMessage = null) }
         } catch (error: Exception) {
-            _state.update {
-                it.copy(saveErrorMessage = "Could not save notes: ${error.message ?: "unknown error"}")
-            }
+            emitSnackbarEvent("Could not save notes: ${error.message ?: "unknown error"}")
         }
     }
 
@@ -818,11 +837,8 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
             sessionRepository.saveSessionExercise(
                 stored.copy(notes = value.trim().ifBlank { null })
             )
-            _state.update { it.copy(saveErrorMessage = null) }
         } catch (error: Exception) {
-            _state.update {
-                it.copy(saveErrorMessage = "Could not save exercise notes: ${error.message ?: "unknown error"}")
-            }
+            emitSnackbarEvent("Could not save exercise notes: ${error.message ?: "unknown error"}")
         }
     }
 
@@ -897,15 +913,16 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
             sessionRepository.saveSet(row)
             reload()
         } catch (error: Exception) {
-            _state.update {
-                it.copy(saveErrorMessage = "Could not save $label: ${error.message ?: "unknown error"}")
-            }
+            emitSnackbarEvent("Could not save $label: ${error.message ?: "unknown error"}")
         }
     }
 
     private fun markInputError(exerciseIndex: Int, setIndex: Int, message: String) {
+        // The inline field error stays in UI state (persistent validation, never snackbar-only);
+        // the same message is ALSO queued as a one-shot snackbar event, exactly as the removed
+        // saveErrorMessage field did (KI-11 fix keeps both channels of the old behavior).
         updateSetText(exerciseIndex, setIndex) { it.copy(inputError = message) }
-        _state.update { it.copy(saveErrorMessage = message) }
+        emitSnackbarEvent(message)
     }
 
     // ---- text-buffer plumbing ----
