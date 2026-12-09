@@ -176,6 +176,19 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
     private val commitJobs = mutableMapOf<String, Job>()
 
     /**
+     * Canonical kilogram value of each VALID, still-uncommitted weight buffer, keyed by setId
+     * (Task 6 corrective pass). Maintained ONLY by [onWeightTextChange] (updated on every valid
+     * edit, removed on empty/invalid text) and pruned to the loaded sets by [load]; the debounced
+     * commit, the finish/exit flush, and the kg/lb transition ([applyWeightUnit]) all prefer this
+     * exact value over re-parsing the display-rounded buffer text. That gives the unit transition
+     * a lossless source for re-rendering a pending edit in the new unit — no display-rounding is
+     * ever baked into a persisted value — and lets a debounce job that fires AFTER a unit change
+     * persist the exact canonical value the user typed in the OLD unit instead of reinterpreting
+     * the converted text.
+     */
+    private val pendingWeightKg = mutableMapOf<String, Double>()
+
+    /**
      * Serializes every database write. Each field edit is a read-modify-write of one set row, so
      * two commits landing at once (for example target range + RIR from the details sheet) would
      * otherwise let the later write resurrect the earlier row's values — a lost update.
@@ -194,25 +207,48 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
 
     init {
         // Task 6 (KI-8): follow the kg/lb preference. Switching units never rewrites a stored
-        // value — it only re-renders the weight buffers and labels in the new display unit.
+        // value — it only re-renders the weight buffers and labels in the new display unit. The
+        // collector is sequential and [applyWeightUnit] suspends, so rapid consecutive preference
+        // changes are processed one transition at a time, each converging on the latest value.
         viewModelScope.launch {
             settingsRepository.weightUnit.collect { applyWeightUnit(it) }
         }
     }
 
     /**
-     * Re-renders every weight buffer and weight label in the newly selected unit. Any uncommitted
-     * weight text within the 450 ms debounce window is re-derived from the stored value in the
-     * new unit (the unit is switched on the Settings screen, so no workout editing is in flight
-     * in practice; committed values are always already persisted and are never altered).
+     * Re-renders every weight buffer and weight label in the newly selected unit — race-safely
+     * (Task 6 corrective pass). The transition is ONE atomic state merge under [writeMutex], the
+     * same mutex that serializes every debounced/IME weight commit, so no commit callback can ever
+     * observe old-unit text paired with the new unit (or vice versa): a job already running
+     * completes with a consistent old (text, unit) pair, and a job queued behind the transition
+     * sees the converted text with the new unit. [load]'s state merge holds the same mutex, so a
+     * unit change can never interleave with a reload mid-build and leave old-unit buffers under a
+     * new-unit label.
+     *
+     * Per-set buffer conversion (a display-only transition — stored rows, set identity,
+     * repetitions, targets, RIR, flags, and timestamps are never touched):
+     * - A valid pending edit ([pendingWeightKg]) is re-rendered from its EXACT canonical kilogram
+     *   value, never from display-rounded text and never replaced by the last stored value.
+     * - An untouched buffer (text still equals the stored representation in the old unit) is
+     *   re-rendered directly from the stored value — no round-trip through display precision.
+     * - Empty or invalid/incomplete buffers keep their text AND their inline validation state
+     *   ([WorkoutSetUi.inputError]) untouched — a unit change never silently discards them and
+     *   never replaces them with the stored value.
+     *
+     * Committed values are always already persisted and are never altered: storage stays canonical,
+     * unrounded kilograms in every unit.
      */
-    private fun applyWeightUnit(unit: WeightUnit) {
-        val snapshot = _state.value
-        if (snapshot.weightUnit == unit) return
-        viewModelScope.launch {
-            val exercisesById = exerciseRepository.getExercises(includeArchived = true)
-                .associateBy { it.exerciseId }
+    private suspend fun applyWeightUnit(unit: WeightUnit) {
+        if (_state.value.weightUnit == unit) return
+        val exercisesById = exerciseRepository.getExercises(includeArchived = true)
+            .associateBy { it.exerciseId }
+        writeMutex.withLock {
             _state.update { current ->
+                // Re-checked inside the mutex: the transition is a pure state merge, so rapid
+                // consecutive changes (KG→LB→KG) apply deterministically, one at a time, each
+                // starting from the state the previous one produced.
+                if (current.weightUnit == unit) return@update current
+                val oldUnit = current.weightUnit
                 current.copy(
                     weightUnit = unit,
                     exercises = current.exercises.map { exercise ->
@@ -221,20 +257,31 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
                         exercise.copy(
                             weightLabel = exerciseLabel,
                             sets = exercise.sets.map { set ->
-                                set.copy(
-                                    weightText = if (set.allowsWeight) {
-                                        formatWeightForInput(set.weightKg, unit)
-                                    } else {
-                                        set.weightText
-                                    },
-                                    weightLabel = if (set.allowsWeight) exerciseLabel else set.weightLabel,
-                                )
+                                if (!set.allowsWeight) set
+                                else set.copy(weightText = convertWeightText(set, oldUnit, unit))
                             },
                         )
                     },
                 )
             }
         }
+    }
+
+    /**
+     * Converts one weight buffer's text from [from] to [to] without ever losing information:
+     * the exact pending canonical value wins, then the stored value (untouched buffer), and
+     * otherwise the text is returned verbatim (empty or invalid buffers survive the transition
+     * exactly as the user left them, with their validation state intact).
+     */
+    private fun convertWeightText(set: WorkoutSetUi, from: WeightUnit, to: WeightUnit): String {
+        pendingWeightKg[set.setId]?.let { pendingKg ->
+            return formatWeightForInput(pendingKg, to)
+        }
+        val stored = set.weightKg
+        if (stored != null && set.weightText == formatWeightForInput(stored, from)) {
+            return formatWeightForInput(stored, to)
+        }
+        return set.weightText
     }
 
     /** Loads (or reloads) the session from the database, preserving in-flight text buffers. */
@@ -276,45 +323,22 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
                     .associate { it.sessionExerciseId to it.notesText }
                 val previousSessionId = _state.value.sessionId
                 val preservedSessionNotes = _state.value.sessionNotesText
-                val weightUnit = _state.value.weightUnit
-                val blocks = sessionExercises.map { sessionExercise ->
-                    val exercise = exercisesById[sessionExercise.exerciseId]
-                    val allowsWeight = exercise?.exerciseType?.allowsWeightInput() == true
-                    val showsReps = exercise?.exerciseType?.showsRepsInput() == true
-                    val weightLabel = exercise?.weightInputLabel(weightUnit).orEmpty()
-                    WorkoutExerciseUi(
-                        sessionExerciseId = sessionExercise.sessionExerciseId,
-                        exerciseId = sessionExercise.exerciseId,
-                        name = exercise?.name ?: "Unknown exercise",
-                        isArchived = exercise?.isArchived == true,
-                        notesText = preservedExerciseNotes[sessionExercise.sessionExerciseId]
-                            ?: sessionExercise.notes.orEmpty(),
-                        sets = sessionRepository.getSets(sessionExercise.sessionExerciseId)
-                            .sortedBy { it.setNumber }
-                            .map { row ->
-                                row.toSetUi(
-                                    allowsWeight = allowsWeight,
-                                    showsReps = showsReps,
-                                    weightLabel = weightLabel,
-                                    weightUnit = weightUnit,
-                                    preserved = preservedText[row.setId],
-                                )
-                            },
-                        previous = sessionRepository.getPreviousPerformance(
-                            exerciseId = sessionExercise.exerciseId,
-                            excludeSessionId = session.sessionId,
-                        ),
-                        allowsWeight = allowsWeight,
-                        showsReps = showsReps,
-                        isTimed = exercise?.isTimedExercise() == true,
-                        weightLabel = weightLabel,
-                    )
-                }
-                // All remaining database reads are hoisted ABOVE _state.update: MutableStateFlow
+                // All remaining database reads are hoisted ABOVE the state merge: MutableStateFlow
                 // .update is a CAS-retry loop over a non-suspend lambda, so suspend repository
                 // calls inside it could re-run the queries on contention (redundant work, and
                 // on cancellation a query completing after the coroutine is gone surfaces as an
-                // uncaught executor error). The update below is now a pure state merge.
+                // uncaught executor error). What remains below is a pure state merge.
+                val storedSets = sessionExercises.associate { sessionExercise ->
+                    sessionExercise.sessionExerciseId to
+                        sessionRepository.getSets(sessionExercise.sessionExerciseId)
+                            .sortedBy { it.setNumber }
+                }
+                val previousPerformances = sessionExercises.associate { sessionExercise ->
+                    sessionExercise.sessionExerciseId to sessionRepository.getPreviousPerformance(
+                        exerciseId = sessionExercise.exerciseId,
+                        excludeSessionId = session.sessionId,
+                    )
+                }
                 val availableExercises = exerciseRepository.getExercises()
                     .sortedBy { it.name.lowercase() }
                 val summary = if (session.completedAt != null) {
@@ -326,23 +350,65 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
                 } else {
                     null
                 }
-                _state.update { current ->
-                    current.copy(
-                        isLoading = false,
-                        sessionId = session.sessionId,
-                        sessionName = session.sessionName,
-                        sessionNotesText = if (previousSessionId == session.sessionId) {
-                            preservedSessionNotes
-                        } else {
-                            session.notes.orEmpty()
-                        },
-                        routineNameSnapshot = session.routineNameSnapshot,
-                        startedAt = session.startedAt,
-                        completedAt = session.completedAt,
-                        exercises = blocks,
-                        availableExercises = availableExercises,
-                        summary = summary,
+                // The merge runs under [writeMutex] — the same mutex the kg/lb transition holds
+                // (Task 6 corrective pass): a unit change can never interleave between these
+                // reads and the merge, so buffers can never be formatted in the old unit while
+                // the state already carries the new one (the transition would then find nothing
+                // left to convert and old-unit text would sit under a new-unit label).
+                writeMutex.withLock {
+                    val weightUnit = _state.value.weightUnit
+                    val blocks = sessionExercises.map { sessionExercise ->
+                        val exercise = exercisesById[sessionExercise.exerciseId]
+                        val allowsWeight = exercise?.exerciseType?.allowsWeightInput() == true
+                        val showsReps = exercise?.exerciseType?.showsRepsInput() == true
+                        val weightLabel = exercise?.weightInputLabel(weightUnit).orEmpty()
+                        WorkoutExerciseUi(
+                            sessionExerciseId = sessionExercise.sessionExerciseId,
+                            exerciseId = sessionExercise.exerciseId,
+                            name = exercise?.name ?: "Unknown exercise",
+                            isArchived = exercise?.isArchived == true,
+                            notesText = preservedExerciseNotes[sessionExercise.sessionExerciseId]
+                                ?: sessionExercise.notes.orEmpty(),
+                            sets = storedSets[sessionExercise.sessionExerciseId].orEmpty()
+                                .map { row ->
+                                    row.toSetUi(
+                                        allowsWeight = allowsWeight,
+                                        showsReps = showsReps,
+                                        weightLabel = weightLabel,
+                                        weightUnit = weightUnit,
+                                        preserved = preservedText[row.setId],
+                                    )
+                                },
+                            previous = previousPerformances[sessionExercise.sessionExerciseId],
+                            allowsWeight = allowsWeight,
+                            showsReps = showsReps,
+                            isTimed = exercise?.isTimedExercise() == true,
+                            weightLabel = weightLabel,
+                        )
+                    }
+                    // Prune pending canonical weights for sets that no longer exist (removed
+                    // structurally since the last load); every loaded set keeps its entry.
+                    pendingWeightKg.keys.retainAll(
+                        blocks.flatMap { exercise -> exercise.sets }.map { it.setId }.toSet(),
                     )
+                    _state.update { current ->
+                        current.copy(
+                            isLoading = false,
+                            sessionId = session.sessionId,
+                            sessionName = session.sessionName,
+                            sessionNotesText = if (previousSessionId == session.sessionId) {
+                                preservedSessionNotes
+                            } else {
+                                session.notes.orEmpty()
+                            },
+                            routineNameSnapshot = session.routineNameSnapshot,
+                            startedAt = session.startedAt,
+                            completedAt = session.completedAt,
+                            exercises = blocks,
+                            availableExercises = availableExercises,
+                            summary = summary,
+                        )
+                    }
                 }
             } catch (error: Exception) {
                 _state.update {
@@ -489,6 +555,17 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
         if (isEditorLocked) return
         updateSetText(exerciseIndex, setIndex) { it.copy(weightText = value, inputError = null) }
         val set = setAt(exerciseIndex, setIndex) ?: return
+        // Track the EXACT canonical kilogram value of a valid pending edit (Task 6 corrective
+        // pass): the kg/lb transition re-renders the buffer from this value, and both the
+        // debounced commit and the finish/exit flush prefer it over re-parsing the
+        // display-rounded text. Empty/invalid text removes the entry — such buffers are never
+        // converted or persisted by a unit change.
+        val unit = _state.value.weightUnit
+        when (val parsed = parseWeightText(value, unit)) {
+            is WeightParse.Valid ->
+                pendingWeightKg[set.setId] = canonicalWeightValue(parsed.value, unit)
+            else -> pendingWeightKg.remove(set.setId)
+        }
         scheduleCommit(weightKey(set.setId)) { persistWeight(exerciseIndex, setIndex) }
     }
 
@@ -834,7 +911,12 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
     private fun SetEntry.withBuffersApplied(set: WorkoutSetUi, unit: WeightUnit): SetEntry {
         var row = this
         when (val parsed = parseWeightText(set.weightText, unit)) {
-            is WeightParse.Valid -> row = row.copy(weightKg = canonicalWeightValue(parsed.value, unit))
+            // A valid buffer written through a kg/lb transition commits the EXACT canonical value
+            // captured at entry time (Task 6 corrective pass), never a re-parse of the converted
+            // display-rounded text.
+            is WeightParse.Valid -> row = row.copy(
+                weightKg = pendingWeightKg[set.setId] ?: canonicalWeightValue(parsed.value, unit),
+            )
             WeightParse.Empty -> row = row.copy(weightKg = null)
             is WeightParse.Invalid -> throw IllegalStateException(parsed.message)
         }
@@ -917,12 +999,27 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
         val row = rowFor(set.setId) ?: return
         val unit = _state.value.weightUnit
         when (val parsed = parseWeightText(set.weightText, unit)) {
-            is WeightParse.Invalid -> markInputError(exerciseIndex, setIndex, parsed.message)
-            WeightParse.Empty -> persistRow(row.copy(weightKg = null), "weight")
+            is WeightParse.Invalid -> {
+                pendingWeightKg.remove(set.setId)
+                markInputError(exerciseIndex, setIndex, parsed.message)
+            }
+            WeightParse.Empty -> {
+                pendingWeightKg.remove(set.setId)
+                persistRow(row.copy(weightKg = null), "weight")
+            }
             // Display-unit entry is converted to canonical kilograms BEFORE persistence (§5.1);
-            // the stored value keeps full precision — nothing is rounded into the database.
-            is WeightParse.Valid ->
-                persistRow(row.copy(weightKg = canonicalWeightValue(parsed.value, unit)), "weight")
+            // the stored value keeps full precision — nothing is rounded into the database. When
+            // the buffer carries an exact canonical value captured at entry time (Task 6
+            // corrective pass — the buffer may have been re-rendered through a kg/lb transition),
+            // that value wins over re-parsing the display-rounded text, so a debounce job firing
+            // AFTER a unit change persists the exact kilograms the user typed in the old unit.
+            is WeightParse.Valid -> persistRow(
+                row.copy(
+                    weightKg = pendingWeightKg[set.setId]
+                        ?: canonicalWeightValue(parsed.value, unit),
+                ),
+                "weight",
+            )
         }
     }
 
