@@ -3,8 +3,9 @@
 Local-first, offline Android strength-training tracker: Kotlin + Jetpack Compose (Material 3),
 single-activity MVVM. No account, no cloud, no analytics — you own your data.
 
-**Current state:** Task 6 complete — analytics and charts on real persisted data (schema still
-version 1). The Progress tab now has a real exercise-progression view: pick any exercise you have
+**Current state:** Task 6 complete, including the corrective pass (pending workout weight buffers
+survive kg/lb preference changes; commit a3ec628) — analytics and charts on real persisted data
+(schema still version 1). The Progress tab now has a real exercise-progression view: pick any exercise you have
 logged (archived/custom included) and see its history as a multi-series line chart — one series per
 exact target rep-range bucket, with `(null, null)` target ranges kept as an explicit, separately
 labeled "Unspecified" series (never merged into a range). Every point is the **highest completed
@@ -130,8 +131,8 @@ All commands run from the repository root with `JAVA_HOME` set (see prerequisite
 ./gradlew assembleDebug        # ✅ VERIFIED 2026-12-06 UTC (Task 3) — BUILD SUCCESSFUL;
                                #    APK at app/build/outputs/apk/debug/app-debug.apk
                                #    (includes libsqlcipher.so for all 4 ABIs)
-./gradlew testDebugUnitTest    # ✅ VERIFIED 2026-12-09 UTC (Task 6) — 127/127 JVM
-                               #    unit tests pass (repository validation 21 + chart
+./gradlew testDebugUnitTest    # ✅ VERIFIED 2026-12-09 UTC (Task 6 corrective pass) — 127/127
+                               #    JVM unit tests pass (repository validation 21 + chart
                                #     aggregation 13 + records/1RM 9 + date-range filters 8 +
                                #     weight-unit conversion 9 + chart tooltip content 6 +
                                #     bodyweight analytics 6 + bodyweight input/DST conversion
@@ -139,13 +140,26 @@ All commands run from the repository root with `JAVA_HOME` set (see prerequisite
                                #     finish/exit validation gate 7 + seed-catalog contract 7 +
                                #     exercise filtering 6 + dark-theme resolution 3 + palette
                                #     WCAG contrast guards 5)
-./gradlew lintDebug            # ✅ VERIFIED 2026-12-09 UTC (Task 6) — 0 errors
+./gradlew lintDebug            # ✅ VERIFIED 2026-12-09 UTC (Task 6 corrective pass) — 0 errors
                                #    (known intentional informational notes unchanged: Gradle 9.9.3
                                #     available — 9.6.0 is the AGP-9.5-blessed wrapper version;
                                #     androidx.sqlite 2.7.1 available — 2.7.0 is the documented
                                #     SQLCipher pairing)
 ./gradlew connectedDebugAndroidTest
-                               # ✅ VERIFIED 2026-12-09 06:30 UTC (Task 6, final sources) —
+                               # ✅ VERIFIED 2026-12-09 17:05 UTC (Task 6 CORRECTIVE pass,
+                               #    commit a3ec628) — 158/158 instrumentation tests on EACH of
+                               #    the API 24 (7.0) and API 31 (12) arm64 emulators:
+                               #    the previous 150 (below) + Task6WeightUnitTransitionTest 8
+                               #    (ViewModel-level, real DataStore settings flow: valid pending
+                               #    weight edit preserved across kg→lb and lb→kg with bit-exact
+                               #    canonical kilogram persistence, invalid and empty buffers kept
+                               #    verbatim with their validation state, debounce job racing a
+                               #    unit change converges on the typed kilograms in both
+                               #    interleavings, rapid consecutive kg→lb→kg changes converge
+                               #    deterministically, transition alters no stored value and no
+                               #    unrelated set/session field or timestamp; verified to fail
+                               #    against the pre-fix buffer-rebuild behavior).
+                               #    Task 6 record (2026-12-09 06:30 UTC) —
                                #    150/150 instrumentation tests on EACH of
                                #    the API 24 (7.0) and API 31 (12) arm64 emulators:
                                #    all Task 2–5 suites (below) + Task 6
@@ -238,6 +252,14 @@ filters (1M/3M/6M/1Y/ALL) applied to the exercise chart; a bodyweight measuremen
 saved, charted, and filtered; switching to pounds converted every display (82.5 kg → 181.9 lb) and
 back **without changing the stored kilogram value**; the History detail showed the logged set in
 the selected unit — 0 fatal exceptions on both devices.
+Task 6 corrective-pass production smoke (2026-12-09 17:15 UTC, adb-driven against the **production** app
+and database, fresh installs + `pm clear` on both emulators): an empty workout's Bench Press set
+was given a typed weight (137 kg), Settings switched kilograms → pounds, and re-entering the
+unfinished workout showed the typed value intact — converted to "302.03 lb" with the stepper
+labels switched to pounds (the pending/just-typed weight was never replaced by the previously
+stored value); finishing the workout showed "Set 1 · 302 lb" in the History detail; switching
+back to kilograms showed "Set 1 · 137 kg" — the canonical kilogram value survived the full
+kg→lb→kg round trip — 0 fatal exceptions on both devices.
 
 Create a local test emulator (verified 2026-12-05):
 
