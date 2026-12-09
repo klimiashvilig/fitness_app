@@ -190,9 +190,10 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
      * Lifecycle close (Task 6 final corrective pass): an entry is RETIRED as soon as its edit is
      * no longer pending — a successful text commit removes the entry it committed (only when it
      * is still that same edit — see [PendingWeightEdit.version]), the weight stepper removes it
-     * when its write succeeds (the stepper absorbs the buffer as its base), and a successful
-     * finish/exit flush clears everything (every buffer has been written through). A FAILED
-     * commit or flush keeps the entries: the user's edit is never silently discarded.
+     * when its write succeeds AND no NEWER edit arrived while the stepper write was suspended
+     * (a newer entry owns a higher identity and survives — see [adjustWeight]), and a successful
+     * finish/exit flush clears everything (every buffer has been written through). A FAILED commit or flush keeps the entries: the user's edit is
+     * never silently discarded.
      */
     private val pendingWeightKg = mutableMapOf<String, PendingWeightEdit>()
 
@@ -326,19 +327,6 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
                     ?: throw IllegalArgumentException("Workout not found")
                 val sessionExercises = sessionRepository.getSessionExercises(sessionId)
                     .sortedBy { it.exerciseOrder }
-                val preservedText = _state.value.exercises
-                    .flatMap { exercise -> exercise.sets }
-                    .associateBy { it.setId }
-                // In-flight note buffers survive a reload exactly like the set-field buffers
-                // above: every persisted set field triggers a reload, and without this the
-                // reload would reset an unsaved exercise/session note to the stored value and
-                // the note's own debounced commit would then persist the reset (found by the
-                // Task 4 corrective UI test on API 31 — a latent buffer-loss defect since the
-                // buffer preservation originally covered set fields only).
-                val preservedExerciseNotes = _state.value.exercises
-                    .associate { it.sessionExerciseId to it.notesText }
-                val previousSessionId = _state.value.sessionId
-                val preservedSessionNotes = _state.value.sessionNotesText
                 // All remaining database reads are hoisted ABOVE the state merge: MutableStateFlow
                 // .update is a CAS-retry loop over a non-suspend lambda, so suspend repository
                 // calls inside it could re-run the queries on contention (redundant work, and
@@ -372,6 +360,30 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
                 // the state already carries the new one (the transition would then find nothing
                 // left to convert and old-unit text would sit under a new-unit label).
                 writeMutex.withLock {
+                    // The preservation snapshot is captured HERE — inside the mutex, immediately
+                    // before the merge — not up with the reads above (Task 6 final corrective
+                    // pass): a snapshot taken before suspending reads is STALE by construction —
+                    // a reload still in flight when the weight stepper writes its persisted value
+                    // would capture the pre-stepper buffer text, then merge it over the stepper's
+                    // refreshed text AFTER the mutex handoff, silently reverting the field to the
+                    // older value (which the finish/exit flush would then persist). Capturing the
+                    // snapshot under the same mutex that serializes every writer linearizes
+                    // preservation with the merge: a reload can only ever preserve buffers that
+                    // are current AT MERGE TIME. The captures are pure state reads (no suspend),
+                    // so the merge below stays CAS-safe.
+                    val preservedText = _state.value.exercises
+                        .flatMap { exercise -> exercise.sets }
+                        .associateBy { it.setId }
+                    // In-flight note buffers survive a reload exactly like the set-field buffers
+                    // above: every persisted set field triggers a reload, and without this the
+                    // reload would reset an unsaved exercise/session note to the stored value and
+                    // the note's own debounced commit would then persist the reset (found by the
+                    // Task 4 corrective UI test on API 31 — a latent buffer-loss defect since the
+                    // buffer preservation originally covered set fields only).
+                    val preservedExerciseNotes = _state.value.exercises
+                        .associate { it.sessionExerciseId to it.notesText }
+                    val previousSessionId = _state.value.sessionId
+                    val preservedSessionNotes = _state.value.sessionNotesText
                     val weightUnit = _state.value.weightUnit
                     val blocks = sessionExercises.map { sessionExercise ->
                         val exercise = exercisesById[sessionExercise.exerciseId]
@@ -648,23 +660,60 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
      * the value just persisted, so the field never shows a stale representation of the set's
      * weight: a later commit, unit transition, or finish/exit flush re-derives from the stored
      * value instead of resurrecting the absorbed text edit.
+     *
+     * Stepper-vs-newer-edit race (Task 6 final corrective pass, defect 2): [mutateSet] performs
+     * suspending repository work BEFORE [mutateSet]'s `onWritten` runs, and the editor stays
+     * interactive the whole time — a NEW valid text edit can be entered while the stepper write
+     * is suspended. The stepper may therefore consume only the pending identity that existed
+     * when the operation BEGAN: that identity is captured synchronously here, before any
+     * suspension, and [onWritten] retires the entry and re-renders the buffer UNLESS a NEWER
+     * identity is present — versions only increase, so "current > captured" is exactly "a newer
+     * edit arrived mid-flight". A newer edit entered mid-flight owns a newer identity (or a
+     * brand-new entry where there was none at operation start) and survives untouched — its own
+     * debounce job (or the finish/exit flush) then writes the newer value. An entry retired
+     * mid-flight by its own succeeding commit is NOT a newer edit — the stepper's write
+     * supersedes it and the buffer is re-rendered as usual. A failed write never reaches
+     * `onWritten`, so a pending edit is never discarded by a failure either.
      */
     fun adjustWeight(exerciseIndex: Int, setIndex: Int, delta: Double) {
         if (isEditorLocked) return
         val set = setAt(exerciseIndex, setIndex) ?: return
         commitJobs.remove(weightKey(set.setId))?.cancel()
+        // Identity captured BEFORE the suspending repository work (synchronous, main thread).
+        // [NO_PENDING_WEIGHT_EDIT] stands for "no pending edit when this stepper operation
+        // began" — deliberately distinguishable from an entry created WHILE the operation is
+        // suspended, so the comparison in `onWritten` can tell "nothing newer arrived" from
+        // "a newer edit did arrive". Versions only ever increase, so "current > captured"
+        // is EXACTLY the signature of a newer edit entered after the capture.
+        val consumedVersion = pendingWeightKg[set.setId]?.version ?: NO_PENDING_WEIGHT_EDIT
         mutateSet(
             set.setId,
             "weight",
             onWritten = { saved ->
-                pendingWeightKg.remove(set.setId)
-                updateSetText(exerciseIndex, setIndex) {
-                    it.copy(
-                        // Formatted in the unit current under the write mutex — the same unit
-                        // the transform above just used.
-                        weightText = formatWeightForInput(saved.weightKg, _state.value.weightUnit),
-                        inputError = null,
-                    )
+                // The stepper may only consume the edit it started with: if a NEWER text edit
+                // arrived while this write was suspended (a newer identity — or a fresh entry
+                // where the capture saw none), neither the pending entry nor the text buffer
+                // is touched here — the newer edit commits its own canonical value through its
+                // debounce job or the finish/exit flush. Otherwise the ordinary behavior is
+                // unchanged: retire the consumed entry and re-render the buffer from the
+                // persisted value. "Otherwise" includes an entry that was RETIRED MID-FLIGHT
+                // by its own (already-succeeding) text commit — the stepper's write supersedes
+                // it, so the buffer must still be re-rendered from the stepper's persisted
+                // value (equality would wrongly treat that retired entry as "untouched" and
+                // let the stale text survive into the finish/exit flush).
+                val currentVersion = pendingWeightKg[set.setId]?.version ?: NO_PENDING_WEIGHT_EDIT
+                if (currentVersion <= consumedVersion) {
+                    pendingWeightKg.remove(set.setId)
+                    updateSetText(exerciseIndex, setIndex) {
+                        it.copy(
+                            // Formatted in the unit current under the write mutex — the same
+                            // unit the transform above just used.
+                            weightText = formatWeightForInput(
+                                saved.weightKg, _state.value.weightUnit,
+                            ),
+                            inputError = null,
+                        )
+                    }
                 }
             },
         ) { row ->
@@ -880,7 +929,10 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
      * Read-modify-write of one set row: the stored row wins over any stale in-memory copy.
      * [onWritten] runs after a SUCCESSFUL save and before the reload (Task 6 final corrective
      * pass) — the weight stepper uses it to retire the consumed pending text edit and
-     * re-render the buffer from the value just persisted. Non-weight mutations (warm-up,
+     * re-render the buffer from the value just persisted, but ONLY when no NEWER edit arrived
+     * while the operation was suspended (the entry may also have been retired mid-flight by
+     * its own succeeding commit — the stepper's write still supersedes it; see [adjustWeight]).
+     * Non-weight mutations (warm-up,
      * completion) pass nothing: a pending weight edit is still a genuinely uncommitted buffer
      * and must survive them.
      */
@@ -1253,6 +1305,9 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
         /** Debounce for typed numeric/text entry before it is written through (§7.3). */
         const val TEXT_COMMIT_DEBOUNCE_MS = 450L
         const val KEY_SESSION_NOTES = "session-notes"
+
+        /** Sentinel identity for "no pending weight edit" in the stepper's version comparison. */
+        const val NO_PENDING_WEIGHT_EDIT = -1L
 
         /**
          * Ordinary-burst headroom for the snackbar event stream: events queued while the screen's
