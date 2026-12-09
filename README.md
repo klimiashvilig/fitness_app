@@ -4,7 +4,9 @@ Local-first, offline Android strength-training tracker: Kotlin + Jetpack Compose
 single-activity MVVM. No account, no cloud, no analytics — you own your data.
 
 **Current state:** Task 6 complete, including the corrective pass (pending workout weight buffers
-survive kg/lb preference changes; commit a3ec628) — analytics and charts on real persisted data
+survive kg/lb preference changes; commit a3ec628) and the final corrective pass (the pending
+weight lifecycle is race-safe — a committed/stepper-flushed weight can never be overridden by a
+stale pending value; commit 2c99c34) — analytics and charts on real persisted data
 (schema still version 1). The Progress tab now has a real exercise-progression view: pick any exercise you have
 logged (archived/custom included) and see its history as a multi-series line chart — one series per
 exact target rep-range bucket, with `(null, null)` target ranges kept as an explicit, separately
@@ -92,7 +94,7 @@ tasks).
 | `minSdk` | **24** (Android 7.0) | Approved decision **D1** (2026-12-05); Stack A. API 23 is not targeted. |
 | `compileSdk` | **37** (+ `compileSdkMinor = 2` → platform `android-37.2`) | Compose UI 1.13.1 requires compiling against API ≥ 37.1; AGP build directive, recorded in Task 1. |
 | `targetSdk` | **37** | Per documented policy (latest stable). |
-| Tested on | API 24 emulator (arm64), API 31 / Android 12 emulator (arm64) | Install + launch + navigation + dark-preference persistence verified 2026-12-05; Task 3 flows + instrumentation suites (50/50) verified 2026-12-06 UTC; Task 4 workout flows + full suites (75/75) and a force-stop/relaunch recovery smoke verified 2026-12-06 UTC; Task 4 corrective review — suites (86/86 on each emulator, fresh cold-booted) + production smoke (lossless reorder, type-then-finish persistence, double-start refusal) verified 2026-12-06 UTC; Task 5 — suites (**113/113 on each emulator**, fresh cold-booted, final sources) + adb-driven production smoke (multi-session History order, edit-from-History persistence through force-stop/relaunch, routine-provenance and sibling-session invariants, delete scoping, bodyweight add/edit/delete with non-chronological irregular timestamps, Home summaries, unfinished-workout exclusion/resume) verified 2026-12-06/07 UTC; Task 5 corrective pass — suites (**119/119 on each emulator**, fresh cold-booted, final sources) + production smoke (immediate Done/Back/system-back after editing persisted, invalid-input exit blocking) verified 2026-12-07 UTC; Task 5 corrective follow-up — suites (**122/122 on each emulator**, fresh cold-booted, final sources) + production smoke (immediate-Back edit persisted through resume, editor locked only while the flush is in flight, completed-edit through Done with frozen timestamps) verified 2026-12-07/08 UTC; Task 5 final corrective pass (lifecycle-aware snackbar event stream) — 77/77 JVM unit tests, suites (**135/135 on each emulator**, final sources) + adb-driven production smoke (**8/8 checks each emulator**: invalid-weight inline error and blocked-exit gate snackbar, corrected value flushed on exit and surviving resume, stale-message guard after finish + tab-switch with no resurfaced snackbar, clean finish with summary; 0 fatal exceptions) verified 2026-12-09 UTC; schema remains version 1 and unchanged; release build not run (remains a Task 8 gate); no physical device used. |
+| Tested on | API 24 emulator (arm64), API 31 / Android 12 emulator (arm64) | Install + launch + navigation + dark-preference persistence verified 2026-12-05; Task 3 flows + instrumentation suites (50/50) verified 2026-12-06 UTC; Task 4 workout flows + full suites (75/75) and a force-stop/relaunch recovery smoke verified 2026-12-06 UTC; Task 4 corrective review — suites (86/86 on each emulator, fresh cold-booted) + production smoke (lossless reorder, type-then-finish persistence, double-start refusal) verified 2026-12-06 UTC; Task 5 — suites (**113/113 on each emulator**, fresh cold-booted, final sources) + adb-driven production smoke (multi-session History order, edit-from-History persistence through force-stop/relaunch, routine-provenance and sibling-session invariants, delete scoping, bodyweight add/edit/delete with non-chronological irregular timestamps, Home summaries, unfinished-workout exclusion/resume) verified 2026-12-06/07 UTC; Task 5 corrective pass — suites (**119/119 on each emulator**, fresh cold-booted, final sources) + production smoke (immediate Done/Back/system-back after editing persisted, invalid-input exit blocking) verified 2026-12-07 UTC; Task 5 corrective follow-up — suites (**122/122 on each emulator**, fresh cold-booted, final sources) + production smoke (immediate-Back edit persisted through resume, editor locked only while the flush is in flight, completed-edit through Done with frozen timestamps) verified 2026-12-07/08 UTC; Task 5 final corrective pass (lifecycle-aware snackbar event stream) — 77/77 JVM unit tests, suites (**135/135 on each emulator**, final sources) + adb-driven production smoke (**8/8 checks each emulator**: invalid-weight inline error and blocked-exit gate snackbar, corrected value flushed on exit and surviving resume, stale-message guard after finish + tab-switch with no resurfaced snackbar, clean finish with summary; 0 fatal exceptions) verified 2026-12-09 UTC; Task 6 (analytics and charts, then its corrective pass) — 127/127 JVM, suites 150/150 then **158/158 on each emulator** including Task6WeightUnitTransitionTest 8 + adb-driven production smoke, verified 2026-12-09 UTC; Task 6 final corrective pass (pending-weight lifecycle made race-safe) — 127/127 JVM, suites (**164/164 on each emulator**, final sources) + adb-driven production smoke (**11/11 checks each emulator**: a committed text edit followed by a stepper update survives the kg→lb switch, finish / safe-exit / historical-edit flushes retain the stepper value, the exact canonical kilogram value survives the full kg→lb→kg round trip; 0 fatal exceptions) verified 2026-12-09 UTC; schema remains version 1 and unchanged; release build not run (remains a Task 8 gate); no physical device used. |
 
 ## Toolchain (verified 2026-12-05 on macOS 27, Apple Silicon)
 
@@ -131,7 +133,7 @@ All commands run from the repository root with `JAVA_HOME` set (see prerequisite
 ./gradlew assembleDebug        # ✅ VERIFIED 2026-12-06 UTC (Task 3) — BUILD SUCCESSFUL;
                                #    APK at app/build/outputs/apk/debug/app-debug.apk
                                #    (includes libsqlcipher.so for all 4 ABIs)
-./gradlew testDebugUnitTest    # ✅ VERIFIED 2026-12-09 UTC (Task 6 corrective pass) — 127/127
+./gradlew testDebugUnitTest    # ✅ VERIFIED 2026-12-09 UTC (Task 6 final corrective pass) — 127/127
                                #    JVM unit tests pass (repository validation 21 + chart
                                #     aggregation 13 + records/1RM 9 + date-range filters 8 +
                                #     weight-unit conversion 9 + chart tooltip content 6 +
@@ -140,13 +142,28 @@ All commands run from the repository root with `JAVA_HOME` set (see prerequisite
                                #     finish/exit validation gate 7 + seed-catalog contract 7 +
                                #     exercise filtering 6 + dark-theme resolution 3 + palette
                                #     WCAG contrast guards 5)
-./gradlew lintDebug            # ✅ VERIFIED 2026-12-09 UTC (Task 6 corrective pass) — 0 errors
+./gradlew lintDebug            # ✅ VERIFIED 2026-12-09 UTC (Task 6 final corrective pass) — 0 errors
                                #    (known intentional informational notes unchanged: Gradle 9.9.3
                                #     available — 9.6.0 is the AGP-9.5-blessed wrapper version;
                                #     androidx.sqlite 2.7.1 available — 2.7.0 is the documented
                                #     SQLCipher pairing)
 ./gradlew connectedDebugAndroidTest
-                               # ✅ VERIFIED 2026-12-09 17:05 UTC (Task 6 CORRECTIVE pass,
+                               # ✅ VERIFIED 2026-12-09 20:30 UTC (Task 6 FINAL corrective pass,
+                               #    commit 2c99c34) — 164/164 instrumentation tests on EACH of
+                               #    the API 24 (7.0) and API 31 (12) arm64 emulators:
+                               #    the previous 158 (below) + Task6PendingWeightLifecycleTest 6
+                               #    (ViewModel-level, real DataStore settings flow and harness
+                               #    database: a committed text edit followed by a stepper update
+                               #    survives the kg→lb→kg switch with the stored value untouched,
+                               #    the stepper value survives finish, safe exit, and the
+                               #    historical-edit flush with frozen session identity/timestamps,
+                               #    an older commit queued on the write mutex cannot clear a
+                               #    newer edit's pending canonical value (asserted directly via
+                               #    the pendingWeightKgForTesting seam) and the system converges
+                               #    on the newer value, and the bit-exact canonical kilogram value
+                               #    stays authoritative through unit transitions after commit
+                               #    retirement).
+                               #    Task 6 corrective-pass record (2026-12-09 17:05 UTC,
                                #    commit a3ec628) — 158/158 instrumentation tests on EACH of
                                #    the API 24 (7.0) and API 31 (12) arm64 emulators:
                                #    the previous 150 (below) + Task6WeightUnitTransitionTest 8
@@ -260,6 +277,23 @@ labels switched to pounds (the pending/just-typed weight was never replaced by t
 stored value); finishing the workout showed "Set 1 · 302 lb" in the History detail; switching
 back to kilograms showed "Set 1 · 137 kg" — the canonical kilogram value survived the full
 kg→lb→kg round trip — 0 fatal exceptions on both devices.
+Task 6 final-corrective-pass production smoke (2026-12-09 20:30 UTC, adb-driven against the
+**production** app and database, fresh installs + `pm clear` on both emulators, **11/11 checks
+each**): an empty workout's Bench Press set was given a typed weight (80 kg) and the debounced
+commit persisted it; the stepper then updated the same set to 82.5 kg; switching Settings
+kilograms → pounds and re-entering the workout rendered **"181.88 lb"** — the stepper value, never
+the stale committed text (which would have rendered "176.37 lb"); finishing the workout showed
+"Set 1 · 181.9 lb" in the History detail and switching back to kilograms showed **"82.5 kg"** —
+the canonical kilogram value intact through the full round trip; a second workout (typed 60 kg,
+committed, stepper to 62.5 kg) was left with the **system back** — the safe-exit flush retained
+62.5 kg on resume (the stale typed 60 never overwrote it) and the workout then finished cleanly;
+0 fatal exceptions on both devices. Three smoke-script bugs (not app defects) were found and fixed
+before the final pass: an ERE-unescaped `(` in the picker pattern, a stale `uiautomator dump`
+being re-read after a failed dump, and — on the API 24 emulator only — the soft keyboard staying
+open over the bottom nav after stepper taps (swallowed tab taps; now detected via `dumpsys
+input_method`). The API 31 emulator's first two smoke runs failed the last check on a
+script-side misclick (tapping a wide clickable container's center instead of the button label);
+the corrected script passed 11/11 on the first run on both emulators.
 
 Create a local test emulator (verified 2026-12-05):
 
