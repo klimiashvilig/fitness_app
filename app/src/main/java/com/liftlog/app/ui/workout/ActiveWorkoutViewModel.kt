@@ -15,15 +15,15 @@ import com.liftlog.app.ui.components.allowsWeightInput
 import com.liftlog.app.ui.components.isTimedExercise
 import com.liftlog.app.ui.components.showsRepsInput
 import com.liftlog.app.ui.components.weightInputLabel
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -124,9 +124,10 @@ data class ActiveWorkoutUiState(
  * toggling completion updates only that set.
  *
  * One-shot messages (save errors, the blocked-exit message, confirmations) are NOT state: they
- * travel through [snackbarMessages], a buffered event stream the screen collects once, so no
- * state re-key can cancel a snackbar mid-presentation (KI-11 fix). Persistent inline validation
- * stays in UI state ([WorkoutSetUi.inputError]).
+ * travel through [snackbarMessages], a lifecycle-aware event stream the screen collects while it
+ * is at least STARTED, so no state re-key can cancel a snackbar mid-presentation (KI-11 fix) and
+ * nothing emitted while the screen is inactive survives to a later visit (Task 5 final
+ * corrective pass). Persistent inline validation stays in UI state ([WorkoutSetUi.inputError]).
  */
 class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -138,21 +139,30 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
     val state: StateFlow<ActiveWorkoutUiState> = _state.asStateFlow()
 
     /**
-     * Buffered one-shot snackbar events (KI-11 fix, Task 5 final polish). The previous design
-     * kept the text in state (`message`/`saveErrorMessage`) and the screen consumed it inside a
-     * `LaunchedEffect` keyed on it — the consume re-keyed the effect and CANCELLED the suspended
-     * `showSnackbar` (material3 removes the snackbar when its caller is cancelled), so save
-     * errors, the blocked-exit message, and confirmations were effectively invisible. Events now
-     * travel through an unbounded channel: one arriving while another snackbar is on screen is
-     * queued — never lost and never cancelling the one being shown — and the screen's single
-     * collector presents them in order. The channel lives with this ViewModel (owned by its nav
-     * back-stack entry), so events are never replayed after navigating away and back, and
-     * [onCleared] discards anything left over.
+     * Buffered one-shot snackbar events (KI-11 fix, Task 5 final polish; made lifecycle-correct
+     * in the Task 5 final corrective pass). The previous design kept the text in state
+     * (`message`/`saveErrorMessage`) and the screen consumed it inside a `LaunchedEffect` keyed
+     * on it — the consume re-keyed the effect and CANCELLED the suspended `showSnackbar`
+     * (material3 removes the snackbar when its caller is cancelled), so save errors, the
+     * blocked-exit message, and confirmations were effectively invisible.
+     *
+     * The event stream is a `SharedFlow` with `replay = 0` — NOT the unlimited `Channel` the
+     * first KI-11 fix used. The channel outlived the screen: switching tabs keeps this
+     * ViewModel on the nav back stack while its composable is gone, so messages emitted in that
+     * window stayed buffered and could resurface when the user returned. With `replay = 0` an
+     * emission with no active subscriber is simply not retained — exactly the desired staleness
+     * boundary — while the finite [SNACKBAR_BUFFER_CAPACITY] plus [BufferOverflow.SUSPEND] still
+     * queues ordinary bursts in order when the screen's collector is temporarily busy with a
+     * suspended `showSnackbar` (never silently dropping an event the way a full `tryEmit` would).
      */
-    private val snackbarEvents = Channel<String>(Channel.UNLIMITED)
+    private val snackbarEvents = MutableSharedFlow<String>(
+        replay = 0,
+        extraBufferCapacity = SNACKBAR_BUFFER_CAPACITY,
+        onBufferOverflow = BufferOverflow.SUSPEND,
+    )
 
     /** Screen-side view of [snackbarEvents]: one event per snackbar, in emission order. */
-    val snackbarMessages: Flow<String> = snackbarEvents.receiveAsFlow()
+    val snackbarMessages: Flow<String> = snackbarEvents.asSharedFlow()
 
     private val commitJobs = mutableMapOf<String, Job>()
 
@@ -636,25 +646,15 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
         _state.update { it.copy(showSummary = false) }
     }
 
-    /** Queues one snackbar event. The channel is unbounded, so this never blocks or drops. */
-    private fun emitSnackbarEvent(message: String) {
-        snackbarEvents.trySend(message)
-    }
-
     /**
-     * Test-only seam (instrumentation; never called by production code — the same role
-     * [lockWriteMutexForTesting] plays for the exit flush): true while a snackbar event is
-     * buffered and unpublished, letting a test prove that no error path was entered. Replaces
-     * the removed `saveErrorMessage` state assertion.
+     * Delivers one snackbar event with a suspending [MutableSharedFlow.emit] — the stream's
+     * [BufferOverflow.SUSPEND] policy backs the producer up when the active collector's buffer
+     * is full instead of silently dropping the event (the `tryEmit` approach this replaced).
+     * With no active subscriber the emission is not retained, so nothing resurfaces after the
+     * screen has been left (Task 5 final corrective pass).
      */
-    @OptIn(ExperimentalCoroutinesApi::class)
-    internal fun hasPendingSnackbarEvent(): Boolean = !snackbarEvents.isEmpty
-
-    override fun onCleared() {
-        // The ViewModel is cleared together with its nav entry: discard anything still buffered
-        // so no event can resurface when the screen is opened again (KI-11 fix: no stale
-        // replay after navigating away and back).
-        snackbarEvents.cancel()
+    private suspend fun emitSnackbarEvent(message: String) {
+        snackbarEvents.emit(message)
     }
 
     // ---- persistence ----
@@ -711,7 +711,9 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
                 },
             )
         }
-        emitSnackbarEvent(message)
+        // The callers ([finish]/[requestExit]) are plain UI callbacks and cannot suspend, so the
+        // suspending delivery is launched in viewModelScope (the project's dispatcher convention).
+        viewModelScope.launch { emitSnackbarEvent(message) }
     }
 
     /**
@@ -917,7 +919,7 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
         }
     }
 
-    private fun markInputError(exerciseIndex: Int, setIndex: Int, message: String) {
+    private suspend fun markInputError(exerciseIndex: Int, setIndex: Int, message: String) {
         // The inline field error stays in UI state (persistent validation, never snackbar-only);
         // the same message is ALSO queued as a one-shot snackbar event, exactly as the removed
         // saveErrorMessage field did (KI-11 fix keeps both channels of the old behavior).
@@ -984,6 +986,16 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
         /** Debounce for typed numeric/text entry before it is written through (§7.3). */
         const val TEXT_COMMIT_DEBOUNCE_MS = 450L
         const val KEY_SESSION_NOTES = "session-notes"
+
+        /**
+         * Ordinary-burst headroom for the snackbar event stream: events queued while the screen's
+         * collector is busy with a suspended `showSnackbar` wait here in order; a burst larger
+         * than this backs the suspending producers up ([BufferOverflow.SUSPEND]) instead of
+         * dropping anything. No workout flow emits anything close to this many messages in a
+         * row — it exists so a normal double-tap burst never blocks, while the SUSPEND policy
+         * (never a silent drop) covers everything beyond it.
+         */
+        const val SNACKBAR_BUFFER_CAPACITY = 8
     }
 }
 

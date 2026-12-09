@@ -60,8 +60,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.liftlog.app.ui.components.BackTopBar
 import com.liftlog.app.ui.components.EmptyState
@@ -125,9 +127,18 @@ fun ActiveWorkoutScreen(
     // second event arriving mid-display is queued — never lost, and never cancelling the first
     // (the old consume-then-show LaunchedEffect pattern re-keyed on state and cancelled the
     // suspended showSnackbar, which made these messages effectively invisible).
+    //
+    // Task 5 final corrective pass: collection is lifecycle-aware. Switching tabs keeps this
+    // destination's ViewModel on the nav back stack while its composable is gone; the old
+    // unlimited Channel kept buffering every message emitted in that window and could resurface
+    // them on return. The stream is now a `replay = 0` SharedFlow AND collection runs only while
+    // the lifecycle is at least STARTED — an event emitted while the screen is inactive has no
+    // subscriber, so it is discarded and can never be shown later.
     LaunchedEffect(viewModel) {
-        viewModel.snackbarMessages.collect { message ->
-            snackbarHostState.showSnackbar(message)
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            viewModel.snackbarMessages.collect { message ->
+                snackbarHostState.showSnackbar(message)
+            }
         }
     }
 

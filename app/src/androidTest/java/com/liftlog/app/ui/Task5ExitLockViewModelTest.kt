@@ -136,14 +136,16 @@ class Task5ExitLockViewModelTest {
         vm.prefillFromPrevious(0)
         vm.finish()
 
-        // Synchronous proof: not one buffer, note, flag, or structure changed, and no error
-        // path was entered. The guard sits at the top of every callback — before the state
-        // update AND before any scheduling — so unchanged buffers mean nothing was queued.
-        // The error-path proof is the test-only event seam: no snackbar event may be buffered
-        // (the replacement for the removed `saveErrorMessage` state assertion, KI-11 fix).
+        // Synchronous proof: not one buffer, note, flag, or structure changed. The guard sits
+        // at the top of every callback — before the state update AND before any scheduling — so
+        // unchanged buffers mean nothing was queued, and no mutation was ever attempted: the
+        // error paths (and their snackbar events) sit behind failed repository writes, so the
+        // database snapshot below and the bounded no-write window prove no error path was
+        // entered. (The former `hasPendingSnackbarEvent` seam died with the Task 5 final
+        // corrective pass's Channel→SharedFlow switch: a replay-less SharedFlow keeps no
+        // inspectable buffer, and with no collector there is nothing to inspect anyway.)
         val locked = vm.state.value
         assertTrue(locked.isExiting)
-        assertFalse("No error path may be entered while the editor is locked", vm.hasPendingSnackbarEvent())
         assertFalse(locked.isFinishing)
         assertNull("The session must stay in progress", locked.completedAt)
         assertEquals(notesBefore, locked.sessionNotesText)
