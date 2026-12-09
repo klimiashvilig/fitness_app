@@ -3,7 +3,30 @@
 Local-first, offline Android strength-training tracker: Kotlin + Jetpack Compose (Material 3),
 single-activity MVVM. No account, no cloud, no analytics — you own your data.
 
-**Current state:** Task 5 complete **and corrected** — history, historical editing, bodyweight
+**Current state:** Task 6 complete — analytics and charts on real persisted data (schema still
+version 1). The Progress tab now has a real exercise-progression view: pick any exercise you have
+logged (archived/custom included) and see its history as a multi-series line chart — one series per
+exact target rep-range bucket, with `(null, null)` target ranges kept as an explicit, separately
+labeled "Unspecified" series (never merged into a range). Every point is the **highest completed
+working-set weight** for that bucket on that session's local day — warm-up sets, incomplete sets,
+and weightless sets are excluded — and tapping a point shows date, weight in your selected unit,
+the range, actual reps, and a "+N tied sets" note (also mirrored as a text card, since the chart
+itself is canvas-drawn). An always-visible text legend (theme-token colors, stable order) toggles
+each series' visibility. Below the chart: personal records per rep-range bucket and per actual-reps
+count, plus **estimated 1RM values that are clearly labelled as Epley estimates, not actual lifts**
+— recalculated on demand, never persisted. 1M/3M/6M/1Y/ALL date filters (calendar-correct month
+boundaries) work independently on the exercise and bodyweight charts; the bodyweight chart plots
+your actual irregular measurement instants, reports the change over the selected period (last −
+first), and always computes latest/previous/difference from the FULL dataset. Personal records,
+1RM, and charts are computed from the authoritative set rows — there is no separate PR table.
+**The kg/lb display preference is now real (resolves plan KI-8):** Settings switches between
+kilograms (default) and pounds, the choice persists, and every weight-bearing surface — workout
+entry and steppers, session detail, Home, bodyweight, Progress, history — displays and accepts
+input in the selected unit. Conversion happens only at the UI boundary: the database keeps
+canonical unrounded kilograms and switching units never rewrites stored values. The optional
+7-day rolling average on the bodyweight chart is deliberately deferred (documented in plan §24.1).
+
+Earlier: Task 5 complete **and corrected** — history, historical editing, bodyweight
 tracking, and real Home summaries on persisted data. The History tab lists completed workouts
 newest-first with duration, exercise count, and completed-set counts (unfinished sessions never
 appear); every session opens into a compact logbook detail showing every set, target range,
@@ -32,7 +55,7 @@ bodyweight section: add/edit/delete measurements with irregular local date/times
 millisecond precision, latest-vs-previous difference by timestamp (never insertion order), and
 "first measurement" instead of a fake zero. Home shows the last completed workout and the latest
 bodyweight from reactive database queries — no demo data. Schema stays version 1. Weights are
-stored in kilograms — no kg/lb preference exists yet (plan KI-8 remains deferred).
+stored in kilograms (the kg/lb display preference landed in Task 6 — see above).
 
 Earlier: Task 4 complete **and corrected** — workout execution on real persisted data:
 start a workout from a routine, empty, or a previous session; log sets with direct entry or ±
@@ -52,8 +75,9 @@ rest, add-exercise picker) are implemented and verified on the API 24 + API 31 e
 Routine edits never touch completed sessions (provenance-only `routine_id` + frozen name
 snapshot). LiftLog keeps **one** in-progress workout: starting another while one is unfinished
 prompts you to resume or finish it instead of silently creating a second active session.
-Exercise-progression charts, bodyweight charts, backup/restore, and the retro style remain
-later tasks; the Progress chart card is the last explicitly badged demo screen (Task 6).
+Exercise-progression charts, bodyweight charts, backup/restore, and the retro style remained
+later tasks at that point (charts arrived in Task 6; backup/restore and the retro style are later
+tasks).
 
 ## Documentation (source of truth)
 
@@ -106,21 +130,35 @@ All commands run from the repository root with `JAVA_HOME` set (see prerequisite
 ./gradlew assembleDebug        # ✅ VERIFIED 2026-12-06 UTC (Task 3) — BUILD SUCCESSFUL;
                                #    APK at app/build/outputs/apk/debug/app-debug.apk
                                #    (includes libsqlcipher.so for all 4 ABIs)
-./gradlew testDebugUnitTest    # ✅ VERIFIED 2026-12-07 UTC (Task 5 corrective pass) — 77/77 JVM
-                               #    unit tests pass (repository validation 21 + bodyweight
-                               #     analytics 4 + bodyweight input/DST conversion 11 + workout
-                               #     domain/prefill 8 + workout input parsing 5 + finish/exit
-                               #     validation gate 7 + seed-catalog contract 7 + exercise
-                               #     filtering 6 + dark-theme resolution 3 + palette WCAG
-                               #     contrast guards 5)
-./gradlew lintDebug            # ✅ VERIFIED 2026-12-07 UTC (Task 5) — 0 errors
+./gradlew testDebugUnitTest    # ✅ VERIFIED 2026-12-09 UTC (Task 6) — 127/127 JVM
+                               #    unit tests pass (repository validation 21 + chart
+                               #     aggregation 13 + records/1RM 9 + date-range filters 8 +
+                               #     weight-unit conversion 9 + chart tooltip content 6 +
+                               #     bodyweight analytics 6 + bodyweight input/DST conversion
+                               #     11 + workout domain/prefill 8 + workout input parsing 8 +
+                               #     finish/exit validation gate 7 + seed-catalog contract 7 +
+                               #     exercise filtering 6 + dark-theme resolution 3 + palette
+                               #     WCAG contrast guards 5)
+./gradlew lintDebug            # ✅ VERIFIED 2026-12-09 UTC (Task 6) — 0 errors
                                #    (known intentional informational notes unchanged: Gradle 9.9.3
                                #     available — 9.6.0 is the AGP-9.5-blessed wrapper version;
                                #     androidx.sqlite 2.7.1 available — 2.7.0 is the documented
                                #     SQLCipher pairing)
 ./gradlew connectedDebugAndroidTest
-                               # ✅ VERIFIED 2026-12-08 00:09 UTC (Task 5 corrective follow-up,
-                               #    final sources) — 122/122 instrumentation tests on EACH of
+                               # ✅ VERIFIED 2026-12-09 06:30 UTC (Task 6, final sources) —
+                               #    150/150 instrumentation tests on EACH of
+                               #    the API 24 (7.0) and API 31 (12) arm64 emulators:
+                               #    all Task 2–5 suites (below) + Task 6
+                               #    (AnalyticsTask6Test 7: SQL-boundary eligibility, exact-pair
+                               #    bucket isolation, Unspecified series, tie handling,
+                               #    archived/custom exercises; AnalyticsPerformanceTest 1:
+                               #    1,200-session synthetic history over 3 years; Task6UiTest 7:
+                               #    chart + legend toggles incl. all-hidden recovery, records +
+                               #    labelled 1RM, date filters, bodyweight chart + full-dataset
+                               #    summary, kg→lb→kg with canonical kilograms unchanged,
+                               #    workout entry in pounds persisting canonical kilograms).
+                               #    Task 5 corrective-follow-up record (2026-12-08 00:09 UTC):
+                               #    122/122 on EACH of
                                #    the API 24 (7.0) and API 31 (12) arm64 emulators (fresh
                                #    cold-booted):
                                #    Task 2 foundation (SQLCipher encryption proof, Keystore key
@@ -191,6 +229,15 @@ is locked only while the flush is in flight — normal editing is never locked);
 workout was edited from History (**weight → 88, Done tapped immediately**) → the detail reloaded
 88 with the Started/Finished timestamps unchanged; `am force-stop`/relaunch reloaded the corrected
 weight — 0 fatal exceptions.
+Task 6 production smoke (2026-12-09 UTC, adb-driven against the **production** app and database,
+fresh installs on both emulators): Settings switched kilograms → pounds → kilograms; an empty
+workout logged Bench Press 80 kg × 5, the set was completed, and the session finished; Progress
+offered the exercise in the picker and rendered its progression chart with the "Best working-set
+weight" record and the "Estimated 1RM (Epley estimate — not an actual lift)" card; all five date
+filters (1M/3M/6M/1Y/ALL) applied to the exercise chart; a bodyweight measurement (82.5 kg) was
+saved, charted, and filtered; switching to pounds converted every display (82.5 kg → 181.9 lb) and
+back **without changing the stored kilogram value**; the History detail showed the logged set in
+the selected unit — 0 fatal exceptions on both devices.
 
 Create a local test emulator (verified 2026-12-05):
 
@@ -210,7 +257,8 @@ app/schemas/                            # Committed Room schema exports (v1 = sc
 app/src/main/java/com/liftlog/app/
 ├── LiftLogApp.kt / MainActivity.kt     # Application + AppContainer (manual DI; internal test
 │                                       #   seam swaps isolated containers in UI tests); activity
-├── data/prefs/                         # SettingsRepository (DataStore: appearance, visual style)
+├── data/prefs/                         # SettingsRepository (DataStore: appearance, visual style,
+│                                       #   weight units — Task 6)
 ├── data/db/                            # LiftLogDatabase (v1), entities, DAOs, LiftLogDatabaseFactory
 │                                       #   (SQLCipher SupportOpenHelperFactory + safe-open probe),
 │                                       #   DatabaseUnusableException (RecoveryRequired contract),
@@ -226,18 +274,24 @@ app/src/main/java/com/liftlog/app/
 │                                       #   Task 4 pure logic (prefill merge, summary/counts,
 │                                       #   duration, target-range resolution)
 ├── domain/analytics/                   # Pure bodyweight analytics (sortedNewestFirst,
-│                                       #   latestAndPrevious, differenceKg — Task 5)
+│                                       #   latestAndPrevious, differenceKg, periodChangeKg —
+│                                       #   Tasks 5–6) + chart aggregation (ChartAggregator),
+│                                       #   records/Epley 1RM (RecordsAnalyzer), calendar
+│                                       #   date-range filters (DateRangeFilter) — Task 6
 └── ui/
     ├── theme/                          # Design tokens: colors (Modern/Retro × light/dark),
     │                                   #   typography (tabular numerals), spacing, shapes, theme resolver
     ├── nav/                            # Type-safe routes + bottom-nav shell + Task 3/5 sub-destinations
     │                                   #   (incl. SessionDetail + EditCompletedWorkout on the History tab)
     ├── components/                     # Shared composables (SectionCard, DemoBadge, MiniTag,
-    │                                   #   BackTopBar, ScreenStates, ExerciseLabels, ExerciseFilter)
+    │                                   #   BackTopBar, ScreenStates, ExerciseLabels, ExerciseFilter,
+    │                                   #   charts/LiftLogChart — the single Vico adapter + legend)
     ├── home/                           # Home over real data (Task 5): last-workout + bodyweight
     │                                   #   summary cards, reactive; demo cards removed
-    ├── progress/                       # Progress (Task 5): real bodyweight CRUD + latest/previous
-    │                                   #   summary; the exercise-chart card stays a badged demo (Task 6)
+    ├── progress/                       # Progress (Tasks 5–6): bodyweight CRUD + latest/previous
+    │                                   #   summary + bodyweight chart with date filters; exercise
+    │                                   #   progression screen (picker, multi-series Vico chart,
+    │                                   #   legend toggles, records + labelled 1RM estimates)
     ├── history/                        # History list, session detail, delete confirmation (Task 5);
     │                                   #   completed-session editing reuses ui/workout via a History
     │                                   #   route that never touches the active-workout flow
@@ -250,13 +304,16 @@ app/src/main/java/com/liftlog/app/
 app/src/test/                           # JVM unit tests (validation incl. seed-catalog contract,
                                         #   theme resolution, palette contrast, exercise filtering,
                                         #   workout prefill/summary rules, numeric-input parsing,
-                                        #   bodyweight analytics + local↔UTC/DST conversion)
+                                        #   bodyweight analytics + local↔UTC/DST conversion,
+                                        #   chart aggregation/records/date filters/weight units/
+                                        #   tooltip content — Task 6)
 app/src/androidTest/                    # Instrumentation tests (encryption proof, key lifecycle,
                                         #   schema contract, FK/transaction behavior, CRUD, catalog
                                         #   seeding, routine templates, history preservation,
                                         #   workout execution, history summary queries, bodyweight
                                         #   CRUD/ordering rules, exit-flush/exit-lock regression,
-                                        #   Compose UI flows on isolated test databases)
+                                        #   Compose UI flows on isolated test databases, analytics
+                                        #   queries + 1,200-session performance test — Task 6)
 app/src/debug/                          # Debug-variant-only host activity (DebugTestHostActivity)
                                         #   giving Compose UI tests a clean window — the production
                                         #   MainActivity sets content in onCreate and cannot be
