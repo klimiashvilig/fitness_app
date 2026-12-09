@@ -177,16 +177,32 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
 
     /**
      * Canonical kilogram value of each VALID, still-uncommitted weight buffer, keyed by setId
-     * (Task 6 corrective pass). Maintained ONLY by [onWeightTextChange] (updated on every valid
-     * edit, removed on empty/invalid text) and pruned to the loaded sets by [load]; the debounced
-     * commit, the finish/exit flush, and the kg/lb transition ([applyWeightUnit]) all prefer this
-     * exact value over re-parsing the display-rounded buffer text. That gives the unit transition
-     * a lossless source for re-rendering a pending edit in the new unit — no display-rounding is
-     * ever baked into a persisted value — and lets a debounce job that fires AFTER a unit change
-     * persist the exact canonical value the user typed in the OLD unit instead of reinterpreting
-     * the converted text.
+     * (Task 6 corrective pass; lifecycle completed by the Task 6 final corrective pass).
+     *
+     * An entry represents a GENUINELY UNCOMMITTED edit and nothing else. [onWeightTextChange]
+     * is the only writer of new entries (updated on every valid edit, removed on empty/invalid
+     * text); [load] prunes entries for sets that no longer exist. Every reader — the debounced
+     * commit, the finish/exit flush, and the kg/lb transition ([applyWeightUnit]) — prefers this
+     * exact value over re-parsing the display-rounded buffer text, so a unit transition never
+     * bakes display rounding into a persisted value and a debounce job firing after the
+     * transition persists the kilograms typed in the OLD unit.
+     *
+     * Lifecycle close (Task 6 final corrective pass): an entry is RETIRED as soon as its edit is
+     * no longer pending — a successful text commit removes the entry it committed (only when it
+     * is still that same edit — see [PendingWeightEdit.version]), the weight stepper removes it
+     * when its write succeeds (the stepper absorbs the buffer as its base), and a successful
+     * finish/exit flush clears everything (every buffer has been written through). A FAILED
+     * commit or flush keeps the entries: the user's edit is never silently discarded.
      */
-    private val pendingWeightKg = mutableMapOf<String, Double>()
+    private val pendingWeightKg = mutableMapOf<String, PendingWeightEdit>()
+
+    /**
+     * Monotonic edit-identity counter for [pendingWeightKg] (Task 6 final corrective pass).
+     * Only touched from the main dispatcher — [onWeightTextChange] runs on the caller (main)
+     * thread and every coroutine here lives in [viewModelScope] — so no extra synchronization
+     * is needed beyond [writeMutex].
+     */
+    private var pendingWeightVersion = 0L
 
     /**
      * Serializes every database write. Each field edit is a read-modify-write of one set row, so
@@ -274,8 +290,8 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
      * exactly as the user left them, with their validation state intact).
      */
     private fun convertWeightText(set: WorkoutSetUi, from: WeightUnit, to: WeightUnit): String {
-        pendingWeightKg[set.setId]?.let { pendingKg ->
-            return formatWeightForInput(pendingKg, to)
+        pendingWeightKg[set.setId]?.let { pending ->
+            return formatWeightForInput(pending.canonicalKg, to)
         }
         val stored = set.weightKg
         if (stored != null && set.weightText == formatWeightForInput(stored, from)) {
@@ -562,8 +578,12 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
         // converted or persisted by a unit change.
         val unit = _state.value.weightUnit
         when (val parsed = parseWeightText(value, unit)) {
-            is WeightParse.Valid ->
-                pendingWeightKg[set.setId] = canonicalWeightValue(parsed.value, unit)
+            // Each valid edit gets a FRESH identity (Task 6 final corrective pass): a commit
+            // that finishes afterwards may only retire its OWN entry, never a newer edit's.
+            is WeightParse.Valid -> pendingWeightKg[set.setId] = PendingWeightEdit(
+                version = ++pendingWeightVersion,
+                canonicalKg = canonicalWeightValue(parsed.value, unit),
+            )
             else -> pendingWeightKg.remove(set.setId)
         }
         scheduleCommit(weightKey(set.setId)) { persistWeight(exerciseIndex, setIndex) }
@@ -620,13 +640,42 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
      * Weight stepper: steps the stored value (converted to the display unit), or the entered
      * display-unit value when it parses. [delta] is in the SELECTED DISPLAY UNIT — the screen
      * passes ±[weightStep] (2.5 kg / 5 lb); storage receives the canonical-kilogram result.
+     *
+     * The stepper CONSUMES the set's weight buffer (Task 6 final corrective pass): the entered
+     * text — when it parses — is the stepper's base and the stepped value is persisted at once,
+     * so any debounced text job for this set is cancelled here and the pending canonical entry
+     * is retired when the write succeeds. On success the text buffer is also re-rendered from
+     * the value just persisted, so the field never shows a stale representation of the set's
+     * weight: a later commit, unit transition, or finish/exit flush re-derives from the stored
+     * value instead of resurrecting the absorbed text edit.
      */
     fun adjustWeight(exerciseIndex: Int, setIndex: Int, delta: Double) {
         if (isEditorLocked) return
         val set = setAt(exerciseIndex, setIndex) ?: return
-        val unit = _state.value.weightUnit
-        mutateSet(set.setId, "weight") { row ->
-            val base = stepperBase(row.weightKg, set.weightText, unit) ?: 0.0
+        commitJobs.remove(weightKey(set.setId))?.cancel()
+        mutateSet(
+            set.setId,
+            "weight",
+            onWritten = { saved ->
+                pendingWeightKg.remove(set.setId)
+                updateSetText(exerciseIndex, setIndex) {
+                    it.copy(
+                        // Formatted in the unit current under the write mutex — the same unit
+                        // the transform above just used.
+                        weightText = formatWeightForInput(saved.weightKg, _state.value.weightUnit),
+                        inputError = null,
+                    )
+                }
+            },
+        ) { row ->
+            // Unit AND buffer text are read here — under [writeMutex], together with the row
+            // read-modify-write — so a kg/lb transition queued behind this write can never pair
+            // old-unit buffer text with the new unit (Task 6 corrective pass invariant).
+            val unit = _state.value.weightUnit
+            val currentText = _state.value.exercises
+                .getOrNull(exerciseIndex)?.sets?.getOrNull(setIndex)?.weightText
+                ?: set.weightText
+            val base = stepperBase(row.weightKg, currentText, unit) ?: 0.0
             row.copy(weightKg = canonicalWeightValue((base + delta).coerceAtLeast(0.0), unit))
         }
     }
@@ -786,6 +835,15 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
         writeMutex.unlock()
     }
 
+    /**
+     * Test-only seam (instrumentation): a snapshot of the currently pending canonical kilogram
+     * values, so a test can assert the pending-edit lifecycle directly (retired by a successful
+     * commit or stepper write, kept while an edit is genuinely uncommitted) instead of inferring
+     * it from converged database values.
+     */
+    internal fun pendingWeightKgForTesting(): Map<String, Double> =
+        pendingWeightKg.mapValues { it.value.canonicalKg }
+
     /** Returns from the summary to the (still completed) session for post-completion edits. */
     fun resumeEditing() {
         _state.update { it.copy(showSummary = false) }
@@ -818,14 +876,27 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
         }
     }
 
-    /** Read-modify-write of one set row: the stored row wins over any stale in-memory copy. */
-    private fun mutateSet(setId: String, label: String, transform: (SetEntry) -> SetEntry) {
+    /**
+     * Read-modify-write of one set row: the stored row wins over any stale in-memory copy.
+     * [onWritten] runs after a SUCCESSFUL save and before the reload (Task 6 final corrective
+     * pass) — the weight stepper uses it to retire the consumed pending text edit and
+     * re-render the buffer from the value just persisted. Non-weight mutations (warm-up,
+     * completion) pass nothing: a pending weight edit is still a genuinely uncommitted buffer
+     * and must survive them.
+     */
+    private fun mutateSet(
+        setId: String,
+        label: String,
+        onWritten: ((SetEntry) -> Unit)? = null,
+        transform: (SetEntry) -> SetEntry,
+    ) {
         viewModelScope.launch {
             writeMutex.withLock {
                 try {
                     val row = sessionRepository.getSet(setId)
                         ?: throw IllegalArgumentException("Set no longer exists")
-                    sessionRepository.saveSet(transform(row))
+                    val saved = sessionRepository.saveSet(transform(row))
+                    onWritten?.invoke(saved)
                     reload()
                 } catch (error: Exception) {
                     emitSnackbarEvent("Could not save $label: ${error.message ?: "unknown error"}")
@@ -869,6 +940,11 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
      * whose value actually changes are written, so untouched sets keep their timestamps. Must be
      * called while holding [writeMutex]; stored rows are re-read so a stale in-memory copy never
      * wins.
+     *
+     * Pending-weight lifecycle (Task 6 final corrective pass): the flush commits every buffer,
+     * so once ALL writes have succeeded the pending canonical map is cleared — no edit survives
+     * as "pending". A flush that throws mid-way leaves the entries in place: the user stays in
+     * the editor with the buffers intact and a retry re-flushes the exact canonical values.
      */
     private suspend fun flushAllBuffers() {
         val state = _state.value
@@ -901,6 +977,8 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
                 }
             }
         }
+        // Every buffer has now been written through successfully: nothing is pending anymore.
+        pendingWeightKg.clear()
     }
 
     /**
@@ -915,7 +993,8 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
             // captured at entry time (Task 6 corrective pass), never a re-parse of the converted
             // display-rounded text.
             is WeightParse.Valid -> row = row.copy(
-                weightKg = pendingWeightKg[set.setId] ?: canonicalWeightValue(parsed.value, unit),
+                weightKg = pendingWeightKg[set.setId]?.canonicalKg
+                    ?: canonicalWeightValue(parsed.value, unit),
             )
             WeightParse.Empty -> row = row.copy(weightKg = null)
             is WeightParse.Invalid -> throw IllegalStateException(parsed.message)
@@ -1013,13 +1092,25 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
             // corrective pass — the buffer may have been re-rendered through a kg/lb transition),
             // that value wins over re-parsing the display-rounded text, so a debounce job firing
             // AFTER a unit change persists the exact kilograms the user typed in the old unit.
-            is WeightParse.Valid -> persistRow(
-                row.copy(
-                    weightKg = pendingWeightKg[set.setId]
-                        ?: canonicalWeightValue(parsed.value, unit),
-                ),
-                "weight",
-            )
+            is WeightParse.Valid -> {
+                val pending = pendingWeightKg[set.setId]
+                val saved = persistRow(
+                    row.copy(
+                        weightKg = pending?.canonicalKg
+                            ?: canonicalWeightValue(parsed.value, unit),
+                    ),
+                    "weight",
+                )
+                // Lifecycle close (Task 6 final corrective pass): a SUCCESSFUL commit retires
+                // its pending entry, so a later stepper write or flush can never be overridden
+                // by the stale canonical value of an already-committed edit. The entry is only
+                // removed when it is still the one this commit consumed: a newer edit entered
+                // while this job was running owns a newer identity, and its value must survive.
+                // A FAILED commit keeps the entry — the user's edit is never silently lost.
+                if (saved && pending != null && pendingWeightKg[set.setId]?.version == pending.version) {
+                    pendingWeightKg.remove(set.setId)
+                }
+            }
         }
     }
 
@@ -1079,12 +1170,19 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
     /** The stored row for a set — read-modify-write so a stale in-memory copy never wins. */
     private suspend fun rowFor(setId: String): SetEntry? = sessionRepository.getSet(setId)
 
-    private suspend fun persistRow(row: SetEntry, label: String) {
-        try {
+    /**
+     * Persists one set row and reloads. Returns whether the write SUCCEEDED (Task 6 final
+     * corrective pass): the weight commit needs that signal to retire its pending canonical
+     * entry only after a successful save — other callers ignore the result.
+     */
+    private suspend fun persistRow(row: SetEntry, label: String): Boolean {
+        return try {
             sessionRepository.saveSet(row)
             reload()
+            true
         } catch (error: Exception) {
             emitSnackbarEvent("Could not save $label: ${error.message ?: "unknown error"}")
+            false
         }
     }
 
@@ -1233,6 +1331,16 @@ internal fun collectInvalidBuffers(state: ActiveWorkoutUiState): List<InvalidBuf
     }
     return invalid
 }
+
+/**
+ * One VALID, still-uncommitted weight text edit (Task 6 final corrective pass).
+ *
+ * [canonicalKg] is the exact kilogram value the user typed, captured at entry time. [version]
+ * is the per-ViewModel monotonic edit identity assigned when the edit was entered: a commit or
+ * flush may only retire the entry whose version matches the edit it actually committed, so an
+ * older commit finishing after a newer edit can never clear the newer edit's canonical value.
+ */
+private class PendingWeightEdit(val version: Long, val canonicalKg: Double)
 
 /**
  * Maps a stored set row onto its view model, seeding the text buffers from the stored values.
