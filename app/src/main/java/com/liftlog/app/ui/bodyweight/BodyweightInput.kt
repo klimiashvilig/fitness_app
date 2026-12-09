@@ -1,11 +1,14 @@
 package com.liftlog.app.ui.bodyweight
 
+import com.liftlog.app.domain.model.WeightUnit
+import com.liftlog.app.domain.model.canonicalWeightValue
+import com.liftlog.app.domain.model.formatWeightInputValue
+import com.liftlog.app.domain.model.weightUnitLabel
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
-import kotlin.math.abs
 
 /**
  * Bodyweight entry parsing and local-time conversion (Task 5, `LIFTLOG_TASK5_PROMPT.md` §4).
@@ -29,7 +32,11 @@ import kotlin.math.abs
  * (e.g. February 30) are rejected instead of silently rolling over.
  */
 
-/** Weight field result (canonical kg). Mirrors the workout entry parse shape (Task 4). */
+/**
+ * Bodyweight weight field result. [Valid.value] is the CANONICAL kilogram value (Task 6: the
+ * field is edited in the user's display unit and converted here before persistence; storage
+ * stays kilograms, unrounded — ARCHITECTURE.md §5.1).
+ */
 internal sealed interface BodyweightWeightParse {
     data class Valid(val value: Double) : BodyweightWeightParse
 
@@ -41,22 +48,33 @@ internal sealed interface BodyweightWeightParse {
 }
 
 /**
- * Bodyweight weight (canonical kg): a **positive, finite** number — zero, negative, NaN, and
- * infinity are rejected with an actionable message (Task 5 validation boundary; the repository
- * enforces the same rule independently).
+ * Bodyweight weight: a **positive, finite** number in the selected display unit — zero,
+ * negative, NaN, and infinity are rejected with an actionable, unit-labelled message (Task 5
+ * validation boundary; the repository enforces the same rule independently on canonical kg).
+ * A valid parse is converted to canonical kilograms before it leaves this boundary.
  */
-internal fun parseBodyweightWeightText(text: String): BodyweightWeightParse {
+internal fun parseBodyweightWeightText(
+    text: String,
+    unit: WeightUnit = WeightUnit.KG,
+): BodyweightWeightParse {
     val trimmed = text.trim()
     if (trimmed.isEmpty()) return BodyweightWeightParse.Empty
     val value = trimmed.toDoubleOrNull()
-        ?: return BodyweightWeightParse.Invalid("Weight must be a number, e.g. 82.5")
-    if (!value.isFinite()) {
-        return BodyweightWeightParse.Invalid("Weight must be a number, e.g. 82.5")
+    if (value == null || !value.isFinite()) {
+        return BodyweightWeightParse.Invalid(
+            if (unit == WeightUnit.LB) {
+                "Weight must be a number, e.g. 180 or 181.5"
+            } else {
+                "Weight must be a number, e.g. 82.5"
+            },
+        )
     }
     if (value <= 0.0) {
-        return BodyweightWeightParse.Invalid("Weight must be greater than 0 kg")
+        return BodyweightWeightParse.Invalid(
+            "Weight must be greater than 0 ${weightUnitLabel(unit)}",
+        )
     }
-    return BodyweightWeightParse.Valid(value)
+    return BodyweightWeightParse.Valid(canonicalWeightValue(value, unit))
 }
 
 private const val DATE_PATTERN = "yyyy-MM-dd"
@@ -114,14 +132,8 @@ internal fun localDateTimeToUtcMillis(
 }
 
 /**
- * Stored kilogram value rendered for the weight field: no trailing ".0", no unit suffix
- * (stored values stay unrounded — ARCHITECTURE.md §5.1).
+ * Stored kilogram value rendered for the weight field in the selected display unit: converted,
+ * no trailing ".0", no unit suffix (stored values stay unrounded — ARCHITECTURE.md §5.1).
  */
-internal fun formatBodyweightForInput(kg: Double): String {
-    val rounded = Math.round(kg * 100) / 100.0
-    return if (abs(rounded - Math.round(rounded)) < 1e-9) {
-        Math.round(rounded).toString()
-    } else {
-        rounded.toString()
-    }
-}
+internal fun formatBodyweightForInput(kg: Double, unit: WeightUnit = WeightUnit.KG): String =
+    formatWeightInputValue(kg, unit)

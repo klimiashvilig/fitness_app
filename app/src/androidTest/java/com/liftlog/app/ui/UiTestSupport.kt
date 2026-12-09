@@ -13,8 +13,10 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
+import androidx.lifecycle.viewModelScope
 import androidx.test.platform.app.InstrumentationRegistry
 import com.liftlog.app.LiftLogApp
+import kotlinx.coroutines.cancel
 
 /**
  * Shared helpers for the Task 3 Compose UI tests.
@@ -120,3 +122,29 @@ internal fun ComposeTestRule.scrollUntilVisible(tag: String, containerTag: Strin
 /** The test container wired into the running app (replaced per UI test class). */
 internal fun liftLogAppUnderTest(): LiftLogApp =
     InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as LiftLogApp
+/**
+ * Registry for ViewModels constructed MANUALLY by a test (instead of through a
+ * ViewModelProvider). The Android framework only clears provider-managed ViewModels —
+ * a manually constructed [androidx.lifecycle.ViewModel] is never cleared, so its
+ * `viewModelScope` coroutines (debounced weight commits, `load`/`reload` database reads,
+ * exit-lock polling) keep running after the test ends and even after the test class's
+ * harness database is deleted in `@AfterClass`. An orphaned coroutine then queries a
+ * deleted database file and the resulting uncaught exception is attributed to whatever
+ * LATER test class happens to be running (surfaced in Task 6 as a spurious
+ * "no such table: exercises" failure in Task6UiTest after Task 5 classes ran first).
+ *
+ * Every manually constructed ViewModel must be created through [create] and released from
+ * an `@After` method via [releaseAll], which cancels its scope while its harness database
+ * is still alive.
+ */
+internal class ManualViewModelRegistry {
+    private val viewModels = mutableListOf<androidx.lifecycle.ViewModel>()
+
+    fun <T : androidx.lifecycle.ViewModel> create(factory: () -> T): T =
+        factory().also { viewModels += it }
+
+    fun releaseAll() {
+        viewModels.forEach { it.viewModelScope.cancel() }
+        viewModels.clear()
+    }
+}

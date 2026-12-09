@@ -7,6 +7,7 @@ import com.liftlog.app.LiftLogApp
 import com.liftlog.app.data.prefs.SettingsRepository
 import com.liftlog.app.domain.model.AppearancePreference
 import com.liftlog.app.domain.model.VisualStyle
+import com.liftlog.app.domain.model.WeightUnit
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -16,6 +17,8 @@ import kotlinx.coroutines.launch
 data class SettingsUiState(
     val appearance: AppearancePreference = AppearancePreference.SYSTEM,
     val visualStyle: VisualStyle = VisualStyle.MODERN,
+    /** Task 6 (KI-8): kg/lb display preference; kilograms is the default. */
+    val weightUnit: WeightUnit = WeightUnit.KG,
 )
 
 /**
@@ -29,8 +32,13 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
         (application as LiftLogApp).container.settingsRepository
 
     val state: StateFlow<SettingsUiState> =
-        combine(repository.appearance, repository.visualStyle) { appearance, visualStyle ->
-            SettingsUiState(appearance = appearance, visualStyle = visualStyle)
+        combine(repository.appearance, repository.visualStyle, repository.weightUnit) {
+            appearance, visualStyle, weightUnit ->
+            SettingsUiState(
+                appearance = appearance,
+                visualStyle = visualStyle,
+                weightUnit = weightUnit,
+            )
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(SUBSCRIPTION_TIMEOUT_MS),
@@ -43,6 +51,10 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
 
     fun setVisualStyle(value: VisualStyle) {
         viewModelScope.launch { repository.setVisualStyle(value) }
+    }
+
+    fun setWeightUnit(value: WeightUnit) {
+        viewModelScope.launch { repository.setWeightUnit(value) }
     }
 
     private companion object {

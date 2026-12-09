@@ -287,15 +287,24 @@ class Task5UiTest {
             composeRule.onAllNodes(hasTestTag("bodyweight_row_0")).fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.awaitCondition {
-            composeRule.onNodeWithTag("bodyweight_latest").fetchSemanticsNode()
-                .config[androidx.compose.ui.semantics.SemanticsProperties.Text]
-                .any { it.text == "82.5 kg" }
+            // Poll the node list instead of fetching directly: fetchSemanticsNode() throws
+            // (escaping waitUntil) during transient recomposition windows after the sheet
+            // dismisses — observed once on the API 31 emulator. Same assertion, flake-proof.
+            composeRule.onAllNodes(hasTestTag("bodyweight_latest"))
+                .fetchSemanticsNodes()
+                .any { node ->
+                    node.config[androidx.compose.ui.semantics.SemanticsProperties.Text]
+                        .any { it.text == "82.5 kg" }
+                }
         }
         // One measurement: the difference is "First measurement", never a fake zero.
         composeRule.awaitCondition {
-            composeRule.onNodeWithTag("bodyweight_delta").fetchSemanticsNode()
-                .config[androidx.compose.ui.semantics.SemanticsProperties.Text]
-                .any { it.text == "First measurement" }
+            composeRule.onAllNodes(hasTestTag("bodyweight_delta"))
+                .fetchSemanticsNodes()
+                .any { node ->
+                    node.config[androidx.compose.ui.semantics.SemanticsProperties.Text]
+                        .any { it.text == "First measurement" }
+                }
         }
         val stored = runBlocking { bodyweightRepository().getMeasurements() }.single()
         assertEquals(82.5, stored.weightKg, 0.0)

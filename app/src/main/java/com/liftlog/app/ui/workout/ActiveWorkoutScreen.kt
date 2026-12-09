@@ -65,6 +65,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.liftlog.app.domain.model.WeightUnit
+import com.liftlog.app.domain.model.weightUnitLabel
 import com.liftlog.app.ui.components.BackTopBar
 import com.liftlog.app.ui.components.EmptyState
 import com.liftlog.app.ui.components.ErrorState
@@ -394,6 +396,7 @@ private fun ActiveWorkoutList(
                     index = index,
                     total = state.exercises.size,
                     exercise = exercise,
+                    weightUnit = state.weightUnit,
                     editable = editable,
                     expanded = exercise.sessionExerciseId !in collapsedExercises,
                     onToggle = { onToggleExercise(exercise.sessionExerciseId) },
@@ -496,6 +499,7 @@ private fun ExerciseBlock(
     index: Int,
     total: Int,
     exercise: WorkoutExerciseUi,
+    weightUnit: WeightUnit,
     editable: Boolean,
     expanded: Boolean,
     onToggle: () -> Unit,
@@ -591,7 +595,8 @@ private fun ExerciseBlock(
             ) {
                 Text(
                     text = "Previous (${formatDay(previous.completedAt)}): " +
-                        previous.setSummaries().joinToString(" · ").ifBlank { "no logged values" },
+                        previous.setSummaries(weightUnit).joinToString(" · ")
+                            .ifBlank { "no logged values" },
                     style = MaterialTheme.typography.bodySmall.tabular(),
                     color = colors.textSecondary,
                 )
@@ -624,6 +629,7 @@ private fun ExerciseBlock(
                     exerciseIndex = index,
                     setIndex = setIndex,
                     set = set,
+                    weightUnit = weightUnit,
                     editable = editable,
                     onMoveUp = { onMoveSet(setIndex, -1) },
                     onMoveDown = { onMoveSet(setIndex, 1) },
@@ -680,6 +686,7 @@ private fun SetRow(
     exerciseIndex: Int,
     setIndex: Int,
     set: WorkoutSetUi,
+    weightUnit: WeightUnit,
     editable: Boolean,
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit,
@@ -766,16 +773,17 @@ private fun SetRow(
                     modifier = Modifier.weight(1f),
                     enabled = editable,
                     value = set.weightText,
-                    label = "kg",
+                    label = weightUnitLabel(weightUnit),
                     onValueChange = onWeightText,
                     onCommit = onWeightCommit,
-                    onDecrease = { onAdjustWeight(-WEIGHT_STEP_KG) },
-                    onIncrease = { onAdjustWeight(WEIGHT_STEP_KG) },
+                    onDecrease = { onAdjustWeight(-weightStep(weightUnit)) },
+                    onIncrease = { onAdjustWeight(weightStep(weightUnit)) },
                     keyboardType = KeyboardType.Decimal,
                     fieldTag = "weight_field_${exerciseIndex}_$setIndex",
                     decreaseTag = "weight_dec_${exerciseIndex}_$setIndex",
                     increaseTag = "weight_inc_${exerciseIndex}_$setIndex",
-                    descriptionLabel = "Weight for set ${set.setNumber} in kilograms",
+                    descriptionLabel = "Weight for set ${set.setNumber} in " +
+                        if (weightUnit == WeightUnit.LB) "pounds" else "kilograms",
                     focusManager = focusManager,
                 )
             }

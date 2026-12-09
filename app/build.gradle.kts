@@ -71,6 +71,11 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
 
+    // Task 6 — charts (ARCHITECTURE.md §8; approved Vico compose-android 3.4.0, minSdk 24 verified
+    // from the artifact). Wrapped behind ui/components chart adapters — library details never leak
+    // into domain analytics.
+    implementation(libs.vico.compose.android)
+
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
     implementation(libs.compose.ui.graphics)

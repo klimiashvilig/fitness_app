@@ -1,5 +1,7 @@
 package com.liftlog.app.ui.workout
 
+import com.liftlog.app.domain.model.WeightUnit
+import com.liftlog.app.domain.model.canonicalWeightValue
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -36,10 +38,12 @@ class NumericInputTest {
 
     @Test
     fun stepperPrefersTheStoredValueAndFallsBackToTheTypedOne() {
-        assertEquals(70.0, stepperBase(70.0, "99")!!, 0.0)
-        assertEquals(65.5, stepperBase(null, "65.5")!!, 0.0)
+        // Task 6: the stepper works in the selected display unit — kilograms keeps the
+        // pre-Task-6 behaviour (stored value wins, typed value is the fallback).
+        assertEquals(70.0, stepperBase(70.0, "99", WeightUnit.KG)!!, 0.0)
+        assertEquals(65.5, stepperBase(null, "65.5", WeightUnit.KG)!!, 0.0)
         // Neither stored nor parseable -> the caller applies its own zero fallback.
-        assertNull(stepperBase(null, "nonsense"))
+        assertNull(stepperBase(null, "nonsense", WeightUnit.KG))
     }
 
     @Test
@@ -59,5 +63,42 @@ class NumericInputTest {
         assertEquals("72.5", formatWeightForInput(72.5))
         // Display rounding only: 1/3 kg renders as 0.33 and the stored double is untouched.
         assertEquals("0.33", formatWeightForInput(1.0 / 3))
+    }
+
+    // ---- Task 6: kg/lb display-unit entry (plan §5.5, KI-8) ----
+
+    @Test
+    fun poundEntryParsesInDisplayUnitsAndMessagesCarryTheUnit() {
+        // The parse result is the DISPLAY value; persistence converts with canonicalWeightValue.
+        assertEquals(WeightParse.Valid(155.0), parseWeightText("155", WeightUnit.LB))
+        val invalid = parseWeightText("abc", WeightUnit.LB)
+        assertTrue(invalid is WeightParse.Invalid)
+        assertTrue((invalid as WeightParse.Invalid).message.contains("155"))
+        val negative = parseWeightText("-1", WeightUnit.LB)
+        assertTrue((negative as WeightParse.Invalid).message.contains("lb"))
+        // Kilograms keep the pre-Task-6 messages/behaviour.
+        assertEquals(WeightParse.Valid(70.0), parseWeightText("70", WeightUnit.KG))
+        assertTrue(
+            (parseWeightText("-1", WeightUnit.KG) as WeightParse.Invalid).message.contains("kg"),
+        )
+    }
+
+    @Test
+    fun poundDisplayOfStoredKilogramsUsesTheSharedTwoDecimalPolicy() {
+        // 70 kg = 154.32358... lb → "154.32" at the established input precision.
+        assertEquals("154.32", formatWeightForInput(70.0, WeightUnit.LB))
+        // The stepper base converts the stored kg into the display unit too.
+        assertEquals(154.32, stepperBase(70.0, "", WeightUnit.LB)!!, 0.01)
+    }
+
+    @Test
+    fun poundStepArithmeticRoundTripsBackToCanonicalKilograms() {
+        // 70 kg displayed as 154.32358... lb; the 5 lb step adds ≈ 2.268 kg of load.
+        val base = stepperBase(70.0, "", WeightUnit.LB)!!
+        assertEquals(154.32358, base, 0.001)
+        val newKg = canonicalWeightValue(base + weightStep(WeightUnit.LB), WeightUnit.LB)
+        assertTrue(newKg in 72.26..72.28)
+        assertEquals(2.5, weightStep(WeightUnit.KG), 0.0)
+        assertEquals(5.0, weightStep(WeightUnit.LB), 0.0)
     }
 }

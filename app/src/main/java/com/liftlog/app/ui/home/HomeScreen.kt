@@ -23,7 +23,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.liftlog.app.domain.model.formatKg
+import com.liftlog.app.domain.model.formatWeight
+import com.liftlog.app.domain.model.formatWeightDelta
 import com.liftlog.app.ui.components.SectionCard
 import com.liftlog.app.ui.theme.LiftLogSpacing
 import com.liftlog.app.ui.theme.LocalLiftLogColors
@@ -31,7 +32,6 @@ import com.liftlog.app.ui.theme.tabular
 import com.liftlog.app.ui.workout.formatDuration
 import java.text.DateFormat
 import java.util.Date
-import java.util.Locale
 
 /**
  * Home overview (Task 5, plan §5.1 — deliberately limited): two concise, database-backed,
@@ -203,7 +203,7 @@ private fun BodyweightCard(
                 verticalArrangement = Arrangement.spacedBy(LiftLogSpacing.xxs),
             ) {
                 Text(
-                    text = formatKg(latest.weightKg),
+                    text = formatWeight(latest.weightKg, state.weightUnit),
                     style = MaterialTheme.typography.bodyLarge.tabular(),
                     color = colors.textPrimary,
                 )
@@ -214,7 +214,7 @@ private fun BodyweightCard(
                 )
                 Text(
                     text = if (previous != null && difference != null) {
-                        "${formatDelta(difference)} vs previous measurement"
+                        "${formatWeightDelta(difference, state.weightUnit)} vs previous measurement"
                     } else {
                         "First measurement"
                     },
@@ -226,9 +226,6 @@ private fun BodyweightCard(
         }
     }
 }
-
-/** Signed one-decimal delta: "+0.4 kg" / "-0.3 kg" (plan §8.3 semantics). */
-private fun formatDelta(kg: Double): String = String.format(Locale.ROOT, "%+.1f kg", kg)
 
 private fun formatDateTime(epochMillis: Long): String =
     DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(epochMillis))

@@ -37,7 +37,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.liftlog.app.domain.model.SetEntry
 import com.liftlog.app.domain.model.WorkoutSession
-import com.liftlog.app.domain.model.formatKg
+import com.liftlog.app.domain.model.WeightUnit
+import com.liftlog.app.domain.model.formatWeight
 import com.liftlog.app.domain.model.sessionDurationMillis
 import com.liftlog.app.ui.components.BackTopBar
 import com.liftlog.app.ui.components.EmptyState
@@ -138,7 +139,11 @@ fun SessionDetailScreen(
                     } else {
                         items(state.exercises.size) { index ->
                             val block = state.exercises[index]
-                            ExerciseDetailBlock(index = index, block = block)
+                            ExerciseDetailBlock(
+                                index = index,
+                                block = block,
+                                weightUnit = state.weightUnit,
+                            )
                             HorizontalDivider(color = colors.divider)
                         }
                     }
@@ -273,6 +278,7 @@ private fun SessionHeader(session: WorkoutSession) {
 private fun ExerciseDetailBlock(
     index: Int,
     block: SessionExerciseDetail,
+    weightUnit: WeightUnit,
 ) {
     val colors = LocalLiftLogColors.current
     Column(
@@ -309,7 +315,7 @@ private fun ExerciseDetailBlock(
             )
         }
         block.sets.forEachIndexed { setIndex, set ->
-            SetDetailLine(set = set, tagIndex = "${index}_$setIndex")
+            SetDetailLine(set = set, tagIndex = "${index}_$setIndex", weightUnit = weightUnit)
         }
     }
 }
@@ -320,11 +326,11 @@ private fun ExerciseDetailBlock(
  * completed/incomplete state — never conveyed by color alone (plan §3.5).
  */
 @Composable
-private fun SetDetailLine(set: SetEntry, tagIndex: String) {
+private fun SetDetailLine(set: SetEntry, tagIndex: String, weightUnit: WeightUnit) {
     val colors = LocalLiftLogColors.current
     val line = buildString {
         append(if (set.isWarmup) "Warm-up ${set.setNumber}" else "Set ${set.setNumber}")
-        val weight = set.weightKg?.let { formatKg(it) }
+        val weight = set.weightKg?.let { formatWeight(it, weightUnit) }
         if (weight != null) append(" · $weight")
         if (set.actualReps != null) append(" · ${set.actualReps} reps")
         val min = set.targetRepMin

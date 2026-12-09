@@ -80,3 +80,13 @@ data class SessionDetailDestination(val sessionId: String)
  */
 @Serializable
 data class EditCompletedWorkoutDestination(val sessionId: String)
+
+// ---- Task 6 sub-destination (plan §5.3/§24; ARCHITECTURE.md §4.2 "exercise detail/charts") ----
+
+/**
+ * The exercise-progression chart screen for one exercise (Progress tab → exercise picker).
+ * Like every route here, the exercise id — never in-memory state — is the argument, so the
+ * screen is a plain database read after process death and archived exercises resolve too.
+ */
+@Serializable
+data class ExerciseProgressDestination(val exerciseId: String)

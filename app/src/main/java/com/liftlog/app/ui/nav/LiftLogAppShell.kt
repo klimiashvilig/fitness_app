@@ -28,6 +28,7 @@ import com.liftlog.app.ui.exerciselibrary.ExerciseLibraryScreen
 import com.liftlog.app.ui.history.HistoryScreen
 import com.liftlog.app.ui.history.SessionDetailScreen
 import com.liftlog.app.ui.home.HomeScreen
+import com.liftlog.app.ui.progress.ExerciseProgressScreen
 import com.liftlog.app.ui.progress.ProgressScreen
 import com.liftlog.app.ui.routines.RoutineEditorScreen
 import com.liftlog.app.ui.settings.SettingsScreen
@@ -143,7 +144,20 @@ fun LiftLogAppShell() {
                 )
             }
 
-            composable<ProgressDestination> { ProgressScreen() }
+            composable<ProgressDestination> {
+                ProgressScreen(
+                    onOpenExerciseProgress = { exerciseId, _ ->
+                        navController.navigate(ExerciseProgressDestination(exerciseId))
+                    },
+                )
+            }
+            // Task 6: the exercise-progression chart destination stays under the Progress tab.
+            composable<ExerciseProgressDestination> { entry ->
+                ExerciseProgressScreen(
+                    exerciseId = entry.toRoute<ExerciseProgressDestination>().exerciseId,
+                    onBack = { navController.navigateUp() },
+                )
+            }
 
             // Task 5 history: real completed-session list; the empty state routes to Train.
             composable<HistoryDestination> {
@@ -222,7 +236,8 @@ private fun rememberSelectedTab(destination: NavDestination?): Int {
                 destination.hasRoute<NewRoutineDestination>() ||
                 destination.hasRoute<RoutineEditorDestination>() ||
                 destination.hasRoute<WorkoutDestination>() -> TAB_TRAIN
-            destination.hasRoute<ProgressDestination>() -> TAB_PROGRESS
+            destination.hasRoute<ProgressDestination>() ||
+                destination.hasRoute<ExerciseProgressDestination>() -> TAB_PROGRESS
             // Task 5 history sub-destinations stay under the History tab (KI-10 resolution).
             destination.hasRoute<HistoryDestination>() ||
                 destination.hasRoute<SessionDetailDestination>() ||

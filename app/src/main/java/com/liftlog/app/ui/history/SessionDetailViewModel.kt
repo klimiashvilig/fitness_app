@@ -7,6 +7,7 @@ import com.liftlog.app.LiftLogApp
 import com.liftlog.app.domain.model.Exercise
 import com.liftlog.app.domain.model.SessionExercise
 import com.liftlog.app.domain.model.SetEntry
+import com.liftlog.app.domain.model.WeightUnit
 import com.liftlog.app.domain.model.WorkoutSession
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -33,6 +34,8 @@ data class SessionDetailUiState(
     val isDeleting: Boolean = false,
     /** Set once the deletion succeeded; the screen pops back to History on it. */
     val deleted: Boolean = false,
+    /** kg/lb display preference (Task 6, KI-8): converts set weights for display only. */
+    val weightUnit: WeightUnit = WeightUnit.KG,
 )
 
 /**
@@ -49,9 +52,19 @@ class SessionDetailViewModel(application: Application) : AndroidViewModel(applic
 
     private val sessionRepository = (application as LiftLogApp).container.sessionRepository
     private val exerciseRepository = (application as LiftLogApp).container.exerciseRepository
+    private val settingsRepository = (application as LiftLogApp).container.settingsRepository
 
     private val _state = MutableStateFlow(SessionDetailUiState())
     val state: StateFlow<SessionDetailUiState> = _state.asStateFlow()
+
+    init {
+        // Task 6 (KI-8): display-only unit preference — stored kilograms are never rewritten.
+        viewModelScope.launch {
+            settingsRepository.weightUnit.collect { unit ->
+                _state.update { it.copy(weightUnit = unit) }
+            }
+        }
+    }
 
     fun load(sessionId: String) {
         viewModelScope.launch {

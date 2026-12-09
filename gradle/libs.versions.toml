@@ -25,6 +25,11 @@ sqlite = "2.7.0"
 sqlcipher = "4.21.0"
 # Version-independent KSP (risk R1 first consumer — build verification happens in Task 2).
 ksp = "2.3.15"
+# Task 6 — charts (ARCHITECTURE.md §2.2/§8, approved Stack A): Vico compose-android core artifact.
+# Verified 2026-12-09 from the Maven Central artifact: AAR manifest minSdk 24 (= Stack A minimum),
+# and its org.jetbrains.compose.* dependencies are empty redirect shells aliasing AndroidX Compose
+# (classes.jar = 269 bytes) — no parallel theming stack; the Compose BOM below still wins resolution.
+vico = "3.4.0"
 # Instrumentation-test stack (test-only; AAR minSdk 21 verified from artifacts 2026-12-05).
 androidxTestRunner = "1.7.0"
 androidxTestCore = "1.7.0"
@@ -50,6 +55,9 @@ compose-material-icons-extended = { group = "androidx.compose.material", name = 
 # test-only, never in the app APK).
 compose-ui-test-junit4 = { group = "androidx.compose.ui", name = "ui-test-junit4" }
 kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-android", version.ref = "coroutines" }
+# Task 6 — charts: Vico compose-android core artifact (NOT compose-m3/compose-m2 — those pull the
+# JetBrains CMP Material3 stack; LiftLog themes charts via its own tokens, ARCHITECTURE.md §2.2).
+vico-compose-android = { group = "com.patrykandpatrick.vico", name = "compose-android", version.ref = "vico" }
 kotlinx-serialization-json = { group = "org.jetbrains.kotlinx", name = "kotlinx-serialization-json", version.ref = "serializationJson" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 # Task 2 — persistence (ARCHITECTURE.md §2.2/§5/§9):

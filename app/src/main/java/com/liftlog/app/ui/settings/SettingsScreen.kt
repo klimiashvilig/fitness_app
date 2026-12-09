@@ -29,6 +29,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.liftlog.app.BuildConfig
 import com.liftlog.app.domain.model.AppearancePreference
 import com.liftlog.app.domain.model.VisualStyle
+import com.liftlog.app.domain.model.WeightUnit
 import com.liftlog.app.ui.components.SectionCard
 import com.liftlog.app.ui.theme.LiftLogSpacing
 import com.liftlog.app.ui.theme.LocalLiftLogColors
@@ -38,8 +39,8 @@ import com.liftlog.app.ui.theme.tabular
  * Settings screen (plan §5.5). Task 1 implements the two preference controls that are in
  * scope now — Appearance (System/Light/Dark) and Visual style (Modern/Retro) — persisted
  * via DataStore (ARCHITECTURE.md §4.3). Retro is shown but not selectable until Task 8;
- * Task 3 makes the exercise-library row real; remaining rows are marked with the task
- * that delivers them.
+ * Task 3 makes the exercise-library row real; Task 6 makes the weight-units control real
+ * (resolves KI-8); remaining rows are marked with the task that delivers them.
  */
 @Composable
 fun SettingsScreen(
@@ -119,9 +120,29 @@ fun SettingsScreen(
             }
 
             item {
+                SectionCard(title = "Weight units") {
+                    Row(horizontalArrangement = Arrangement.spacedBy(LiftLogSpacing.xs)) {
+                        AppearanceChoice(
+                            label = "Kilograms (kg)",
+                            selected = state.weightUnit == WeightUnit.KG,
+                            onClick = { viewModel.setWeightUnit(WeightUnit.KG) },
+                        )
+                        AppearanceChoice(
+                            label = "Pounds (lb)",
+                            selected = state.weightUnit == WeightUnit.LB,
+                            onClick = { viewModel.setWeightUnit(WeightUnit.LB) },
+                        )
+                    }
+                    Caption(
+                        "Weights are always stored in kilograms; pounds are converted for display " +
+                            "and entry only. Switching units never changes a logged value."
+                    )
+                }
+            }
+
+            item {
                 SectionCard(title = "More settings") {
                     NavigationRow("Exercise library", onClick = onOpenExerciseLibrary)
-                    FutureRow("Weight units (kg / lb)", "Task 5")
                     FutureRow("App lock & biometrics", "Task 7")
                     FutureRow("Backup & restore (.fitlog)", "Task 7")
                     FutureRow("Data export (JSON / CSV)", "Task 7")

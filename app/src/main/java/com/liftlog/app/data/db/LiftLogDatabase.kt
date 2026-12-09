@@ -3,6 +3,7 @@ package com.liftlog.app.data.db
 import androidx.room.Database
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
+import com.liftlog.app.data.db.dao.AnalyticsDao
 import com.liftlog.app.data.db.dao.BodyweightDao
 import com.liftlog.app.data.db.dao.ExerciseDao
 import com.liftlog.app.data.db.dao.RoutineDao
@@ -51,6 +52,9 @@ abstract class LiftLogDatabase : RoomDatabase() {
     abstract fun sessionDao(): SessionDao
 
     abstract fun bodyweightDao(): BodyweightDao
+
+    /** Task 6 — read-only analytics projections (charts/records); no schema impact (§8). */
+    abstract fun analyticsDao(): AnalyticsDao
 
     companion object {
         /**

@@ -1,6 +1,9 @@
 package com.liftlog.app.ui.workout
 
-import kotlin.math.abs
+import com.liftlog.app.domain.model.WeightUnit
+import com.liftlog.app.domain.model.canonicalWeightValue
+import com.liftlog.app.domain.model.formatWeightInputValue
+import com.liftlog.app.domain.model.weightUnitLabel
 
 /**
  * Parsing for the active-workout numeric entry fields (Task 4 §5.4/§5.6).
@@ -10,7 +13,11 @@ import kotlin.math.abs
  * last valid stored value, so parsing is tri-state rather than a nullable `toDoubleOrNull`.
  * Pure Kotlin → JVM-unit-testable (ARCHITECTURE.md §16.1).
  */
-/** Weight field result (canonical kg). Separate types keep each `when` exhaustive and typed. */
+/**
+ * Weight field result (display-unit value; separate types keep each `when` exhaustive and
+ * typed). The value is in the user's selected display unit ([WeightUnit]) — Task 6 — and is
+ * converted to canonical kilograms only when it is persisted ([canonicalWeightValue]).
+ */
 internal sealed interface WeightParse {
     data class Valid(val value: Double) : WeightParse
 
@@ -32,14 +39,24 @@ internal sealed interface IntParse {
     data class Invalid(val message: String) : IntParse
 }
 
-/** Weight (canonical kg): decimals allowed, non-negative (§5.1). */
-internal fun parseWeightText(text: String): WeightParse {
+/**
+ * Weight field in the user's display unit (Task 6, KI-8): decimals allowed, non-negative
+ * (§5.1). [WeightParse.Valid.value] is a DISPLAY-unit value; persistence converts it with
+ * [canonicalWeightValue]. Validation messages carry the selected unit's label.
+ */
+internal fun parseWeightText(text: String, unit: WeightUnit = WeightUnit.KG): WeightParse {
     val trimmed = text.trim()
     if (trimmed.isEmpty()) return WeightParse.Empty
     val value = trimmed.toDoubleOrNull()
-        ?: return WeightParse.Invalid("Weight must be a number, e.g. 70 or 72.5")
+        ?: return WeightParse.Invalid(
+            if (unit == WeightUnit.LB) {
+                "Weight must be a number, e.g. 155 or 160.5"
+            } else {
+                "Weight must be a number, e.g. 70 or 72.5"
+            },
+        )
     if (value.isNaN() || value.isInfinite() || value < 0) {
-        return WeightParse.Invalid("Weight must be 0 kg or more")
+        return WeightParse.Invalid("Weight must be 0 ${weightUnitLabel(unit)} or more")
     }
     return WeightParse.Valid(value)
 }
@@ -54,15 +71,25 @@ internal fun parseIntText(text: String, label: String): IntParse {
     return IntParse.Valid(value)
 }
 
-/** Stepper base value: the stored value when present, otherwise the entered one. */
-internal fun stepperBase(stored: Double?, text: String): Double? {
-    if (stored != null) return stored
-    val parsed = parseWeightText(text)
+/**
+ * Stepper base value in the DISPLAY unit: the stored value converted for display when
+ * present, otherwise the entered (display-unit) text.
+ */
+internal fun stepperBase(storedKg: Double?, text: String, unit: WeightUnit): Double? {
+    if (storedKg != null) return com.liftlog.app.domain.model.displayWeightValue(storedKg, unit)
+    val parsed = parseWeightText(text, unit)
     return if (parsed is WeightParse.Valid) parsed.value else null
 }
 
+/** Weight step in the selected display unit: 2.5 kg / 5 lb (smallest common plate increment). */
+internal fun weightStep(unit: WeightUnit): Double =
+    if (unit == WeightUnit.LB) WEIGHT_STEP_LB else WEIGHT_STEP_KG
+
 /** Weight step increment in kilograms (2.5 kg — the smallest common plate increment). */
 internal const val WEIGHT_STEP_KG = 2.5
+
+/** Weight step increment in pounds (Task 6: the display-unit analogue of the 2.5 kg step). */
+internal const val WEIGHT_STEP_LB = 5.0
 
 /** Reps step increment. */
 internal const val REPS_STEP = 1
@@ -89,15 +116,10 @@ internal fun formatDuration(millis: Long?): String {
 }
 
 /**
- * Stored kilogram value rendered for an input field: no trailing ".0", no unit suffix, and no
- * extra rounding beyond one decimal (stored values stay unrounded — ARCHITECTURE.md §5.1).
+ * Stored kilogram value rendered for an input field in the selected display unit: converted,
+ * no trailing ".0", no unit suffix, and no extra rounding beyond the established two-decimal
+ * input precision (stored values stay unrounded — ARCHITECTURE.md §5.1). Delegates to the one
+ * shared formatting implementation ([formatWeightInputValue]) — no ad hoc conversions here.
  */
-internal fun formatWeightForInput(kg: Double?): String {
-    if (kg == null) return ""
-    val rounded = Math.round(kg * 100) / 100.0
-    return if (abs(rounded - Math.round(rounded)) < 1e-9) {
-        Math.round(rounded).toString()
-    } else {
-        rounded.toString()
-    }
-}
+internal fun formatWeightForInput(kg: Double?, unit: WeightUnit = WeightUnit.KG): String =
+    kg?.let { formatWeightInputValue(it, unit) }.orEmpty()

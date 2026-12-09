@@ -7,9 +7,11 @@ import com.liftlog.app.data.db.LiftLogDatabase
 import com.liftlog.app.data.db.LiftLogDatabaseFactory
 import com.liftlog.app.data.prefs.SettingsRepository
 import com.liftlog.app.data.prefs.settingsDataStore
+import com.liftlog.app.data.repo.AnalyticsRepository
 import com.liftlog.app.data.repo.BodyweightRepository
 import com.liftlog.app.data.repo.ExerciseRepository
 import com.liftlog.app.data.repo.RoutineRepository
+import com.liftlog.app.data.repo.RoomAnalyticsRepository
 import com.liftlog.app.data.repo.RoomBodyweightRepository
 import com.liftlog.app.data.repo.RoomExerciseRepository
 import com.liftlog.app.data.repo.RoomRoutineRepository
@@ -98,5 +100,10 @@ class AppContainer(
 
     val bodyweightRepository: BodyweightRepository by lazy {
         RoomBodyweightRepository(database.bodyweightDao())
+    }
+
+    /** Task 6 — read-only analytics projections for charts/records (ARCHITECTURE.md §6/§8). */
+    val analyticsRepository: AnalyticsRepository by lazy {
+        RoomAnalyticsRepository(database.analyticsDao())
     }
 }

@@ -25,6 +25,7 @@ import com.liftlog.app.ui.workout.ActiveWorkoutViewModel
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.runBlocking
+import org.junit.After
 import org.junit.AfterClass
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -77,6 +78,14 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class Task5ExitLockUiTest {
 
+    private val vmRegistry = ManualViewModelRegistry()
+
+    /** Cancels any manually created ViewModel's scope while the harness DB still exists. */
+    @After
+    fun releaseManuallyCreatedViewModels() {
+        vmRegistry.releaseAll()
+    }
+
     @get:Rule
     val composeRule = createAndroidComposeRule<DebugTestHostActivity>()
 
@@ -113,7 +122,7 @@ class Task5ExitLockUiTest {
         val exercise = saveExercise("T5Lock Active ${uid()}")
         val session = seedActiveSession(exercise.exerciseId)
 
-        val vm = ActiveWorkoutViewModel(liftLogAppUnderTest())
+        val vm = vmRegistry.create { ActiveWorkoutViewModel(liftLogAppUnderTest()) }
         val exited = AtomicBoolean(false)
         composeRule.setContent {
             ActiveWorkoutScreen(
@@ -222,7 +231,7 @@ class Task5ExitLockUiTest {
         val session = seedCompletedSession(exercise.exerciseId)
         val set = singleSet(session.sessionId)
 
-        val vm = ActiveWorkoutViewModel(liftLogAppUnderTest())
+        val vm = vmRegistry.create { ActiveWorkoutViewModel(liftLogAppUnderTest()) }
         val exited = AtomicBoolean(false)
         composeRule.setContent {
             ActiveWorkoutScreen(

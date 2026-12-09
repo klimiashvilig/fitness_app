@@ -7,6 +7,7 @@ import com.liftlog.app.LiftLogApp
 import com.liftlog.app.domain.analytics.BodyweightAnalytics
 import com.liftlog.app.domain.model.BodyweightMeasurement
 import com.liftlog.app.domain.model.CompletedSessionSummary
+import com.liftlog.app.domain.model.WeightUnit
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -28,6 +29,8 @@ data class HomeUiState(
     val latestAndPrevious: Pair<BodyweightMeasurement, BodyweightMeasurement?>? = null,
     val bodyweightDifferenceKg: Double? = null,
     val errorMessage: String? = null,
+    /** kg/lb display preference (Task 6, KI-8): converts the bodyweight summary for display only. */
+    val weightUnit: WeightUnit = WeightUnit.KG,
 )
 
 /**
@@ -39,6 +42,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     private val sessionRepository = (application as LiftLogApp).container.sessionRepository
     private val bodyweightRepository = (application as LiftLogApp).container.bodyweightRepository
+    private val settingsRepository = (application as LiftLogApp).container.settingsRepository
 
     private val _state = MutableStateFlow(HomeUiState())
     val state: StateFlow<HomeUiState> = _state.asStateFlow()
@@ -47,6 +51,12 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         observe()
+        // Task 6 (KI-8): display-only unit preference — stored kilograms are never rewritten.
+        viewModelScope.launch {
+            settingsRepository.weightUnit.collect { unit ->
+                _state.update { it.copy(weightUnit = unit) }
+            }
+        }
     }
 
     /** Restarts both queries after a load failure (recoverable error state). */

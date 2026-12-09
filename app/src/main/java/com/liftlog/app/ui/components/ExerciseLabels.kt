@@ -4,6 +4,8 @@ import com.liftlog.app.domain.model.Exercise
 import com.liftlog.app.domain.model.ExerciseCategory
 import com.liftlog.app.domain.model.ExerciseType
 import com.liftlog.app.domain.model.WeightConvention
+import com.liftlog.app.domain.model.WeightUnit
+import com.liftlog.app.domain.model.weightUnitLabel
 
 /**
  * User-facing labels for the exercise enums (plan §6.1/§6.2). Shared by the exercise
@@ -64,11 +66,15 @@ internal fun Exercise.isTimedExercise(): Boolean = exerciseType == ExerciseType.
 /**
  * Explicit weight label for the set row, so the dumbbell convention is never ambiguous while
  * training (plan §6.2: "do not mix conventions"). Bodyweight-plus-load means *additional*
- * external load on top of bodyweight, not total system load.
+ * external load on top of bodyweight, not total system load. The unit label reflects the
+ * user's kg/lb preference (Task 6, KI-8) — the stored value stays canonical kilograms.
  */
-internal fun Exercise.weightInputLabel(): String = when {
-    exerciseType == ExerciseType.BODYWEIGHT_PLUS_LOAD -> "Added load (kg)"
-    weightConvention == WeightConvention.PER_ITEM -> "Weight per item (kg)"
-    weightConvention == WeightConvention.COMBINED_TOTAL -> "Total load (kg)"
-    else -> "Weight (kg)"
+internal fun Exercise.weightInputLabel(unit: WeightUnit = WeightUnit.KG): String {
+    val unitLabel = weightUnitLabel(unit)
+    return when {
+        exerciseType == ExerciseType.BODYWEIGHT_PLUS_LOAD -> "Added load ($unitLabel)"
+        weightConvention == WeightConvention.PER_ITEM -> "Weight per item ($unitLabel)"
+        weightConvention == WeightConvention.COMBINED_TOTAL -> "Total load ($unitLabel)"
+        else -> "Weight ($unitLabel)"
+    }
 }

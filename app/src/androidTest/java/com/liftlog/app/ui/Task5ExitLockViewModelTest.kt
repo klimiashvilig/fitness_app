@@ -15,6 +15,7 @@ import com.liftlog.app.ui.workout.ActiveWorkoutViewModel
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.runBlocking
+import org.junit.After
 import org.junit.AfterClass
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -53,6 +54,14 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class Task5ExitLockViewModelTest {
 
+    private val vmRegistry = ManualViewModelRegistry()
+
+    /** Cancels any manually created ViewModel's scope while the harness DB still exists. */
+    @After
+    fun releaseManuallyCreatedViewModels() {
+        vmRegistry.releaseAll()
+    }
+
     companion object {
         private lateinit var harness: TestDatabaseHarness
 
@@ -87,7 +96,7 @@ class Task5ExitLockViewModelTest {
         val session = seedActiveTwoByTwo(exerciseOne.exerciseId, exerciseTwo.exerciseId)
         val before = dbSnapshot(session.sessionId)
 
-        val vm = ActiveWorkoutViewModel(liftLogAppUnderTest())
+        val vm = vmRegistry.create { ActiveWorkoutViewModel(liftLogAppUnderTest()) }
         val exited = AtomicBoolean(false)
         vm.load(session.sessionId)
         awaitVmCondition(vm) { state ->

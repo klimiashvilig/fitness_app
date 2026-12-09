@@ -33,6 +33,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import org.junit.After
 import org.junit.AfterClass
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -78,6 +79,14 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class Task5SnackbarLifecycleTest {
 
+    private val vmRegistry = ManualViewModelRegistry()
+
+    /** Cancels any manually created ViewModel's scope while the harness DB still exists. */
+    @After
+    fun releaseManuallyCreatedViewModels() {
+        vmRegistry.releaseAll()
+    }
+
     @get:Rule
     val composeRule = createAndroidComposeRule<DebugTestHostActivity>()
 
@@ -116,7 +125,7 @@ class Task5SnackbarLifecycleTest {
         seedCompletedHistory(exercise.exerciseId, historyName)
         val session = seedActiveEmptySet(exercise.exerciseId)
 
-        val vm = ActiveWorkoutViewModel(liftLogAppUnderTest())
+        val vm = vmRegistry.create { ActiveWorkoutViewModel(liftLogAppUnderTest()) }
         vm.load(session.sessionId)
         awaitLoaded(vm, session.sessionId)
 
@@ -172,7 +181,7 @@ class Task5SnackbarLifecycleTest {
         val exercise = saveExercise("T5SnackLife B ${uid()}")
         val session = seedActiveEmptySet(exercise.exerciseId)
 
-        val vm = ActiveWorkoutViewModel(liftLogAppUnderTest())
+        val vm = vmRegistry.create { ActiveWorkoutViewModel(liftLogAppUnderTest()) }
         vm.load(session.sessionId)
         awaitLoaded(vm, session.sessionId)
 
@@ -217,7 +226,7 @@ class Task5SnackbarLifecycleTest {
         val exercise = saveExercise("T5SnackLife B2 ${uid()}")
         val session = seedActiveEmptySet(exercise.exerciseId)
 
-        val vm = ActiveWorkoutViewModel(liftLogAppUnderTest())
+        val vm = vmRegistry.create { ActiveWorkoutViewModel(liftLogAppUnderTest()) }
         vm.load(session.sessionId)
         awaitLoaded(vm, session.sessionId)
 
@@ -257,7 +266,7 @@ class Task5SnackbarLifecycleTest {
         val session = seedActiveSession(exercise.exerciseId)
         val set = singleSet(session.sessionId)
 
-        val vm = ActiveWorkoutViewModel(liftLogAppUnderTest())
+        val vm = vmRegistry.create { ActiveWorkoutViewModel(liftLogAppUnderTest()) }
         // A controllable lifecycle owner stands in for the activity's: the screen reads it via
         // LocalLifecycleOwner, so repeatOnLifecycle(STARTED) and collectAsStateWithLifecycle
         // both follow the states driven below.

@@ -21,17 +21,19 @@ data class PreviousPerformance(
     val exerciseId: String,
     val sets: List<SetEntry>,
 ) {
-    /** Per-set history summaries, e.g. "6 reps · 70 kg · target 6–8". Sets with no value at all are skipped. */
-    fun setSummaries(): List<String> = sets.mapNotNull { it.historySummary() }
+    /** Per-set history summaries in the selected display unit, e.g. "6 reps · 70 kg · target 6–8". Sets with no value at all are skipped. */
+    fun setSummaries(unit: WeightUnit = WeightUnit.KG): List<String> =
+        sets.mapNotNull { it.historySummary(unit) }
 }
 
 /**
  * Compact, unit-explicit rendering of one historical set for the history line
  * (tabular numerals are applied by the UI). Returns null when the set carries no
- * displayable value at all.
+ * displayable value at all. [unit] is the display preference (Task 6, KI-8); the stored
+ * kilograms are converted for display only through the shared formatting implementation.
  */
-internal fun SetEntry.historySummary(): String? {
-    val weight = weightKg?.let { formatKg(it) }
+internal fun SetEntry.historySummary(unit: WeightUnit = WeightUnit.KG): String? {
+    val weight = weightKg?.let { formatWeight(it, unit) }
     val reps = actualReps?.toString()
     if (weight == null && reps == null) return null
     return buildString {
@@ -43,10 +45,4 @@ internal fun SetEntry.historySummary(): String? {
         if (min != null && max != null) append(" · target $min–$max")
         if (isWarmup) append(" · warm-up")
     }
-}
-
-/** Canonical-kg display rounding (one decimal, trailing ".0" dropped) — display only (§5.1). */
-internal fun formatKg(kg: Double): String {
-    val rounded = Math.round(kg * 10) / 10.0
-    return if (rounded % 1.0 == 0.0) "${rounded.toInt()} kg" else "$rounded kg"
 }

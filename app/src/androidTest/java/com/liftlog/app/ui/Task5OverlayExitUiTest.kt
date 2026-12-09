@@ -21,6 +21,7 @@ import com.liftlog.app.ui.workout.ActiveWorkoutViewModel
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.runBlocking
+import org.junit.After
 import org.junit.AfterClass
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -66,6 +67,14 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class Task5OverlayExitUiTest {
 
+    private val vmRegistry = ManualViewModelRegistry()
+
+    /** Cancels any manually created ViewModel's scope while the harness DB still exists. */
+    @After
+    fun releaseManuallyCreatedViewModels() {
+        vmRegistry.releaseAll()
+    }
+
     @get:Rule
     val composeRule = createAndroidComposeRule<DebugTestHostActivity>()
 
@@ -102,7 +111,7 @@ class Task5OverlayExitUiTest {
         val exercise = saveExercise("T5Ov Picker ${uid()}")
         val session = seedActiveSession(exercise.exerciseId)
 
-        val vm = ActiveWorkoutViewModel(liftLogAppUnderTest())
+        val vm = vmRegistry.create { ActiveWorkoutViewModel(liftLogAppUnderTest()) }
         val exited = AtomicBoolean(false)
         composeRule.setContent {
             ActiveWorkoutScreen(
@@ -146,7 +155,7 @@ class Task5OverlayExitUiTest {
         val session = seedActiveSession(exercise.exerciseId)
         val title = "Remove ${exercise.name}?"
 
-        val vm = ActiveWorkoutViewModel(liftLogAppUnderTest())
+        val vm = vmRegistry.create { ActiveWorkoutViewModel(liftLogAppUnderTest()) }
         val exited = AtomicBoolean(false)
         composeRule.setContent {
             ActiveWorkoutScreen(
@@ -184,7 +193,7 @@ class Task5OverlayExitUiTest {
         val exercise = saveExercise("T5Ov Details ${uid()}")
         val session = seedActiveSession(exercise.exerciseId)
 
-        val vm = ActiveWorkoutViewModel(liftLogAppUnderTest())
+        val vm = vmRegistry.create { ActiveWorkoutViewModel(liftLogAppUnderTest()) }
         val exited = AtomicBoolean(false)
         composeRule.setContent {
             ActiveWorkoutScreen(
@@ -224,7 +233,7 @@ class Task5OverlayExitUiTest {
         val exercise = saveExercise("T5Ov RemSet ${uid()}")
         val session = seedActiveSession(exercise.exerciseId)
 
-        val vm = ActiveWorkoutViewModel(liftLogAppUnderTest())
+        val vm = vmRegistry.create { ActiveWorkoutViewModel(liftLogAppUnderTest()) }
         val exited = AtomicBoolean(false)
         composeRule.setContent {
             ActiveWorkoutScreen(
@@ -268,7 +277,7 @@ class Task5OverlayExitUiTest {
         val second = saveExercise("T5Ov NormB ${uid()}")
         val session = seedActiveSession(first.exerciseId)
 
-        val vm = ActiveWorkoutViewModel(liftLogAppUnderTest())
+        val vm = vmRegistry.create { ActiveWorkoutViewModel(liftLogAppUnderTest()) }
         composeRule.setContent {
             ActiveWorkoutScreen(
                 sessionId = session.sessionId,

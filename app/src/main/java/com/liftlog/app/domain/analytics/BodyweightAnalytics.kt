@@ -3,10 +3,14 @@ package com.liftlog.app.domain.analytics
 import com.liftlog.app.domain.model.BodyweightMeasurement
 
 /**
- * Pure bodyweight summary rules (ARCHITECTURE.md §6/§8.3, plan §8.3 — Task 5 scope).
+ * Pure bodyweight summary rules (ARCHITECTURE.md §6/§8.3, plan §8.3).
  *
- * Task 5 is CRUD + latest/previous summary only; charts, period changes, and the optional
- * rolling average belong to Task 6 and are deliberately not implemented here.
+ * Task 5 implemented the deterministic ordering + latest/previous + latest-minus-previous-
+ * difference part; Task 6 adds the selected-period change for the bodyweight chart
+ * (last − first measurement within the filtered window). The optional seven-day rolling
+ * average is deliberately NOT implemented — rendering it honestly (line breaks on days
+ * without data, never false interpolation) would compromise chart clarity, so it stays a
+ * documented deferred option.
  *
  * Deterministic ordering: newest first by `measured_at`, ties broken by `measurement_id`
  * ascending — the same rule the SQL queries use, mirrored here as a pure function so the
@@ -44,4 +48,22 @@ object BodyweightAnalytics {
         latest: BodyweightMeasurement,
         previous: BodyweightMeasurement?,
     ): Double? = previous?.let { latest.weightKg - it.weightKg }
+
+    /**
+     * Change over a selected period (plan §8.3 / Task 6): **last − first** measurement within
+     * the given (already time-filtered) measurements, ordered by the same deterministic
+     * timestamp rule as the rest of this object. Null for an empty window — an honest "no data
+     * in this period" state, never a fake zero. Single measurement → 0.0 difference within the
+     * window is NOT reported either: with one point there is no period change, so the caller
+     * shows the unavailable state (the same "first measurement" honesty as [differenceKg]).
+     */
+    fun periodChangeKg(measurements: List<BodyweightMeasurement>): Double? {
+        if (measurements.size < 2) return null
+        val ordered = measurements.sortedWith(
+            compareBy<BodyweightMeasurement> { it.measuredAt }.thenBy { it.measurementId },
+        )
+        val first = ordered.first()
+        val last = ordered.last()
+        return last.weightKg - first.weightKg
+    }
 }

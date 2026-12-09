@@ -63,6 +63,39 @@ class BodyweightAnalyticsTest {
         assertNull(BodyweightAnalytics.differenceKg(latest, null))
     }
 
+    // ---- Task 6: selected-period change (plan §8.3 / §24) ----
+
+    @Test
+    fun periodChangeIsLastMinusFirstByTimestampRegardlessOfInputOrder() {
+        // Irregular timestamps in arbitrary order — the period change is still last − first.
+        val change = BodyweightAnalytics.periodChangeKg(
+            listOf(
+                measurement("mid", measuredAt = 3_000L, weightKg = 81.5),
+                measurement("last", measuredAt = 5_000L, weightKg = 82.0),
+                measurement("first", measuredAt = 1_000L, weightKg = 80.0),
+            ),
+        )
+        assertEquals(2.0, change!!, 1e-9)
+        // Decreasing period reports a negative change.
+        val decreased = BodyweightAnalytics.periodChangeKg(
+            listOf(
+                measurement("first", measuredAt = 1_000L, weightKg = 82.0),
+                measurement("last", measuredAt = 5_000L, weightKg = 80.0),
+            ),
+        )
+        assertEquals(-2.0, decreased!!, 1e-9)
+    }
+
+    @Test
+    fun periodChangeNeedsAtLeastTwoMeasurementsAndIsNeverAFakeZero() {
+        assertNull(BodyweightAnalytics.periodChangeKg(emptyList()))
+        assertNull(
+            BodyweightAnalytics.periodChangeKg(
+                listOf(measurement("only", measuredAt = 1_000L, weightKg = 80.0)),
+            ),
+        )
+    }
+
     private fun measurement(id: String, measuredAt: Long, weightKg: Double) = BodyweightMeasurement(
         measurementId = id,
         measuredAt = measuredAt,
