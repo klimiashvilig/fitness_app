@@ -23,8 +23,11 @@ idempotent) and a failed flush restores editability with your text intact. The a
 polish pass (2026-12-08) completed the Task 5 workout-screen UX: transient overlays (exercise
 picker, set-details sheet, removal confirmations) are dismissed as soon as an exit starts, and
 one-shot messages (save errors, blocked-exit validation, "Workout finished") now actually
-present — they are queued through an unbounded event channel collected by a single screen-level
-effect, in order, with no stale replay after navigation (resolves plan KI-11). Progress has a real
+present — they are queued through a single event stream collected by one screen-level effect, in
+order (resolves plan KI-11). The authorized final corrective pass (2026-12-08) then made that
+stream lifecycle-aware: a `replay = 0` SharedFlow with suspending delivery, collected only while
+the workout screen is at least STARTED, so a message emitted while the screen is inactive (e.g.
+after switching tabs) is discarded for good and can never resurface when you come back. Progress has a real
 bodyweight section: add/edit/delete measurements with irregular local date/times preserved at
 millisecond precision, latest-vs-previous difference by timestamp (never insertion order), and
 "first measurement" instead of a fake zero. Home shows the last completed workout and the latest
@@ -291,10 +294,13 @@ app/src/debug/                          # Debug-variant-only host activity (Debu
   and one-shot confirmation snackbars were removed within ~1 frame by the consume-then-show
   `LaunchedEffect` pattern (material3 cancels the suspended `showSnackbar` when the caller is
   cancelled — verified from the library sources), so the messages were effectively invisible to
-  users and tests. The workout screen now queues one-shot events through an unbounded `Channel`
-  exposed as a Flow and collected by ONE screen-level effect: every message presents in order,
-  consecutive messages queue instead of cancelling the first, and buffered events are discarded
-  when the screen's ViewModel clears — no stale replay after navigating away and back.
+  users and tests. The workout screen now queues one-shot events through a `replay = 0`
+  `SharedFlow` (finite buffer with suspending overflow) and collects it inside
+  `repeatOnLifecycle(STARTED)` with ONE screen-level collector: every message presents in order
+  while the screen is active, consecutive messages queue instead of cancelling the first, an
+  over-capacity burst suspends the producer instead of dropping it, and a message emitted while
+  the screen is inactive is discarded for good — no stale resurfacing after navigating away and
+  back (hardened by the Task 5 final corrective pass, 2026-12-08).
 - The database is encrypted at rest with SQLCipher; its 32-byte key is wrapped by an Android
   Keystore AES-256-GCM key and stored (wrapped) in app-private `files/db_key.enc` — never in
   plaintext, never logged (`ARCHITECTURE.md` §9). If the Keystore wrap key is ever lost while a
