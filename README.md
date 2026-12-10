@@ -34,8 +34,7 @@ seconds per set, e.g. planks, wall sits, Spanish squats) is proposed as Task 7, 
 plan §24A and `ARCHITECTURE.md` §20; the proposal (corrected after architecture review,
 2026-12-10) separates three independent dimensions — measurement mode (`measurement_mode`),
 load handling (a new `load_mode`), and weight convention — with `exercise_type` retained only
-as a deprecated legacy classification, and freezes each session's measurement mode in a
-`session_exercises` snapshot so historical sessions are never reinterpreted. The schema stays
+as a deprecated legacy classification, and freezes each session's measurement/load configuration (measurement mode, load mode, and weight convention) in `session_exercises` snapshots so historical sessions are never reinterpreted. The schema stays
 at version 1 until the task ships (KI-9 remains open). The task sequence (7 = timed exercises,
 8 = backup/restore, 9 = final QA) is **proposed and awaits product-owner approval** (D-T7-6).
 
@@ -428,9 +427,10 @@ app/src/debug/                          # Debug-variant-only host activity (Debu
   column in the v1 schema); the set can still be marked complete (plan KI-9). Full duration
   logging is **proposed as Task 7** — a measurement model with three independent dimensions
   (`measurement_mode`, a new `load_mode`, the existing `weight_convention`; `exercise_type`
-  deprecated as a legacy classification) plus first-class duration columns and a
-  `session_exercises` measurement-mode snapshot, via an additive Room v1 → v2 migration
-  (10 new columns + 3 backfills), documented in plan §24A and `ARCHITECTURE.md` §20. It
+  deprecated as a legacy classification) plus first-class duration columns and
+  `session_exercises` measurement/load-configuration snapshots (`measurement_mode`,
+  `load_mode`, `weight_convention`), via an additive Room v1 → v2 migration
+  (12 new columns + 5 backfills), documented in plan §24A and `ARCHITECTURE.md` §20. It
   awaits owner approval and is **not implemented**; the schema remains version 1.
 - `android:allowBackup="false"` + fully-excluding backup/data-extraction rules are already in
   place (`ARCHITECTURE.md` §13); the portable encrypted `.fitlog` backup (Task 8 — proposed
