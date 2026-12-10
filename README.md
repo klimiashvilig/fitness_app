@@ -5,8 +5,9 @@ single-activity MVVM. No account, no cloud, no analytics — you own your data.
 
 **Current state:** Task 7 complete, corrective passes complete, verified (2026-12-10), and
 **formally accepted by the product owner**. A **Task 8 design proposal (documentation-only)
-was prepared 2026-12-10, corrected by a design-correction pass the same day, and awaits owner
-review** — the full backup/restore/export/app-lock implementation specification is decision-ready
+was prepared 2026-12-10, corrected by a design-correction pass the same day, corrected again by
+a design-correction FOLLOW-UP pass the same day, and awaits owner review** — the full
+backup/restore/export/app-lock implementation specification is decision-ready
 (plan §25; `ARCHITECTURE.md` §10–§15). The correction pass resolved five reviewed findings: the
 legacy v1 payload compatibility analysis (two normal-flow anomaly classes preserved verbatim with
 mandatory disclosure — `ARCHITECTURE.md` §11.2.2.1), bounded-memory backup/restore pipelines with
@@ -14,12 +15,27 @@ a byte-counted 64 MiB import ceiling (§11.3/§11.4), graph-aware merge semantic
 immutable session-exercise snapshots (§11.4.2), a seventh CSV export
 (`liftlog_session_exercises.csv`) so the exports cover every Room record (§12), and the corrected
 Bouncy Castle memory-ceiling setting (`org.bouncycastle.argon2.max_memory_exp = 18` = 256 MiB,
-artifact-verified, §11.6) — but **Task 8 implementation has NOT started and is NOT authorized**.
-Open owner decisions: **D-T7-5** (the `.fitlog` v2 payload policy — PROPOSED with the Option A′
-recommendation, including the corrected v1 upgrade rule: legacy `TIMED` exercises import as
-`DURATION` with NULL durations, matching the shipped migration, and the §11.2.2.1 legacy-anomaly
-limitations the owner must acknowledge), **D-T8-1** (passphrase minimum-length policy — 12
-Unicode code points recommended), **D-T8-2** (JSON export importability — recommended export-only),
+artifact-verified, §11.6). The follow-up pass resolved six more: the **v2 backup round-trip
+contradiction** — the shipped migration already produces the L1/L2 anomaly shapes in live v2
+databases and the writer serializes them verbatim, so the recommended option now allows exactly
+those shapes in **both payload versions** with disclosure counts (§11.2.2.1; D-T7-5 revised, still
+PROPOSED); a **bounded import plan** that keeps every cross-record structure on disk (multi-pass
+replay with a disk-backed index and decision log — the 64 MiB ceiling stays provisional until the
+API 24 near-limit heap measurement, §11.4.3); **stage-file concurrency safety** via an
+application-wide backup/restore operation mutex acquired before the stale-stage sweep (§11.3);
+the **writer write-mutex claim corrected** (the codebase's only mutex is the workout screen's
+private ViewModel lock — the single consistent SQLite read transaction is the entire snapshot
+guarantee, §11.3); **full-restore preference failure semantics** (preferences applied after the DB
+commit with honest partial reporting — no cross-store atomicity, §11.4.1); seven mandatory
+round-trip regression scenarios (§11.4.4); and current-status corrections (Task 7 implemented and
+accepted; schema version 2 throughout). **Task 8 implementation has NOT started and is NOT
+authorized**.
+Open owner decisions: **D-T7-5** (the `.fitlog` v2 payload policy — PROPOSED with the dual-version
+anomaly-allowance recommendation, including the corrected v1 upgrade rule: legacy `TIMED`
+exercises import as `DURATION` with NULL durations, matching the shipped migration, and the
+§11.2.2.1 legacy-anomaly limitations the owner must acknowledge), **D-T8-1** (passphrase
+minimum-length policy — 12 Unicode code points recommended), **D-T8-2** (JSON export
+importability — recommended export-only),
 and **D-T8-3** (container header length correction: the approved spec's field sizes sum to 42
 bytes, not 40 — arithmetic fix, zero compatibility impact since no `.fitlog` file ever shipped).
 Task sequence (7 = timed exercises, 8 = backup/restore, 9 = final QA) is **approved** (D-T7-6 —
@@ -373,7 +389,7 @@ app/src/main/java/com/liftlog/app/
 │                                       #   seam swaps isolated containers in UI tests); activity
 ├── data/prefs/                         # SettingsRepository (DataStore: appearance, visual style,
 │                                       #   weight units — Task 6)
-├── data/db/                            # LiftLogDatabase (v1), entities, DAOs, LiftLogDatabaseFactory
+├── data/db/                            # LiftLogDatabase (v2), entities, DAOs, LiftLogDatabaseFactory
 │                                       #   (SQLCipher SupportOpenHelperFactory + safe-open probe),
 │                                       #   DatabaseUnusableException (RecoveryRequired contract),
 │                                       #   SeedExercises (frozen 53-exercise catalog, fixed UUIDs)
@@ -476,8 +492,11 @@ app/src/debug/                          # Debug-variant-only host activity (Debu
   payloads upgrade in memory using the shipped migration's per-`exerciseType` mapping — `TIMED`
   → `DURATION` with NULL durations; the 2026-12-10 correction pass added the §11.2.2.1
   legacy-anomaly rules, bounded-memory pipelines, graph-aware merge, seven CSV exports, and the
-  corrected BC memory-ceiling constant) is **specified and awaiting owner approval (D-T7-5 —
-  PROPOSED)**; the complete Task 8 design is documented in plan §25 and
+  corrected BC memory-ceiling constant; the 2026-12-10 follow-up pass extended the §11.2.2.1
+  anomaly allowance to BOTH payload versions (the writer serializes live migrated databases that
+  already contain those shapes) and added the disk-backed bounded import plan, the backup/restore
+  operation mutex, and the §11.4.4 round-trip regression scenarios) is **specified and awaiting
+  owner approval (D-T7-5 — PROPOSED)**; the complete Task 8 design is documented in plan §25 and
   `ARCHITECTURE.md` §10–§15/§20.6, and implementation is not authorized.
 - Known accessibility finding KI-6 (plan §29): the approved secondary-text token `#737970`
   measures 4.06:1 on the approved background — below WCAG AA 4.5:1 for normal text; a fix is

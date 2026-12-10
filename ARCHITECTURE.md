@@ -12,7 +12,7 @@
 
 Verification legend used throughout:
 
-> **Proposed addendum (2026-12-10, corrected after architecture review and the final load-configuration snapshot review the same day):** §20 contains the timed-exercise architecture proposal (measurement/load measurement model, Room schema v1 → v2 migration, session measurement/load-configuration snapshots, historical semantics, analytics, backup compatibility policy). It is **APPROVED — product-owner decisions D-T7-1, D-T7-2, D-T7-3 (DEFER), D-T7-4, and D-T7-6 approved 2026-12-10 (plan §28; D-T7-5 remains OPEN, a Task 8 decision) — but NOT implemented and Task 7 implementation is not yet authorized** (plan §24A). Everything else in this document remains the approved D2 architecture; the implemented schema is still **version 1**.
+> **Current status of the timed-exercise addendum (updated 2026-12-10 — Task 8 design-correction follow-up):** §20 contains the timed-exercise architecture (measurement/load measurement model, Room schema v1 → v2 migration, session measurement/load-configuration snapshots, historical semantics, analytics, backup compatibility policy). It was approved 2026-12-10 (product-owner decisions D-T7-1, D-T7-2, D-T7-3 (DEFER), D-T7-4, and D-T7-6 — plan §28), then **IMPLEMENTED AND VERIFIED the same day and formally accepted by the product owner** (plan §24A/§24A.10; the two corrective passes are recorded in §7.15/§7.15.1). The implemented schema is **version 2** (`LiftLogDatabase.MIGRATION_1_2`; `app/schemas/.../2.json` committed). What remains a proposal is only the `.fitlog` payload compatibility policy (§11.2/§20.6) — **D-T7-5 is OPEN, a Task 8 decision** — and Task 8 / Task 9 implementation is not authorized.
 
 - ✅ **VERIFIED** — checked against an authoritative source (Maven repository metadata, official docs, or official repository README) on 2026-12-05/06 from the development machine; source noted.
 - ⚠️ **UNVERIFIED / ASSUMPTION** — not yet confirmed; must be confirmed during Task 1/2 setup before the corresponding code is written. Never treat as fact.
@@ -343,7 +343,7 @@ Notes on the schema:
   - Seed rows carry the **fixed UUID literals** documented in `data/db/SeedExercises.kt` (the §5.4 "constant table"), so a `.fitlog` merge can match built-ins by identity.
   - Seed rows carry a fixed `CATALOG_FROZEN_AT` timestamp (2026-12-05T00:00:00Z) so the same built-in has identical metadata on every device (deterministic backups/merges).
   - **Future catalog additions**: append rows with NEW fixed UUIDs (generated once, never reused or altered); existing rows are untouched on the next `ensureCatalogSeeded`. **Future catalog renames** are not applied automatically — a rename is a library-level edit of the existing row (§5.2: renames propagate to history via the live join); re-seeding must never silently rename user-visible rows.
-- **Planned next schema-version bump (design APPROVED 2026-12-10 — not implemented):** Task 7 (timed exercise support, plan §24A) specifies an **additive Room version 1 → 2 migration** — **12 new columns** (`measurement_mode` + `load_mode` + duration target defaults on `exercises`; duration target defaults on `routine_exercises`; the duration record on `set_entries`; the `measurement_mode` + `load_mode` + `weight_convention` **snapshots** on `session_exercises`) plus 5 backfill UPDATEs — with `exercise_type` retained as a deprecated legacy classification. Full design, migration SQL, and compatibility analysis in **§20 (design approved; implementation not yet authorized)**. The schema remains version 1 until that task is authorized and implemented.
+- **Schema-version bump 1 → 2 — IMPLEMENTED AND VERIFIED 2026-12-10 (Task 7, plan §24A; accepted):** the additive migration shipped as `LiftLogDatabase.MIGRATION_1_2` — **12 new columns** (`measurement_mode` + `load_mode` + duration target defaults on `exercises`; duration target defaults on `routine_exercises`; the duration record on `set_entries`; the `measurement_mode` + `load_mode` + `weight_convention` **snapshots** on `session_exercises`) plus 5 backfill UPDATEs — with `exercise_type` retained as a deprecated legacy classification. Full design, migration SQL, and compatibility analysis in **§20 (implemented; §7.15/§7.15.1 record the corrective passes)**. The implemented schema is **version 2**; `app/schemas/.../2.json` is committed. (Historical note: Tasks 2–6 ran on version 1; the §5.4 seeding decision below predates this bump.)
   - Superseded option (kept for history): the earlier draft proposed seeding inside "Migration v1" as explicit INSERTs. That is impossible for an already-created v1 database (no 1→1 migration exists) and the Task 3 authorization requires the schema to stay at v1; the idempotent insert path above satisfies the same determinism goals.
 
 ### 5.5 Predefined library — FROZEN (Task 3, 2026-12-06)
@@ -1063,7 +1063,7 @@ REPS:**
 - An **unknown `exerciseType`** value in a v1 payload is **rejected**, mirroring the migration's deliberate no-`ELSE` fail-loud behavior — the importer never guesses a configuration.
 - The upgrade only fills ABSENT fields with null and derives configuration — it never rewrites or discards a stored value. **However, "preserve every stored v1 value" is NOT unconditionally compatible with v2 validation**: the Task 8 corrective pass (2026-12-10) traced what the pre-Task-7 application could actually persist and found legacy value combinations that survive the configuration mapping but violate the v2 snapshot-keyed rules. The authoritative compatibility analysis, the per-type table, and the required import behavior for anomalous values are in **§11.2.2.1** — read it before implementing any v1 reader.
 
-#### 11.2.2.1 Legacy v1 payload compatibility analysis (CORRECTED 2026-12-10 — Task 8 design-correction pass)
+#### 11.2.2.1 Legacy anomaly compatibility analysis — v1 payloads AND live v2 round-trip (CORRECTED 2026-12-10 — Task 8 design-correction pass; EXTENDED 2026-12-10 follow-up)
 
 The v1 upgrade's configuration mapping (§11.2.2) mirrors `MIGRATION_1_2`, but mapping alone does not prove every stored v1 set satisfies v2 invariants: the pre-Task-7 validation boundary (`Validation.requireSetEntry` at commit `5a0956c`, inspected 2026-12-10) checked only **numeric validity** (weight ≥ 0 or null, reps ≥ 0 or null, target rep range all-or-nothing with min ≤ max, rir 0…10, set number ≥ 1) — it had **no** channel-exclusivity, no load-permission, and no exercise-linkage rules. The Task 8 correction pass therefore traced the actual pre-Task-7 code (exercise editor, active-workout UI, repository boundary, DAO paths, routine defaults, copy/prefill flows, and the `SchemaMigrationTest` v1 fixture) to establish what a v1 payload can legitimately contain.
 
@@ -1085,25 +1085,30 @@ The v1 upgrade's configuration mapping (§11.2.2) mirrors `MIGRATION_1_2`, but m
 
 **Everything else v1 could store is v2-valid**: exercise-level pairings were validated (so every upgraded `(loadMode, weightConvention)` pair satisfies the v2 pair rule), and all numeric/ordering rules were enforced by v1 validation, so weight/reps/target/rir ranges, durations (absent in v1 — any duration field in a "v1" payload is a malformed-file signal, §11.2.2), and enum names are safe. The `SchemaMigrationTest` all-five-types fixture is consistent with this analysis (completion-only TIMED set; no weights on non-loaded sets).
 
-**Resolution strategies evaluated:**
+**V2 round-trip analysis (added by the 2026-12-10 design-correction follow-up — this closes a contradiction in the earlier pass):** the earlier version of this section allowed L1/L2 for **v1-upgraded payloads only** and declared **v2 payloads strict**. That is self-contradictory, because the Task 8 writer serializes the **live schema-v2 database** (§11.3) and that database can already contain exactly the anomalous values:
 
-- **Option A (strict lossless, values preserved under STRICT v2 validation) — not achievable.** L1/L2 values are legitimately storable in v1 but cannot pass the v2 snapshot rules; strict validation would reject files produced by normal v1-era usage. Preserving the values REQUIRES either relaxing validation for the enumerated legacy classes or transforming the data — pure A is impossible without a schema change or history rewrite.
-- **Option B (reject any file containing values that fail v2 validation after upgrade) — safe but punishing.** It would reject backups of users who merely used a TIMED routine slot's rep defaults or reclassified a custom exercise — flows the v1 app itself supported. A rejected file is better than SILENT data loss, but rejecting legitimate history is its own data-integrity failure.
-- **Option C (user-authorized normalization — clear the forbidden fields) — only as an explicitly confirmed alternative, never the default.** Any transformation (e.g. nulling L1 rep targets or L2 weights) permanently loses stored historical values in the imported copy; it is permissible only with a per-record preview, explicit confirmation, and an untouched original backup — and it contradicts the D-T7-1 "never rewrite stored values" principle for the migrated-live-DB equivalence argument below.
-- **Recommended: Option A′ — verbatim preservation with a scoped, disclosed legacy-anomaly allowance.** Import L1/L2 records **verbatim**, exactly mirroring shipped `MIGRATION_1_2` semantics: an imported-from-v1 database then behaves identically to a live migrated v1 database (the rows are readable and analytics-eligible; the v2 edit boundary refuses further snapshot-violating edits to them — a known, owner-accepted Task 7 reality, §20.4). The pre-import summary (§11.4 step 6) must explicitly report the count of legacy-anomalous records ("N legacy records retain values forbidden by the upgraded v2 configuration, preserved verbatim exactly as the database migration would") — never silent. **Every other failure rejects the file before any database write** with per-record diagnostics: any non-snapshot rule violation (numeric, range, ordering, FK, duplicate, enum, length, timestamp), and specifically `actualReps` on a `DURATION`-snapshot set and ANY duration value in a v1 payload (no legitimate v1 provenance). **v2 payloads remain strict**: any snapshot-rule violation rejects the file outright — a v2 writer can only produce L1/L2 shapes through a bug, and silent tolerance would hide it.
+- **What anomalous values can exist in a live schema-v2 database after the shipped migration:** exactly the two enumerated shapes. `MIGRATION_1_2` backfills the session-exercise snapshots from the (post-mapping / post-reclassification) exercise rows but **never clears a stored set value** — so (L1) TIMED session exercises keep their `target_rep_min`/`target_rep_max` under the new `DURATION` snapshot, and (L2) sets of custom exercises reclassified to a non-loaded type keep their `weight_kg` under the new `BODYWEIGHT_ONLY`/`NO_EXTERNAL_LOAD` snapshot. The current repository validation boundary (`requireSetEntryForSnapshot`) prevents NEW writes of these shapes, but no code path ever rewrites or clears the existing migrated rows — they persist in live databases indefinitely. (v1 repository-boundary junk — e.g. `weightKg` on a `REP_ONLY` set with no UI path — collapses into the same L2 class after the snapshot derivation; no THIRD anomaly class exists, because every other v1-storable value satisfied v1 numeric/ordering/enum validation, which v2 also enforces.)
+- **What the v2 writer serializes:** every row verbatim. The Task 8 design specifies **NO transformation or filtering** anywhere in the writer pipeline (§11.3) — the writer must not assume one exists, because none is specified. The v2 writer can therefore legitimately emit L1 and L2 records from an ordinary migrated database.
+- **Consequence:** a strict-v2 reader would reject a backup that the same application's own writer produced from its own database. "v2 payloads are strict" cannot be claimed while the writer can legitimately emit values the reader rejects.
 
-**Import behavior by combination (decision-ready rules for Task 8):**
+**Resolution strategies evaluated (2026-12-10 follow-up — the v2 round-trip is now part of every option):**
 
-| Upgraded set content | Behavior |
+- **Option A — narrow compatibility allowance for BOTH payload versions (RECOMMENDED).** Permit the **exact enumerated L1/L2 shapes** in both v1-upgraded AND v2 payloads — and nothing else: (a) `targetRepMin`/`targetRepMax` present on a `DURATION`-snapshot set (L1); (b) `weightKg` present on a `BODYWEIGHT_ONLY`/`NO_EXTERNAL_LOAD`-snapshot set (L2). Values are preserved **verbatim** on import and on export (byte-for-byte round-trip, §11.4.4 regression scenarios); their counts are disclosed in the pre-import summary for both payload versions; **every other violation rejects the file** (numeric, range, ordering, duplicate-ID, enum, timestamp, FK-closure, and all other snapshot rules — including `actualReps` under a `DURATION` snapshot, which has NO legitimate provenance in either version). The v2 allowance is **necessary, not a blanket relaxation**: the current app's own v2 database and writer can contain and emit exactly these values (the shipped, owner-accepted `MIGRATION_1_2` produces them), so the reader must accept what its own writer may produce. Mirroring migration semantics keeps an imported database behaviorally identical to a live migrated one.
+- **Option B — explicit normalization (user-authorized clearing).** The importer requires a **user-visible preview and explicit confirmation before clearing or changing any stored value** (e.g. nulling L1 rep targets or L2 weights); the original backup file is never modified, and the data loss is made explicit and reversible-by-re-import. Less desirable under LiftLog's data-integrity principle: it contradicts the D-T7-1 "existing stored set values are never rewritten" rule that governs the migration, it makes restoring one's OWN history a lossy, confirmation-heavy operation, it forces the user to re-approve a destructive transformation on every import, and it complicates the merge model (conflict outcomes would no longer be identity-preserving). It remains the right choice only if the owner requires zero anomalous rows in every imported database.
+- **Option C — versioned provenance marker / schema change (investigated; NOT introduced here).** Add a persistent per-row anomaly marker (e.g. a `legacy_anomaly` boolean stamped by `MIGRATION_1_2`) so validation can distinguish migrated legacy records from invalid newly created ones and allow only flagged rows. Costs: a new schema migration (v2 → v3) plus `MigrationTestHelper` fixtures; a payload `formatVersion` 2 → 3 change (a fresh D4-class owner approval); a compatibility window in which readers must accept both marked and unmarked payloads; changes across validation, export columns, and every schema-consumer test; and the marker itself becomes mutable stored data with its own drift risk. The benefit is only that the allowance becomes self-describing — the anomaly set is already exactly enumerable without it. Disproportionate for a cosmetic validation mismatch on rows that analytics already handle correctly; **no schema change is introduced by this documentation-only pass**. Recorded for completeness only.
+
+**Import behavior by combination (decision-ready rules for Task 8 — now covering BOTH payload versions):**
+
+| Set content (v1-upgraded or native v2 payload) | Behavior |
 |---|---|
-| Any v2-valid record (the overwhelming majority; every normal-flow combination except L1/L2) | import verbatim |
-| `targetRepMin`/`targetRepMax` present under a `DURATION` snapshot (L1) | import verbatim; counted and disclosed in the pre-import summary |
-| `weightKg` present under a `BODYWEIGHT_ONLY`/`NO_EXTERNAL_LOAD` snapshot (L2) | import verbatim; counted and disclosed (indistinguishable from repository-boundary junk — documented as an accepted limitation of v1 compatibility) |
-| `actualReps` present under a `DURATION` snapshot | ❌ REJECT file — no legitimate v1 provenance; diagnostic names the record |
+| Any v2-valid record (the overwhelming majority) | import verbatim |
+| `targetRepMin`/`targetRepMax` present under a `DURATION` snapshot (L1) | import verbatim; counted and disclosed in the pre-import summary (BOTH payload versions) |
+| `weightKg` present under a `BODYWEIGHT_ONLY`/`NO_EXTERNAL_LOAD` snapshot (L2) | import verbatim; counted and disclosed (BOTH payload versions; in a v1 payload an L2 record is indistinguishable from repository-boundary junk — an accepted limitation) |
+| `actualReps` present under a `DURATION` snapshot | ❌ REJECT file — no legitimate provenance in EITHER version (normal v1 flows never produced `actualReps` on a TIMED set, and the v2 boundary never writes it); diagnostic names the record |
 | any duration field present in a v1 payload | ❌ REJECT file — malformed (the v1 schema has no duration fields) |
-| any other v2-rule violation (ranges, ordering, FK closure, duplicates, enums, lengths, timestamps) | ❌ REJECT file — v1 validation guaranteed these; a violation means a corrupt or non-LiftLog-shaped file |
+| any other v2-rule violation (ranges, ordering, FK closure, duplicates, enums, lengths, timestamps) | ❌ REJECT file — v1 validation guaranteed these for v1 payloads; for v2 payloads these were enforced at write time; a violation means a corrupt, hand-edited, or non-LiftLog-shaped file |
 
-**Known compatibility limitation (must be stated to the owner with D-T7-5):** an imported-from-v1 database can contain rows the v2 edit boundary treats as invalid — exactly like today's live migrated databases. No lossless fix exists without a schema change (a per-row "legacy anomaly" flag) or a lossy transformation (Option C). If the owner prefers zero anomalous rows in imported databases, Option B or C must be chosen instead — an explicit sub-decision inside D-T7-5, not something the importer decides silently.
+**Known compatibility limitation (must be stated to the owner with D-T7-5):** with Option A, BOTH imported-from-v1 databases AND databases restored from v2 backups can contain rows the v2 edit boundary treats as invalid — exactly like today's live migrated databases, which is precisely the equivalence that makes the round-trip work. No lossless fix exists without a schema change (Option C) or a lossy transformation (Option B). If the owner prefers zero anomalous rows in imported databases, Option B must be chosen instead — an explicit sub-decision inside D-T7-5, not something the importer decides silently.
 
 #### 11.2.3 v2 payload — full field specification (authoritative for Task 8 implementation)
 
@@ -1117,9 +1122,12 @@ string (lowercase canonical form). **Required** fields must be present with a va
 optional fields deserialize to null. Unknown fields are rejected (strict decoding) so a v3-shaped
 file can never masquerade as v2. **JSON object member ordering is NOT significant**: every field
 (including `formatVersion`) is identified by name, readers must locate and validate properties
-regardless of position, and no reader or writer may rely on member order (§11.2.1). The v1
-legacy-anomaly rules of §11.2.2.1 apply to v1 payloads only; v2 documents are validated strictly
-against every rule below with no allowances.
+regardless of position, and no reader or writer may rely on member order (§11.2.1). The §11.2.2.1 legacy-anomaly allowance applies to **BOTH payload
+versions**: exactly the two enumerated shapes (L1 — rep targets under a `DURATION` snapshot; L2 —
+weight under a `BODYWEIGHT_ONLY`/`NO_EXTERNAL_LOAD` snapshot) are accepted verbatim with disclosure
+in v1-upgraded AND v2 documents, because the v2 writer serializes live migrated databases that can
+contain them (§11.2.2.1 v2 round-trip analysis). Every OTHER rule below rejects a v2 document the
+same way it rejects a v1 one — there is no blanket v2 relaxation.
 
 Top level: `{ "formatVersion": 2, "app": { "name", "versionName", "versionCode" }, "createdAt": <ISO-8601>, "data": { … } }` — `app`/`createdAt` are informational metadata only (never validated against the local app; a backup from a newer app version is readable).
 
@@ -1185,13 +1193,27 @@ document is written **once**, last, only after everything that can fail has succ
    alone does not help if the DAO first materializes whole tables as lists; the database reads
    themselves must be streaming/chunked, which is what actually bounds memory. Streaming encoder
    and streaming reads are two distinct requirements.)
-   **Actual consistency semantics (corrected — no queueing assumption):** SQLite guarantees the
-   reader sees one consistent snapshot for the whole read transaction (MVCC-style snapshot under
-   WAL, lock-held snapshot under the rollback journal). Whether a concurrent writer *queues*
+   **Actual consistency semantics (corrected AGAIN 2026-12-10 follow-up — the write-mutex claim
+   was wrong):** SQLite guarantees the reader sees one consistent snapshot for the whole read
+   transaction (MVCC-style snapshot under WAL, lock-held snapshot under the rollback journal) —
+   **that single read transaction is the entire consistency guarantee, and it is sufficient**:
+   all seven tables are captured inside ONE read-transaction scope, so they reflect one database
+   point-in-time regardless of any concurrent writer. Whether a concurrent writer *queues*
    behind the reader depends on journal mode and the busy timeout — the design makes no such
-   assumption. Instead, the backup writer takes the app's own workout **write mutex** for the
-   snapshot phase (the same serialization the autosave path already uses, §7.3), so no in-app
-   write can interleave with the capture; the snapshot is torn-free by construction.
+   assumption. The earlier wording claimed the backup writer takes "the app's own workout
+   **write mutex**" so no in-app write can interleave with the capture — **inspected against the
+   actual codebase 2026-12-10, that claim is false**: the only mutex in the app is
+   `ActiveWorkoutViewModel.writeMutex`, a private `kotlinx.coroutines.sync.Mutex` inside ONE UI
+   ViewModel that serializes that screen's debounced field commits and steppers (§7.3). No
+   repository (`SessionRepository`, `RoutineRepository`, `ExerciseRepository`,
+   `BodyweightRepository`), no other ViewModel, and no DAO write path takes it — exercise-library
+   edits, routine edits, bodyweight writes, catalog seeding, and session writes from any other
+   screen are NOT serialized by it, and a ViewModel-scoped mutex could not serialize an
+   application-wide export anyway. The writer must therefore make NO claim that any mutex
+   excludes exercise/routine/bodyweight/other writes, must not hold that mutex, and must not hold
+   it for the duration of a potentially lengthy export. A writer committing mid-export simply
+   yields a backup that is internally consistent as of the read transaction's start — acceptable
+   backup semantics with no app-wide write-exclusion claim.
 2. **Preferences (separate store — NOT transactionally atomic)**: the three portable DataStore
    preferences (`weightUnit`, `appearance`, `visualStyle`) are read **separately** from the
    database transaction — Room and DataStore share no transaction mechanism, and the earlier
@@ -1233,15 +1255,34 @@ document is written **once**, last, only after everything that can fail has succ
 Cancellation: user cancel between phases aborts cleanly (stage files deleted, nothing written or
 the written document deleted/reported); cancel during KDF derivation aborts before any write.
 
-**Stage-file cleanup policy (corrected 2026-12-10 — `finally` is not a crash-safe guarantee):**
-decomposition into stage files means a process kill mid-operation can leave an orphan plaintext
-or ciphertext stage behind — a `finally` block does NOT run after process termination. Two
-layers: (1) normal paths (success, failure, cancellation) delete both stage files; (2) **stale-stage
-sweep**: the START of every backup and every import deletes any leftover `liftlog_backup_stage*`
-/ `liftlog_import_stage*` files in `cacheDir` before doing anything else, so orphans from a killed
-run are cleaned on the next operation without any boot-time machinery. Stage files are always in
-app-private storage (never world-readable, excluded from backup rules, §13) and the OS may clear
-`cacheDir` under storage pressure regardless.
+**Stage-file cleanup AND concurrency policy (corrected 2026-12-10 follow-up — fixed filenames are
+NOT concurrency-safe, and `finally` is not a crash-safe guarantee):** decomposition into stage
+files means a process kill mid-operation can leave an orphan plaintext or ciphertext stage behind
+— a `finally` block does NOT run after process termination. The fixed stage names
+(`cacheDir/liftlog_backup_stage.json` / `.enc` for backups; `liftlog_import_stage*` for imports —
+the decrypted payload, the §11.4.3 index file `liftlog_import_stage_index.idx`, and the
+§11.4.3 decision log `liftlog_import_stage_plan.log`) would also let a SECOND operation sweep or
+overwrite files belonging to an ACTIVE operation. The design serializes the whole backup/restore
+subsystem with one **application-wide backup/restore operation mutex** (a single
+`AppContainer`-scoped `kotlinx.coroutines.sync.Mutex`):
+
+- **Every backup, import, restore, and verify-by-re-read operation acquires the mutex BEFORE the
+  stale-stage sweep and before any staging.** The sweep runs only while holding the mutex, so any
+  file matching the stage patterns at sweep time is by definition an orphan — the sweep can never
+  delete active work, and no boot-time machinery is needed.
+- **Concurrent requests fail fast:** a second operation finding the mutex held is refused
+  immediately with the typed error "Another backup or restore operation is in progress" — it
+  never queues, sweeps, or stages behind the running operation (a queued second passphrase dialog
+  would surprise the user, and a second sweep is exactly the hazard being removed).
+- **Cancellation and normal failure:** the mutex is released in a `finally` on every exit path,
+  after that operation's own stage files are deleted (or the partially written SAF document is
+  reported per step 7).
+- **Process death:** the mutex is process-scoped and dies with the process — no lock file and no
+  stale-lock recovery are needed; orphaned stage files are removed by the next operation's sweep.
+- **CSV/JSON exports** stream straight to SAF with no stage files and do not take the mutex
+  (each file uses its own consistent read transaction, §12).
+
+Stage files are always in app-private storage (never world-readable, excluded from backup rules, §13) and the OS may clear `cacheDir` under storage pressure regardless. Concurrency tests are required in the Task 8 matrix (plan §25.6): a second concurrent backup/import request fails with the typed error while the first is active, its sweep never touches the first operation's stage files, and after a simulated process kill the next operation sweeps the orphans before staging.
 
 ### 11.4 Reader / validation / restore (import safety, plan §11.3, §12.5)
 
@@ -1254,11 +1295,14 @@ before step 8), one specific user-readable error:
    aborts the moment the cumulative count exceeds the limit** — it never trusts a declared or
    queried size. Initial import ceiling: **64 MiB** (reassessed down from 200 MB). Rationale:
    realistic multi-year backups are **< 25 MB** (≈ 150 bytes/set × ~100k sets ≈ 15 MB of JSON),
-   so 64 MiB is already ≈ 2.5× the realistic worst case (≈ 430k sets); on an API 24 device the
-   64 MiB KDF derivation plus the reader's bounded index structures (§step 5) fit comfortably in
-   a minimum-profile heap, which 200 MB could not be shown to. **Raising the ceiling is a Task 8
-   measured gate**: an instrumentation test imports a near-limit synthetic backup on the API 24
-   emulator and records actual peak heap before any increase is documented. A file over the limit
+   so 64 MiB is already ≈ 2.5× the realistic worst case (≈ 430k sets). **The ceiling is
+   PROVISIONAL**: the §11.4.3 design bounds the reader's heap (disk-backed index and decision
+   log — no unrestricted number of in-memory index objects), but NO claim is made that the
+   64 MiB KDF derivation plus the reader already fit comfortably in the API 24 minimum-profile
+   heap. **Both the ceiling and the bounded-heap claim are settled only by the Task 8 measured
+   gate**: an instrumentation test imports a near-limit synthetic backup on the API 24 emulator
+   and records actual peak heap before any increase — or any "fits comfortably" statement — is
+   documented. A file over the limit
    is rejected with "Backup file is too large to import" before anything else is processed.
    **Storage precheck**: before creating any stage file, verify free space in `cacheDir`
    (`StatFs`); unavailable/insufficient storage fails with the typed "storage unavailable" error
@@ -1276,18 +1320,21 @@ before step 8), one specific user-readable error:
    Streaming decryption is distinct from streaming parsing: this phase only moves authenticated
    bytes to the stage file (memory O(fixed cipher buffer)); no JSON is interpreted here.
    Before step 4 the stale-stage sweep (§11.3) has already run.
-5. **Parse + validate the complete payload with a bounded index** (corrected 2026-12-10): strict
+5. **Parse + validate the complete payload — multi-pass streaming with a DISK-BACKED cross-record
+   index** (corrected 2026-12-10 follow-up: the earlier "retain only lightweight per-type ID
+   sets in memory" AND the "complete import plan in memory" wording were mutually contradictory
+   and both unbounded — the full approach is specified in **§11.4.3**): strict
    streaming decoding (§11.2.1 rules — payload `formatVersion` must be 1 or 2, found at any
-   member position); **no full object graph is materialized**. Each record is decoded, validated,
-   and either indexed or discarded: the reader retains only lightweight validation structures —
-   per-type ID sets (duplicate detection), parent-key groupings (FK closure, ordering, snapshot
-   membership), and the small set of cross-record facts needed for the §11.4.2 merge plan — with
-   memory **O(unique IDs + index entries + one record)**, a small fraction of file size, not the
-   old "4–6× payload" parsed-model estimate. Validation mirrors `data/repo/Validation.kt` plus
+   member position); **no full object graph is materialized, and no per-record index or import
+   plan lives in heap**. Records are validated by re-streaming the authenticated stage file from
+   disk; every cross-record fact is resolved through a compact disk-backed index file (§11.4.3
+   pass A/B), so heap stays **O(fixed buffers + one record + one parent group + O(entity-type)
+   counters)** independent of record count. Validation mirrors `data/repo/Validation.kt` plus
    import-only rules: UUID shape, enum membership (exact names), numeric ranges, `loadMode ↔
-   weightConvention` pair rule, snapshot-keyed channel rules (**v2 payloads: strict — any
-   violation rejects the file; v1 payloads: the scoped legacy-anomaly rules of §11.2.2.1 — L1/L2
-   preserved verbatim and counted for disclosure, everything else rejected**), string/notes
+   weightConvention` pair rule, snapshot-keyed channel rules (**the scoped §11.2.2.1
+   legacy-anomaly allowance — the exact enumerated L1/L2 shapes preserved verbatim and counted
+   for disclosure — applies to BOTH payload versions; every other snapshot violation rejects the
+   file in both**), string/notes
    length caps, timestamp sanity (positive `started_at`/`measured_at`, `completed_at ≥
    started_at`, no `started_at` more than 24 h in the future — clock-skew tolerance), ordering
    (session-exercise order and set numbers are 1…n per session exercise), duplicate-ID detection
@@ -1296,14 +1343,15 @@ before step 8), one specific user-readable error:
    routineId` is provenance-only and exempt — it may legitimately dangle), and the
    **single-active-workout file invariant** (§11.4.2: at most one session with `completedAt =
    null` in the payload — the file is untrusted and must not be assumed to obey app invariants).
-   **Staging of the complete validated import**: the validation pass produces a COMPLETE import
-   plan (every insert/update decision for merge mode, or the full replacement set for full
-   restore) in memory before the live database is opened for writing — step 8 is the only phase
-   that touches the live DB, and it applies the already-complete plan in one transaction.
+   **Staging of the complete validated import — on DISK, not in heap** (§11.4.3): the pipeline
+   produces the COMPLETE import plan (every insert/update decision for merge mode, or the full
+   replacement set for full restore) as a disk-backed decision-log file; step 8 is the only
+   phase that touches the live DB, and it streams that decision log in one transaction.
 6. **Pre-restore summary** shown to user: backup date, app version, session count (completed /
    in-progress), set count, exercise count (built-in / custom / archived), routine count,
-   bodyweight count; **for v1 payloads, the §11.2.2.1 legacy-anomaly disclosure** (count of L1/L2
-   records preserved verbatim); for merges, the conflict report (§11.4.2).
+   bodyweight count; **the §11.2.2.1 legacy-anomaly disclosure whenever L1/L2 records are
+   present — in v1-upgraded AND v2 payloads** (count of L1/L2 records preserved verbatim);
+   for merges, the conflict report (§11.4.2).
 7. **Explicit user confirmation** (full restore names the destructive replacement; merge lists
    resolutions applied).
 8. **Apply in ONE DB transaction** (§11.4.1 / §11.4.2); commit only if everything succeeded;
@@ -1333,8 +1381,16 @@ technical errors; exception details are never shown to the user or logged (§15)
   rejects the file), never assumed to obey the app's single-active-workout invariant. A payload
   that passes this check imports its unfinished session as-is and the app's existing resume path
   offers it.
-- Preferences: full restore applies the backup's three portable preferences (replace). `appLockEnabled`
-  is never restored (stays at the device's current value).
+- Preferences: full restore applies the backup's three portable preferences (replace) **after
+  the database transaction commits, as a separate step** — Room and DataStore are separate
+  stores with no shared transaction mechanism, so **no cross-store atomicity exists or is
+  claimed**. If the database commit succeeds but a preference write then fails, the operation is
+  reported honestly as partial — "Workout data restored, but some preferences could not be
+  applied; your current device preferences were kept" — pointing the user at Settings. The
+  database restore is NEVER rolled back because of a preference failure (the workout history is
+  the non-reproducible part; the three preferences are trivially settable), and re-running the
+  restore is idempotent for the preferences step.
+- `appLockEnabled` is never restored (stays at the device's current value).
 - After commit, the reactive flows refresh; the user lands on a consistent dataset with a fresh
   Keystore-wrapped key already independent of the backup (§9 — restore never touches key material).
 
@@ -1419,6 +1475,95 @@ invalid file, rejected at validation (§11.4 step 5), never reaches merge.
 
 Nothing is silently discarded: every incoming record ends in exactly one reported outcome, and
 the pre-apply conflict report shows all of them before the user confirms the resolution set.
+
+#### 11.4.3 Bounded import plan — multi-pass replay with disk-backed index and decision log (added 2026-12-10 follow-up)
+
+The earlier design contradicted itself: §11.4 step 5 claimed the reader "retains only lightweight
+validation structures" with O(unique IDs + index entries + one record) memory, AND required a
+"complete import plan — every insert/update decision or the full replacement set — in memory"
+before the database is opened for writing. Both statements fail the bounded-memory goal: an
+in-memory ID set grows with the record count (a 64 MiB input ceiling does NOT by itself prove an
+unrestricted number of index objects fits in an API 24 heap), and a complete in-memory plan is
+proportional to the entire backup. The corrected design retains in heap only **fixed parse/cipher
+buffers, one record at a time, one parent group at a time, and O(entity-type) counters**; every
+size-proportional structure lives in app-private `cacheDir` temporary storage.
+
+**Chosen approach — multi-pass replay of the already-authenticated stage file with a disk-backed
+index and decision log.** Alternatives considered and rejected: (1) a single-pass fully
+in-memory index — rejected for the heap-growth reason above; (2) re-reading the SAF input per
+pass — rejected: the authenticated plaintext is already on disk, so re-streaming the stage file
+avoids any re-decrypt and any second byte-counting pass; (3) retaining a complete in-memory plan
+object — rejected: that is precisely the contradiction being removed.
+
+The decrypted stage file (§11.4 step 4) is re-streamed from disk by each pass. Heap vs temporary
+storage per phase:
+
+| Phase | Heap retained | Temporary storage (private `cacheDir`) |
+|---|---|---|
+| A — validate + build index | O(fixed parse buffer + one record + running counters) | append-only **index file** (`liftlog_import_stage_index.idx`): one compact fixed-size entry per validated record (entity-type tag, 16-byte raw UUID, parent key, stage-file byte offset); sorted externally by (type, key) |
+| B — cross-record validation | O(fixed buffer + one record + one parent group + counters) | index file only (binary-search lookups) |
+| C — merge resolution + decision log | O(fixed buffer + one record + one parent group) | append-only **decision log** (`liftlog_import_stage_plan.log`): per record, one entry (operation + parent-group key + stage-file offset); per-entity-type outcome counters |
+| D — apply (ONE transaction) | O(fixed buffer + one record) | decision log streamed; writes only through the existing DAOs |
+
+- **Pass A** stream-parses every record, runs all record-LOCAL validations (shape, enums,
+  numerics, ranges, length caps, timestamps, the enumerated §11.2.2.1 anomaly classification and
+  its disclosure count), appends the index entry, and maintains only O(1) running counters —
+  including the record counts for the pre-restore summary and the unfinished-session count (the
+  single-active-workout file invariant is just "unfinished count ≤ 1").
+- **Pass B** resolves every cross-record fact through the sorted index: duplicate IDs (adjacent
+  equal (type, UUID) entries), FK closure (parent presence by binary search — the payload's
+  record ORDER is never trusted, so a child may legitimately reference a parent defined later in
+  the stream), per-parent ordering (set numbers 1…n and session-exercise order 1…n per parent,
+  checked over each parent's sorted child run), and snapshot membership / channel rules (the
+  governing parent snapshot is read from the parent's index entry). Any failure rejects the file
+  before anything else happens.
+- **Pass C** performs graph-aware conflict resolution (§11.4.2) by streaming the payload in index
+  order and resolving each record against the live database through per-primary-key lookups
+  (local rows fetched one-at-a-time or per chunk — never the whole table). Group rules execute
+  one parent group at a time: the merged child collection for ONE session exercise (retained
+  local rows + adopted incoming rows) is validated whole against the exact governing snapshot —
+  heap-bounded by the largest single parent group, which is the natural unit of §11.4.2. Every
+  decision is appended to the decision log; the complete conflict/outcome summary presented
+  before confirmation (step 6; §11.4.2 rule 10) is built from the pass-C counters plus the
+  per-group conflict list — bounded in the common case (zero same-ID conflicts) and read from
+  the decision log, never from heap, if a per-record review is ever added.
+- **Pass D** applies the decision log in **ONE Room transaction** after explicit user
+  confirmation; insert payloads are re-streamed from the stage file by offset, so historical
+  snapshot values and every other stored value are applied byte-for-byte (exact historical
+  preservation). Any failure, cancellation, or process kill leaves the live database unchanged —
+  the SQLite journal rolls back the interrupted transaction on next open. Index and decision-log
+  files are deleted on any terminal outcome; the §11.3 sweep covers process death.
+- **Temp-storage sizing:** worst-case temporary use ≈ 2–3× the decrypted payload size (index +
+  decision log), so the step-1 `cacheDir` free-space precheck requires headroom of **at least
+  3× the incoming decrypted size** before any stage file is created.
+- **Heap-bound statement:** no phase retains every imported entity, the complete import plan, or
+  an unrestricted ID set in heap. The 64 MiB ceiling bounds the temporary FILES; the bounded heap
+  is what the API 24 near-limit instrumentation test must measure (§11.4 step 1 measured gate —
+  the ceiling stays PROVISIONAL until that test records actual peak heap).
+
+#### 11.4.4 Required round-trip regression scenarios (Task 8 test matrix — mirrored in plan §25.5/§25.6)
+
+These scenarios are mandatory. They prove the writer and the reader agree on exactly the
+§11.2.2.1 rule set, so neither can emit a value the other rejects:
+
+1. **v1 → import → v2 export → v2 re-import:** a v1 payload containing L1 and L2 records is
+   imported, exported as v2, and re-imported; every stored value is unchanged at each hop
+   (rep targets, weights, snapshots, timestamps byte-identical).
+2. **Live migrated database round-trip:** a live schema-v2 database containing `MIGRATION_1_2`-
+   produced L1/L2 rows → v2 export → restore on the same or a second installation; the restore
+   succeeds and the values are preserved verbatim.
+3. **v2 payload containing the exact allowed compatibility cases:** a native v2 payload with the
+   enumerated L1/L2 shapes imports verbatim with accurate disclosure counts (under the selected
+   policy — Option A as recommended).
+4. **v2 payload with `actualReps` under a DURATION snapshot:** rejected per the explicitly
+   chosen policy (rejection under the recommended Option A; no legitimate provenance in either
+   version); the diagnostic names the record.
+5. **v1 payload containing duration fields:** rejected (the v1 schema has no duration fields).
+6. **Every other violation:** each remaining snapshot, numeric, ordering, duplicate-ID, enum,
+   timestamp, and FK-closure violation rejects the file in BOTH payload versions.
+7. **Disclosure accuracy:** the pre-import disclosure counts match the records actually
+   preserved verbatim exactly — no under- or over-counting; dependent records counted once
+   (§11.4.2 rule 9).
 
 ### 11.5 Cross-platform implementability
 
@@ -1533,11 +1678,11 @@ AES-GCM alone is NOT a complete security story. The realistic threat surface and
 
 | # | Abuse case / risk | Mitigation (design) | Residual limitation (honest) |
 |---|---|---|---|
-| T1 | Malicious/oversized `.fitlog` forces memory or CPU exhaustion on an API 24 device | Byte-counted limit enforced while reading (SAF sizes untrusted; 64 MiB initial ceiling, §11.4 step 1); KDF ceilings checked BEFORE derivation (step 3); bounded chunked reads + streaming decrypt→stage-file→streaming parse with a lightweight index (O(index + one record) peak heap, §11.3/§11.4); BC `max_memory_exp = 18` (256 MiB) defense in depth (§11.6) | A file just under the ceilings still costs a full 64 MiB/3-pass derivation per attempt; repeated imports are user-initiated only — no background re-read of untrusted files |
+| T1 | Malicious/oversized `.fitlog` forces memory or CPU exhaustion on an API 24 device | Byte-counted limit enforced while reading (SAF sizes untrusted; 64 MiB PROVISIONAL ceiling, §11.4 step 1); KDF ceilings checked BEFORE derivation (step 3); bounded chunked reads + streaming decrypt→stage-file + multi-pass streaming parse with a DISK-BACKED index and decision log — no unrestricted in-memory ID set or import plan (bounded heap, §11.3/§11.4/§11.4.3); BC `max_memory_exp = 18` (256 MiB) defense in depth (§11.6) | A file just under the ceilings still costs a full 64 MiB/3-pass derivation per attempt; repeated imports are user-initiated only — no background re-read of untrusted files; the bounded-heap claim is proven only by the API 24 near-limit instrumentation gate |
 | T2 | Wrong-passphrase or tampered file accepted, or partial state applied | Whole-payload GCM authentication completes before any parse or DB write; single generic error (no oracle); ALL validation precedes the single restore transaction | GCM proves integrity, not provenance — a validly encrypted malicious payload authored by the user's own passphrase is indistinguishable from a legitimate one; record-level validation is the only content defense |
-| T3 | Restore corrupts or half-applies the live dataset | One transaction for delete+insert; SQLite journal rollback on any failure or process kill; wrong passphrase/corruption/invalid records never open the DB for writing | A committed restore is atomic but intentionally destructive — the confirmation dialog is the only guard against a user confirming by mistake |
+| T3 | Restore corrupts or half-applies the live dataset | One transaction for delete+insert; SQLite journal rollback on any failure or process kill; wrong passphrase/corruption/invalid records never open the DB for writing; the three portable preferences are applied AFTER the DB commit as a separate, explicitly non-atomic step with honest partial-failure reporting (§11.4.1) | A committed restore is atomic for the database but intentionally destructive — the confirmation dialog is the only guard against a user confirming by mistake; a post-commit preference failure leaves the database restored and reports the preferences as not applied (no cross-store atomicity exists) |
 | T4 | Passphrase/key material leaks via logs, crashes, or diagnostics | No `Log.*` of passphrases, derived keys, DB keys, decrypted payloads, or workout content anywhere (§15); typed non-technical error messages carry no crypto internals; stack traces never include stage-file contents | JVM has no guaranteed memory zeroing — best-effort array wiping only |
-| T5 | Plaintext backup content lingers on device | Stage files live in app-private `cacheDir`, deleted on every normal path (success, failure, cancellation) plus a **stale-stage sweep at the start of every backup/restore** that removes orphans from a killed run (`finally` alone is not crash-safe, §11.3); no plaintext export is ever written unless the user explicitly performs a JSON export | The OS may retain a killed run's stage file until the next operation's sweep; cacheDir is private and the OS may clear it under storage pressure |
+| T5 | Plaintext backup content lingers on device | Stage files live in app-private `cacheDir`, deleted on every normal path (success, failure, cancellation) plus an **application-wide backup/restore operation mutex acquired before the stale-stage sweep at the start of every backup/restore** — the sweep removes orphans from a killed run without ever touching an active operation's files (`finally` alone is not crash-safe and fixed filenames alone are not concurrency-safe, §11.3); no plaintext export is ever written unless the user explicitly performs a JSON export | The OS may retain a killed run's stage file until the next operation's sweep; cacheDir is private and the OS may clear it under storage pressure |
 | T6 | Malicious payload with valid crypto but pathological content (duplicate IDs, dangling FKs, absurd ranges, ordering violations, huge notes) | Full record-level validation (§11.4 step 5) mirrors `Validation.kt` plus duplicate-ID and FK-closure checks and string length caps before any write | Validation rejects invalid data; it cannot detect "valid but unwanted" data — that is the user's pre-apply review |
 | T7 | App lock mistaken for data protection, or lock-out | D5: UI gating only; never gates keys; disabling rule when no auth method exists; credential fallback; documented recovery story (§10/§10.1) | A forgotten device credential still locks the user out of the UI — by platform design; data recovery paths (§9.2) are unaffected |
 | T8 | Backup exfiltration / unexpected upload | No INTERNET permission at all (§14); files only ever go to the user-chosen SAF document; no background jobs | A user-chosen cloud-synced folder (e.g. a SAF provider pointing at Drive) is the user's own choice — the app neither knows nor controls it |
@@ -1588,8 +1733,8 @@ Task 3 additionally ran a **production-app smoke on both emulators** (installed 
 | 4 Active workout + set logging | Task 3 | §7 lifecycle/autosave/recovery |
 | 5 History + bodyweight | Task 4 | §5 entities, §8.3 |
 | 6 Analytics + charts | Task 5 | §8 aggregation rules, §2 Vico |
-| 7 Timed exercise support (**PLANNED** — plan §24A; §20 design APPROVED 2026-12-10; implementation not yet authorized; renumbered 2026-12-10) | Task 6 + explicit implementation authorization | §20 measurement model / schema v2 / analytics / backup policy |
-| 8 Backup/restore/security/exports (formerly "Task 7") | Approved §11–§13 + Tasks 2–7 (data model stable first — §20 changes it) | §9–§15, §20.6 |
+| 7 Timed exercise support (**IMPLEMENTED AND VERIFIED 2026-12-10; formally accepted**; plan §24A; §20; renumbered 2026-12-10) | Task 6 | §20 measurement model / schema v2 / analytics / backup policy |
+| 8 Backup/restore/security/exports (formerly "Task 7") | Approved §11–§13 + Tasks 2–7 complete (schema v2 is final — §20 shipped) | §9–§15, §20.6 |
 | 9 Refinement + QA + Retro (formerly "Task 8") | Tasks 1–8 | §4 Retro tokens, §16 matrix |
 
 ### Risks register
@@ -1656,6 +1801,7 @@ Everything else in this document is an engineering decision recorded here with r
 | 2026-12-10 | **Task 8 planning pass — documentation-only design specification (baseline `4ebaaec`; Task 7 accepted; NO implementation, no schema change, no dependency added).** The complete Task 8 design is now decision-ready in this document: (§1) **container-header length correction** — the §11.1 field sizes sum to **42 bytes**, not the previously stated 40 (arithmetic error; the 12-byte nonce at offset 30 ends at 42); no `.fitlog` ever shipped, so zero compatibility impact — pending owner ratification as **D-T8-3**. (§2) **v1→v2 payload upgrade corrected** (§11.2.2): the earlier blanket "v1 reads as `measurementMode = REPS`" contradicted the shipped `MIGRATION_1_2` (TIMED → DURATION); the authoritative per-`exerciseType` mapping now applies to payload upgrades, with NULL duration fields for TIMED (never invented) and in-file snapshot derivation — full v2 field spec in §11.2.3 (millisecond ISO-8601 timestamps; strict decoding; built-in-exercise restore rules §11.2.4; portable-preferences scope with `appLockEnabled` excluded). (§3) Versioning made unambiguous (§11.2.1): the container `formatVersion` byte and the payload JSON `formatVersion` are distinct layers with an explicit reader/writer matrix; a future v3 payload keeps the container at `0x01`. (§4) Writer/reader pipelines finalized (§11.3/§11.4): staged private temp files, stream encrypt/decrypt, verify-by-re-read before success, 200 MB guard with memory analysis, full-restore and merge semantics (per-record UUID resolution proven safe; the single-active-workout invariant preserved; conflict report before apply). (§5) **Bouncy Castle DoS-property claims corrected and artifact-verified** (§2.2/§11.6, checked 2026-12-10 against the real `bcprov-jdk15to18-1.87.jar` from Maven Central): the builder enforces a memory ceiling via `org.bouncycastle.argon2.max_memory_exp` (default exponent 24, validated 3…30), but `max_passes`/`max_parallelism` are NOT enforced as configurable ceilings in 1.87 — LiftLog's own reader ceilings are the authoritative t/p guard. (§6) JSON/CSV export specification finalized for Task 7 fields (§12: six CSV files with exact columns incl. duration + snapshot columns; JSON export = payload v2 unencrypted, proposed export-only as D-T8-2). (§7) Android backup/D2D policy re-verified against the official Auto Backup guide (URL + date in §13) — the shipped manifest/XML require no change. (§8) App-lock implementation specification added (§10.1: biometric 1.4.0 re-verified as latest stable on Google Maven, not yet in the version catalog; gating/lifecycle/fallback/anti-lock-out behavior). (§9) Threat/abuse-case table added (§15.1). **D-T7-5 remains PROPOSED — AWAITING PRODUCT OWNER APPROVAL** (decision-ready options + recommendation in plan §28); new open owner items D-T8-1 (passphrase floor), D-T8-2 (JSON export importability), D-T8-3 (header-length ratification) recorded in plan §28. No application code, entity, DAO, repository, schema, test, Gradle, manifest, or UI file was changed. |
 
 | 2026-12-10 | **Task 8 design-correction pass — documentation-only (baseline `f1a61c4`; Task 7 accepted; NO implementation).** Five reviewed findings corrected before owner approval of the Task 8 design. **(1) Legacy v1 payload compatibility (§11.2.2.1, new):** traced the pre-Task-7 code (`5a0956c`) — `requireSetEntry` was numeric-only, the set-row UI hid weight input for non-loaded types and reps input for TIMED, but routine slot defaults offered rep ranges for ANY slot (copied into TIMED sets) and custom exercises were fully re-typeable — proving **two normal-flow anomaly classes (L1: rep targets under a DURATION snapshot; L2: weight under a non-weight load snapshot)** that survive the configuration mapping but fail v2 snapshot validation, and that already exist in live migrated databases via the shipped `MIGRATION_1_2`. Strict lossless Option A is impossible without a schema change; the recommended resolution is **Option A′ — verbatim preservation of L1/L2 with mandatory pre-import disclosure (mirroring migration semantics), strict rejection of every other failure (`actualReps` on DURATION sets, any duration field in a v1 payload, any non-snapshot rule violation); v2 payloads stay strict.** Full per-type table, option comparison (A/B/C), and the owner-facing known limitation recorded in §11.2.2.1 and folded into D-T7-5 (plan §28). **(2) Backup/restore memory made credible (§11.3/§11.4):** streaming the encoder alone does not bound memory if tables are materialized first — the writer now uses keyset-paged reads inside ONE consistent SQLite read transaction (peak heap O(chunk)); the "preferences in the same transaction" claim is corrected (Room and DataStore share no transaction — the preferences snapshot is documented as non-atomic, harmless for three independent UI settings); SQLite snapshot semantics described accurately (no queueing assumption; the app's own write mutex serializes the snapshot phase). The reader counts actual bytes while reading (SAF sizes untrusted) against a **64 MiB initial import ceiling** (reassessed down from 200 MB; raising it is a measured Task 8 gate on API 24); parsing is streaming with a lightweight validation index (O(unique IDs + one record)), not a full object graph; stale-stage-file sweep policy added (`finally` is not crash-safe); `cacheDir` storage precheck specified. **(3) Graph-aware merge (§11.4.2):** per-record UUID resolution rejected as insufficient (FK validity ≠ semantic integrity — same-ID session exercises with different immutable snapshots); resolution is now grouped (routine→slots, session→session-exercises→sets), snapshots preserved exactly, retained/replaced parents validated against the exact governing snapshot, whole-subtree skips, complete merged-graph revalidation, one transaction, non-double-counted reporting, and explicit single-active-workout validation of the UNTRUSTED payload (≤1 unfinished session in file AND in merged result). **(4) Seventh CSV export (§12):** `liftlog_session_exercises.csv` added (the sets CSV could not represent zero-set session exercises and dropped `SessionExercise.notes`); a coverage review now documents that the seven files represent every Room record/field, with preferences documented as a deliberate CSV omission. **(5) Bouncy Castle memory-ceiling exponent corrected (§11.6):** re-verified against the real `bcprov-jdk15to18-1.87-sources.jar` — `withMemoryAsKB` enforces `memory ≤ (1 << exponent)` **KiB**, so the previously specified `max_memory_exp = 21` was a 2 GiB ceiling mislabeled as a guard below the 256 MiB reader ceiling; corrected to **`org.bouncycastle.argon2.max_memory_exp = 18` (262144 KiB = 256 MiB)**, matching LiftLog's own reader ceiling; D4 writer parameters and reader ceilings unchanged. **Format clarification (§11.2.1/§11.2.3):** payload `formatVersion` is a required top-level property; JSON member order is not significant and readers must not rely on field position. D-T7-5, D-T8-1, D-T8-2, D-T8-3 all remain **OPEN — PROPOSED — AWAITING PRODUCT OWNER APPROVAL**; no D1–D5 or Task 7 decision was altered. No application code, entity, DAO, repository, schema, test, Gradle, dependency, manifest, XML, or UI file was changed. |
+| 2026-12-10 | **Task 8 design-correction FOLLOW-UP — documentation-only (baseline `c5d99ea`; Task 7 accepted; NO implementation).** Six reviewed findings resolved in the Task 8 design before owner decisions. **(1) v2 backup round-trip (§11.2.2.1, §11.2.3, §11.4, §20.6):** the earlier pass allowed the L1/L2 legacy anomalies for v1-upgraded payloads but declared v2 payloads strict — contradictory, because the §11.3 writer serializes the LIVE schema-v2 database verbatim (no transformation or filtering is specified) and the shipped `MIGRATION_1_2` already produces L1/L2 rows in live databases (verified: `MIGRATION_1_2` never clears stored rep targets/weights; the current validation boundary never rewrites existing rows). A strict-v2 reader would therefore reject the app's own backups. The design now evaluates **Option A (RECOMMENDED) — the exact enumerated L1/L2 allowance applies to BOTH payload versions, verbatim preservation + disclosure counts, everything else rejects in both (incl. `actualReps` under a DURATION snapshot, which has no legitimate provenance in either version)**, Option B (explicit user-confirmed normalization — rejected as default: contradicts the D-T7-1 never-rewrite principle and makes own-history restore lossy), and Option C (versioned provenance marker / schema v3 — investigated with full migration/payload/compatibility costs; NOT introduced). D-T7-5 updated accordingly and remains **OPEN — PROPOSED**. Seven mandatory round-trip regression scenarios added (§11.4.4; mirrored in plan §25.5/§25.6). **(2) Bounded import plan (§11.4 step 5, new §11.4.3):** the "lightweight in-memory index" AND "complete import plan in memory" statements were mutually contradictory and both unbounded; replaced by a **multi-pass replay of the authenticated stage file with a disk-backed index file and decision log** (heap O(fixed buffers + one record + one parent group + counters); cross-record facts via the sorted on-disk index; graph-aware merge and complete merged-graph validation one parent group at a time; decision log applied in one Room transaction; temp-storage precheck ≥ 3× decrypted size). The 64 MiB ceiling is explicitly **PROVISIONAL** until the API 24 near-limit instrumentation test records actual peak heap. **(3) Stage-file concurrency (§11.3):** fixed stage filenames plus a start-of-operation sweep are NOT concurrency-safe; an **application-wide backup/restore operation mutex** is now acquired BEFORE the stale-stage sweep by every backup/import/restore/verify operation, with fail-fast refusal of concurrent requests, `finally` release, process-death safety, and required concurrency tests. **(4) Writer consistency-lock claim corrected (§11.3 step 1):** codebase inspection 2026-12-10 proved the only mutex is `ActiveWorkoutViewModel.writeMutex` (private, UI-ViewModel-scoped, workout-screen writes only — no repository/DAO path shares it); the backup writer makes NO mutex claim and must not hold it — the single consistent SQLite read transaction across all seven tables is the entire (and sufficient) snapshot guarantee. **(5) Restore preference semantics (§11.4.1, §15.1 T3):** Room and DataStore have no shared transaction; the three portable preferences are applied AFTER the DB commit, failures are reported as an honest partial outcome ("data restored, preferences not applied"), and the DB is never rolled back for a preference failure — no cross-store atomicity is claimed. **(6) Current-status corrections:** §0 addendum and §5.4 now state Task 7 is implemented/accepted and the schema is version 2 (the stale "not implemented / still version 1" wording is gone); §17 dependency map updated; §20.3 SQL marked implemented; plan §24A.4/§24A.9/§24A.10 and README layout corrected in the same pass. D-T7-5, D-T8-1, D-T8-2, D-T8-3 all remain **OPEN — PROPOSED — AWAITING PRODUCT OWNER APPROVAL**; no D1–D5 or Task 7 decision was altered. No application code, entity, DAO, repository, schema, test, Gradle, dependency, manifest, XML, or UI file was changed. |
 
 ## 20. Timed-exercise architecture — IMPLEMENTED AND VERIFIED (Task 7 shipped 2026-12-10; KI-9 resolved)
 > **Status of this section:** designed 2026-12-10 in a documentation-only planning session (baseline `5a0956c`; Task 6 accepted), **corrected the same day after architecture review** (baseline `d3acff4`) — load handling and measurement behavior separated into three independent dimensions (§20.2) — and **corrected again the same day after the final load-configuration snapshot review** (baseline `acd5539`): the per-session snapshot now covers all three governing configuration fields (`measurement_mode`, `load_mode`, `weight_convention`; §20.4). The product owner **approved** this design and the gating decisions on 2026-12-10 (D-T7-1…D-T7-4 and D-T7-6 — plan §28; **D-T7-5 remains OPEN**, a Task 8 decision). **IMPLEMENTED AND VERIFIED 2026-12-10** (authorized in-session; baseline `79fb737`; commits `891154a`/`eb6c8aa`/`1f8b661`/`3797998` + docs) exactly as specified: the database is schema **version 2** via the additive §20.3 migration (`2.json` committed; `MigrationTestHelper`-proven incl. loud failure on unexpected legacy values), the §20.4 snapshot semantics are enforced at the repository boundary, §20.5's analytics/records rules ship channel-separated, and KI-9 is resolved. §20.6 remains a **documented proposal awaiting D-T7-5** — the Task 8 serialization handoff is recorded there and in plan §24A.8; nothing in it is implemented.
@@ -1684,7 +1830,7 @@ The product requirement: timed exercises (Spanish squats 30–45 s, planks, wall
 Additive-only (plan §10 / §5.4 rules; never destructive): **12 `ALTER TABLE` operations + 5 backfill UPDATEs**.
 
 ```sql
--- Migration 1 → 2 (proposed)
+-- Migration 1 → 2 (IMPLEMENTED 2026-12-10)
 ALTER TABLE exercises          ADD COLUMN measurement_mode TEXT NOT NULL DEFAULT 'REPS';
 ALTER TABLE exercises          ADD COLUMN load_mode TEXT NOT NULL DEFAULT 'NO_EXTERNAL_LOAD';
 ALTER TABLE exercises          ADD COLUMN default_duration_min_seconds INTEGER;
@@ -1766,7 +1912,7 @@ The earlier draft validated sets against the exercise's **current** library mode
 
 - **Container and crypto unchanged** (§11.1): magic, `formatVersion = 0x01`, KDF/cipher ids and parameters, AAD convention, and reader ceilings are untouched — approved decision D4 is not affected.
 - **Payload schema evolves to `liftlog-backup-v2`** (§11.2 proposed revision): optional fields for `measurementMode` and the duration columns on `exercises` / `routineExercises` / `sets`, the `measurementMode`/`loadMode`/`weightConvention` snapshots on `sessionExercises`, plus the `MeasurementMode` and `LoadMode` enum values.
-- **Compatibility policy (CORRECTED 2026-12-10 — Task 8 planning pass):** readers accept v1 and v2 and reject unknown versions; writers emit v2. **The earlier "v1 payload reads with `measurementMode = REPS`" wording was WRONG for TIMED exercises and is superseded by §11.2.2:** the v1 upgrade applies the exact shipped `MIGRATION_1_2` / §24A.3 mapping per legacy `exerciseType` — `WEIGHTED`/`BODYWEIGHT_PLUS_LOAD`/`BODYWEIGHT_ONLY`/`REP_ONLY` → `REPS`, **`TIMED` → `DURATION`** — with all duration fields NULL (v1 never logged durations; nothing historical is invented) and session-exercise snapshots derived from the upgraded exercise inside the same file (the migration-backfill analogue). The upgrade happens in memory; the original file is never rewritten. **Value-preservation boundary (2026-12-10 correction pass):** preserving every stored v1 value is NOT unconditionally compatible with v2 snapshot validation — two normal-flow anomaly classes (L1/L2) require the §11.2.2.1 resolution rules and are a prominent D-T7-5 known limitation. Since no LiftLog build ever shipped a `.fitlog` writer, no v1 payload files exist in the wild — v1 reader support protects the documented design (and any future third-party v1 writer), not real legacy files. This remains a payload-format change requiring documented compatibility impact and **fresh owner approval** per the D4 policy — **D-T7-5 is PROPOSED — AWAITING PRODUCT OWNER APPROVAL** (decision-ready options and recommendation in plan §28); nothing in this proposal is implemented or decided until then. The related container-header length correction (40 → 42 bytes, an arithmetic error in the pre-Task-8 doc; no compatibility impact because no file ever shipped) is open item **D-T8-3** (§11.1).
+- **Compatibility policy (CORRECTED 2026-12-10 — Task 8 planning pass):** readers accept v1 and v2 and reject unknown versions; writers emit v2. **The earlier "v1 payload reads with `measurementMode = REPS`" wording was WRONG for TIMED exercises and is superseded by §11.2.2:** the v1 upgrade applies the exact shipped `MIGRATION_1_2` / §24A.3 mapping per legacy `exerciseType` — `WEIGHTED`/`BODYWEIGHT_PLUS_LOAD`/`BODYWEIGHT_ONLY`/`REP_ONLY` → `REPS`, **`TIMED` → `DURATION`** — with all duration fields NULL (v1 never logged durations; nothing historical is invented) and session-exercise snapshots derived from the upgraded exercise inside the same file (the migration-backfill analogue). The upgrade happens in memory; the original file is never rewritten. **Value-preservation boundary (2026-12-10 correction pass; EXTENDED by the 2026-12-10 follow-up):** preserving every stored v1 value is NOT unconditionally compatible with v2 snapshot validation — two normal-flow anomaly classes (L1/L2) require the §11.2.2.1 resolution rules and are a prominent D-T7-5 known limitation. **The follow-up established that the same L1/L2 shapes exist in live migrated v2 databases and the Task 8 writer serializes them verbatim with no transformation or filtering — so a strict-v2 reader would reject the app's own backups. The recommended §11.2.2.1 Option A therefore allows exactly those two enumerated shapes in BOTH payload versions (verbatim preservation + disclosure counts; everything else — including `actualReps` under a DURATION snapshot — rejects in both).** Since no LiftLog build ever shipped a `.fitlog` writer, no v1 payload files exist in the wild — v1 reader support protects the documented design (and any future third-party v1 writer), not real legacy files. This remains a payload-format change requiring documented compatibility impact and **fresh owner approval** per the D4 policy — **D-T7-5 is PROPOSED — AWAITING PRODUCT OWNER APPROVAL** (decision-ready options and recommendation in plan §28); nothing in this proposal is implemented or decided until then. The related container-header length correction (40 → 42 bytes, an arithmetic error in the pre-Task-8 doc; no compatibility impact because no file ever shipped) is open item **D-T8-3** (§11.1).
 - **CSV exports** (§12): the sets CSV gains `actual_duration_seconds`, `target_duration_min_seconds`, `target_duration_max_seconds`; the exercises CSV gains `measurement_mode` and `load_mode`; the sets CSV also carries the frozen session-exercise `measurement_mode`/`load_mode`/`weight_convention` snapshots; a dedicated `liftlog_session_exercises.csv` (added by the 2026-12-10 correction pass) covers session-exercise records — including zero-set exercises and `SessionExercise.notes` — so the seven CSV files represent every Room record. Exact files and columns are specified in §12 (finalized for Task 8).
 
 ### 20.7 Dependencies and sequencing
