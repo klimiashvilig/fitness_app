@@ -5,18 +5,25 @@ single-activity MVVM. No account, no cloud, no analytics — you own your data.
 
 **Current state:** Task 7 complete, corrective passes complete, verified (2026-12-10), and
 **formally accepted by the product owner**. A **Task 8 design proposal (documentation-only)
-was prepared 2026-12-10 and awaits owner review** — the full backup/restore/export/app-lock
-implementation specification is decision-ready (plan §25; `ARCHITECTURE.md` §10–§15), but
-**Task 8 implementation has NOT started and is NOT authorized**. Open owner decisions:
-**D-T7-5** (the `.fitlog` v2 payload policy — PROPOSED with a recommendation, including the
-corrected v1 upgrade rule: legacy `TIMED` exercises import as `DURATION` with NULL durations,
-matching the shipped migration, not the earlier blanket-`REPS` wording), **D-T8-1**
-(passphrase minimum-length policy), **D-T8-2** (JSON export importability — recommended
-export-only), and **D-T8-3** (container header length correction: the approved spec's field
-sizes sum to 42 bytes, not 40 — arithmetic fix, zero compatibility impact since no `.fitlog`
-file ever shipped). Task sequence (7 = timed exercises, 8 = backup/restore, 9 = final QA) is
-**approved** (D-T7-6 — milestone sequence only); Tasks 8/9 are not authorized. Task 9 remains
-unauthorized.
+was prepared 2026-12-10, corrected by a design-correction pass the same day, and awaits owner
+review** — the full backup/restore/export/app-lock implementation specification is decision-ready
+(plan §25; `ARCHITECTURE.md` §10–§15). The correction pass resolved five reviewed findings: the
+legacy v1 payload compatibility analysis (two normal-flow anomaly classes preserved verbatim with
+mandatory disclosure — `ARCHITECTURE.md` §11.2.2.1), bounded-memory backup/restore pipelines with
+a byte-counted 64 MiB import ceiling (§11.3/§11.4), graph-aware merge semantics that preserve
+immutable session-exercise snapshots (§11.4.2), a seventh CSV export
+(`liftlog_session_exercises.csv`) so the exports cover every Room record (§12), and the corrected
+Bouncy Castle memory-ceiling setting (`org.bouncycastle.argon2.max_memory_exp = 18` = 256 MiB,
+artifact-verified, §11.6) — but **Task 8 implementation has NOT started and is NOT authorized**.
+Open owner decisions: **D-T7-5** (the `.fitlog` v2 payload policy — PROPOSED with the Option A′
+recommendation, including the corrected v1 upgrade rule: legacy `TIMED` exercises import as
+`DURATION` with NULL durations, matching the shipped migration, and the §11.2.2.1 legacy-anomaly
+limitations the owner must acknowledge), **D-T8-1** (passphrase minimum-length policy — 12
+Unicode code points recommended), **D-T8-2** (JSON export importability — recommended export-only),
+and **D-T8-3** (container header length correction: the approved spec's field sizes sum to 42
+bytes, not 40 — arithmetic fix, zero compatibility impact since no `.fitlog` file ever shipped).
+Task sequence (7 = timed exercises, 8 = backup/restore, 9 = final QA) is **approved** (D-T7-6 —
+milestone sequence only); Tasks 8/9 are not authorized. Task 9 remains unauthorized.
 
 **Task 7 (accepted) — timed exercise support ships**
 (record actual duration in seconds per set, e.g. planks, wall sits, Spanish squats; resolves plan
@@ -467,7 +474,9 @@ app/src/debug/                          # Debug-variant-only host activity (Debu
   7", sequence approved per D-T7-6) is the only supported cross-device migration path. Its
   payload-schema v2 design (optional duration and measurement/load configuration fields; v1
   payloads upgrade in memory using the shipped migration's per-`exerciseType` mapping — `TIMED`
-  → `DURATION` with NULL durations) is **specified and awaiting owner approval (D-T7-5 —
+  → `DURATION` with NULL durations; the 2026-12-10 correction pass added the §11.2.2.1
+  legacy-anomaly rules, bounded-memory pipelines, graph-aware merge, seven CSV exports, and the
+  corrected BC memory-ceiling constant) is **specified and awaiting owner approval (D-T7-5 —
   PROPOSED)**; the complete Task 8 design is documented in plan §25 and
   `ARCHITECTURE.md` §10–§15/§20.6, and implementation is not authorized.
 - Known accessibility finding KI-6 (plan §29): the approved secondary-text token `#737970`
