@@ -229,21 +229,39 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
 
     /**
      * Seconds value of each VALID, still-uncommitted duration buffer, keyed by setId (Task 7
-     * corrective pass — the duration-channel analogue of [pendingWeightKg]). The entry is the
-     * per-set pending-edit identity the duration stepper consumes: [onDurationTextChange] writes
-     * an entry on every valid edit (removed on empty/invalid text), a successful debounced commit
-     * retires the entry it committed (only while it is still that same edit), the duration
-     * stepper retires it when its write succeeds AND no NEWER edit arrived while the write was
-     * suspended, and a successful finish/exit flush clears everything. A failed write keeps the
-     * entry — the user's edit is never silently discarded.
+     * corrective pass — the duration-channel analogue of [pendingWeightKg]). [onDurationTextChange]
+     * writes an entry on every valid edit (removed on empty/invalid text), a successful debounced
+     * commit retires the entry it committed (only while it is still that same edit), a successful
+     * finish/exit flush clears everything, and a failed write keeps the entry — the user's edit
+     * is never silently discarded.
+     *
+     * This map is ONLY about persistable values. It is NOT the stepper's race-detection signal:
+     * the entry's ABSENCE proves nothing about whether a newer text edit arrived (an empty or
+     * invalid edit removes it), so the duration stepper compares per-set text-edit identities
+     * from [durationEditTextVersions] instead (Task 7 follow-up corrective pass).
      */
     private val pendingDurationSeconds = mutableMapOf<String, PendingDurationEdit>()
 
     /**
-     * Monotonic edit-identity counter for [pendingDurationSeconds] (same main-thread-only
-     * contract as [pendingWeightVersion]).
+     * Monotonic edit-identity counter for duration text edits (same main-thread-only contract
+     * as [pendingWeightVersion]).
      */
     private var pendingDurationVersion = 0L
+
+    /**
+     * Per-set TEXT-edit identity (Task 7 follow-up corrective pass): the last value of
+     * [pendingDurationVersion] this set's duration buffer received — advanced on EVERY user
+     * duration text change, valid, invalid, or empty alike. This is the identity the duration
+     * stepper captures at operation start and re-checks after its write: only an UNCHANGED
+     * identity (no text edit happened while the write was suspended) lets the callback
+     * re-render the buffer. Deliberately separate from [pendingDurationSeconds] — a valid
+     * entry's removal (empty/invalid text, a successful commit, or a retired stepper edit) is
+     * never interpreted as "no newer edit arrived". Entries are pruned only when a set is
+     * structurally removed or the owning ViewModel/session is discarded — never when the buffer
+     * becomes empty or invalid, never on a successful commit, and never when a debounce job
+     * completes.
+     */
+    private val durationEditTextVersions = mutableMapOf<String, Long>()
 
     /**
      * Serializes every database write. Each field edit is a read-modify-write of one set row, so
@@ -468,15 +486,16 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
                             weightLabel = weightLabel,
                         )
                     }
-                    // Prune pending canonical weights AND pending duration edits for sets that
-                    // no longer exist (removed structurally since the last load); every loaded
-                    // set keeps its entries.
+                    // Prune pending canonical weights, pending duration edits, AND per-set
+                    // duration text-edit identities for sets that no longer exist (removed
+                    // structurally since the last load); every loaded set keeps its entries.
                     val liveSetIds = blocks
                         .flatMap { exercise -> exercise.sets }
                         .map { it.setId }
                         .toSet()
                     pendingWeightKg.keys.retainAll(liveSetIds)
                     pendingDurationSeconds.keys.retainAll(liveSetIds)
+                    durationEditTextVersions.keys.retainAll(liveSetIds)
                     _state.update { current ->
                         current.copy(
                             isLoading = false,
@@ -693,14 +712,17 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
         if (isEditorLocked) return
         updateSetText(exerciseIndex, setIndex) { it.copy(durationText = value, inputError = null) }
         val set = setAt(exerciseIndex, setIndex) ?: return
-        // Track the pending duration edit identity (Task 7 corrective pass — the duration
-        // analogue of [onWeightTextChange]): every valid edit gets a FRESH identity, so a
-        // stepper write finishing afterwards may only retire its OWN consumed edit, never a
-        // newer one. Empty/invalid text removes the entry — invalid buffers are never treated
-        // as a valid duration by the stepper, the commit, or the flush.
+        // EVERY duration text edit gets a FRESH text-edit identity — valid, invalid, or empty
+        // alike (Task 7 follow-up corrective pass): this identity is the duration stepper's
+        // race-detection signal, and a newer INVALID or EMPTY edit must own it exactly like a
+        // newer valid one. The valid-value map below is separate and holds only persistable
+        // edits: its removal on empty/invalid text (or a successful commit) is never read as
+        // proof that no newer edit arrived.
+        val editVersion = ++pendingDurationVersion
+        durationEditTextVersions[set.setId] = editVersion
         when (val parsed = parseDurationText(value)) {
             is DurationParse.Valid -> pendingDurationSeconds[set.setId] = PendingDurationEdit(
-                version = ++pendingDurationVersion,
+                version = editVersion,
                 seconds = parsed.value,
             )
             else -> pendingDurationSeconds.remove(set.setId)
@@ -725,40 +747,44 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
      * accepted as a valid duration: it falls through to the stored value (the buffer stays on
      * screen untouched and keeps blocking finish/exit through the existing validation gate).
      *
-     * Stepper-vs-newer-edit race (defect 2, the Task 6 final-corrective-pass defect class): the
-     * consumed pending-edit identity AND the typed base are captured synchronously BEFORE any
-     * suspension, so a NEW valid duration edit entered while the write is suspended owns a
-     * newer identity ([PendingDurationEdit.version] only ever increases) and survives — its text
-     * is not overwritten, its pending entry is not retired, and its own debounce job (or the
-     * finish/exit flush) commits the newer value. [onWritten] re-renders the buffer from the
-     * persisted value ONLY when no newer edit arrived; a FAILED write never reaches [onWritten],
-     * so a pending edit is never discarded by a failure either.
+     * Stepper-vs-newer-edit race (defect 2, extended by the Task 7 follow-up corrective pass):
+     * the per-set TEXT-EDIT identity AND the typed base are captured synchronously BEFORE any
+     * suspension, so ANY newer duration text edit entered while the write is suspended — valid,
+     * invalid, or empty alike ([durationEditTextVersions] only ever increases) — survives: its
+     * buffer is preserved exactly as entered, its pending commit (if any) is not cancelled or
+     * retired, and its own debounce job (or the finish/exit flush) commits its value. Checking
+     * the VALID-entry map instead was insufficient: an empty/invalid newer edit REMOVES the
+     * entry, which the original comparison read as "no newer edit arrived" and overwrote.
+     * [onWritten] re-renders the buffer from the persisted value ONLY when the text-edit
+     * identity is still EXACTLY the captured one (text equality is never the check); a FAILED
+     * write never reaches [onWritten], so neither text nor pending state is touched by a
+     * failure.
      */
     fun adjustDuration(exerciseIndex: Int, setIndex: Int, delta: Int) {
         if (isEditorLocked) return
         val set = setAt(exerciseIndex, setIndex) ?: return
         commitJobs.remove(durationKey(set.setId))?.cancel()
-        // Identity and typed base captured BEFORE the suspending repository work (synchronous,
-        // main thread) — [NO_PENDING_DURATION_EDIT] stands for "no pending edit when this
-        // stepper operation began", deliberately distinguishable from an entry created WHILE
-        // the operation is suspended (same contract as [adjustWeight]'s capture).
-        val consumedVersion = pendingDurationSeconds[set.setId]?.version ?: NO_PENDING_DURATION_EDIT
+        // Text-edit identity and typed base captured BEFORE the suspending repository work
+        // (synchronous, main thread). The identity comes from [durationEditTextVersions] —
+        // advanced on EVERY text edit, invalid or empty included — never from the valid-entry
+        // map, whose absence says nothing about newer edits (Task 7 follow-up corrective
+        // pass). Versions only increase, so "unchanged" at [onWritten] time is exactly "no
+        // text edit arrived while the write was suspended".
+        val consumedEditVersion = durationEditTextVersions[set.setId] ?: 0L
         val typedBase = parseDurationText(set.durationText)
         mutateSet(
             set.setId,
             "duration",
             onWritten = { saved ->
-                // The stepper may only consume the edit it started with: if a NEWER text edit
-                // arrived while this write was suspended (a newer identity — or a fresh entry
-                // where the capture saw none), neither the pending entry nor the text buffer is
-                // touched here — the newer edit commits its own value through its debounce job
-                // or the finish/exit flush. Otherwise retire the consumed entry and re-render
-                // the buffer from the persisted value (an entry retired mid-flight by its own
-                // already-succeeding commit still supersedes: versions only increase, so
-                // "current <= captured" is exactly "nothing newer arrived").
-                val currentVersion =
-                    pendingDurationSeconds[set.setId]?.version ?: NO_PENDING_DURATION_EDIT
-                if (currentVersion <= consumedVersion) {
+                // The stepper may only re-render its buffer if NO text edit arrived while the
+                // write was suspended: the per-set text-edit identity is EXACTLY the one
+                // captured at operation start. A newer edit — valid, invalid, or empty — keeps
+                // its buffer verbatim and its pending commit untouched; it commits its own
+                // value through its debounce job or the finish/exit flush. Otherwise retire
+                // the consumed valid entry and re-render the buffer from the persisted value
+                // (an entry retired mid-flight by its own already-succeeding commit still
+                // supersedes: the identity is unchanged, so there is nothing newer to protect).
+                if ((durationEditTextVersions[set.setId] ?: 0L) == consumedEditVersion) {
                     pendingDurationSeconds.remove(set.setId)
                     updateSetText(exerciseIndex, setIndex) {
                         it.copy(
@@ -1122,12 +1148,14 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
     /**
      * Read-modify-write of one set row: the stored row wins over any stale in-memory copy.
      * [onWritten] runs after a SUCCESSFUL save and before the reload (Task 6 final corrective
-     * pass; extended to the duration stepper by the Task 7 corrective pass) — the weight and
+     * pass; extended to the duration stepper by the Task 7 corrective pass, then to
+     * text-edit-identity comparison by the Task 7 follow-up corrective pass) — the weight and
      * duration steppers use it to retire the consumed pending text edit and re-render the
      * buffer from the value just persisted, but ONLY when no NEWER edit arrived while the
-     * operation was suspended (the entry may also have been retired mid-flight by its own
-     * succeeding commit — the stepper's write still supersedes it; see [adjustWeight] and
-     * [adjustDuration]).
+     * operation was suspended: the weight stepper compares pending-entry versions (an entry
+     * retired mid-flight by its own succeeding commit still supersedes — see [adjustWeight]),
+     * the duration stepper compares the per-set text-edit identity, which also catches newer
+     * INVALID or EMPTY edits (see [adjustDuration]).
      * Non-weight mutations (warm-up,
      * completion) pass nothing: a pending weight edit is still a genuinely uncommitted buffer
      * and must survive them.
@@ -1226,6 +1254,9 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
             }
         }
         // Every buffer has now been written through successfully: nothing is pending anymore.
+        // The per-set duration TEXT-edit identities are deliberately NOT cleared here — a late
+        // stepper callback still needs them to detect a newer edit after the flush — they are
+        // pruned only when a set is structurally removed or the ViewModel is discarded.
         pendingWeightKg.clear()
         pendingDurationSeconds.clear()
     }
@@ -1585,12 +1616,6 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
         const val NO_PENDING_WEIGHT_EDIT = -1L
 
         /**
-         * Sentinel identity for "no pending duration edit" in the duration stepper's version
-         * comparison (Task 7 corrective pass) — same contract as [NO_PENDING_WEIGHT_EDIT].
-         */
-        const val NO_PENDING_DURATION_EDIT = -1L
-
-        /**
          * Ordinary-burst headroom for the snackbar event stream: events queued while the screen's
          * collector is busy with a suspended `showSnackbar` wait here in order; a burst larger
          * than this backs the suspending producers up ([BufferOverflow.SUSPEND]) instead of
@@ -1720,9 +1745,12 @@ private class PendingWeightEdit(val version: Long, val canonicalKg: Double)
  * One VALID, still-uncommitted duration text edit (Task 7 corrective pass — the duration
  * analogue of [PendingWeightEdit]). [seconds] is the exact value the user typed (plain integer
  * seconds are canonical — no display rounding exists for this channel). [version] is the
- * per-ViewModel monotonic edit identity: a commit, the duration stepper, or a flush may only
- * retire the entry whose version matches the edit it actually consumed, so an older operation
- * finishing after a newer edit can never clear or overwrite the newer edit.
+ * per-ViewModel monotonic edit identity (shared counter with the per-set text-edit identities
+ * in `durationEditTextVersions`): a commit or flush may only retire the entry whose version
+ * matches the edit it actually consumed, so an older commit finishing after a newer edit can
+ * never clear the newer edit. The duration STEPPER instead compares the text-edit identities
+ * directly (Task 7 follow-up corrective pass) — the valid-entry map alone cannot detect a
+ * newer invalid/empty edit, because such an edit REMOVES the entry.
  */
 private class PendingDurationEdit(val version: Long, val seconds: Int)
 
