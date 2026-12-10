@@ -94,6 +94,9 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
 
+    // Task 7 — MigrationTestHelper (v1 → v2 chain test). Test-only; never in the app APK.
+    androidTestImplementation(libs.androidx.room.testing)
+
     // Instrumentation stack (test-only; minSdk 21 AARs — compatible with the app's minSdk 24).
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.core)

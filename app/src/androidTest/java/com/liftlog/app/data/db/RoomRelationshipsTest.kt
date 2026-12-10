@@ -138,14 +138,20 @@ class RoomRelationshipsTest {
         val session = sessionRepository.saveSession(
             WorkoutSession("", null, null, "Empty", 1_000L, null, null, 0L, 0L),
         )
-        val dangling = SessionExercise(
-            sessionExerciseId = "",
-            sessionId = session.sessionId,
-            exerciseId = "does-not-exist",
-            exerciseOrder = 1,
-            notes = null,
+        // The FK contract is proven at the DATABASE level with a raw insert (Task 7 note: the
+        // repository's saveSessionExercise now resolves the exercise first to snapshot its
+        // configuration, so an unknown exercise is refused earlier with an IllegalArgumentException
+        // — the schema-level RESTRICT guarantee is what this test asserts).
+        assertNotNull(
+            captureFailure<SQLException> {
+                database.openHelper.writableDatabase.execSQL(
+                    "INSERT INTO session_exercises (session_exercise_id, session_id, exercise_id, " +
+                        "exercise_order, notes, measurement_mode, load_mode, weight_convention) " +
+                        "VALUES (?, ?, 'does-not-exist', 1, NULL, 'REPS', 'NO_EXTERNAL_LOAD', 'NONE')",
+                    arrayOf<Any?>("se-dangling", session.sessionId),
+                )
+            },
         )
-        assertNotNull(captureFailure<SQLException> { sessionRepository.saveSessionExercise(dangling) })
     }
 
     @Test
