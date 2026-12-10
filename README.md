@@ -3,9 +3,22 @@
 Local-first, offline Android strength-training tracker: Kotlin + Jetpack Compose (Material 3),
 single-activity MVVM. No account, no cloud, no analytics — you own your data.
 
-**Current state:** Task 7 complete, corrective pass complete, follow-up corrective pass complete,
-and verified (2026-12-10) —
-**timed exercise support ships**
+**Current state:** Task 7 complete, corrective passes complete, verified (2026-12-10), and
+**formally accepted by the product owner**. A **Task 8 design proposal (documentation-only)
+was prepared 2026-12-10 and awaits owner review** — the full backup/restore/export/app-lock
+implementation specification is decision-ready (plan §25; `ARCHITECTURE.md` §10–§15), but
+**Task 8 implementation has NOT started and is NOT authorized**. Open owner decisions:
+**D-T7-5** (the `.fitlog` v2 payload policy — PROPOSED with a recommendation, including the
+corrected v1 upgrade rule: legacy `TIMED` exercises import as `DURATION` with NULL durations,
+matching the shipped migration, not the earlier blanket-`REPS` wording), **D-T8-1**
+(passphrase minimum-length policy), **D-T8-2** (JSON export importability — recommended
+export-only), and **D-T8-3** (container header length correction: the approved spec's field
+sizes sum to 42 bytes, not 40 — arithmetic fix, zero compatibility impact since no `.fitlog`
+file ever shipped). Task sequence (7 = timed exercises, 8 = backup/restore, 9 = final QA) is
+**approved** (D-T7-6 — milestone sequence only); Tasks 8/9 are not authorized. Task 9 remains
+unauthorized.
+
+**Task 7 (accepted) — timed exercise support ships**
 (record actual duration in seconds per set, e.g. planks, wall sits, Spanish squats; resolves plan
 KI-9). The schema is now **version 2** via an additive, `MigrationTestHelper`-proven migration
 (12 new columns + 5 backfills — no existing value is ever rewritten). Every exercise now carries
@@ -20,21 +33,6 @@ durations; and Progress gains a duration progression chart (exact target-duratio
 explicit Unspecified series) and longest-duration records — fully separated from rep/weight
 analytics (no channel mixing, no 1RM from durations). Existing built-in TIMED exercises (Plank,
 cardio machines) became duration-loggable through the backfill without being renamed or re-typed.
-The Task 7 **corrective pass** (2026-12-10) closed two duration-stepper data-loss paths: the ±5 s
-stepper now uses the user's valid typed buffer as its base (a typed 45 s over a stored 30 s steps
-to 50, never 35), and a newer duration edit typed while a stepper write is in flight survives the
-stale callback and is what finish/exit persists — the same identity-guarded stepper contract the
-Task 6 corrective passes established for weights (ARCHITECTURE.md §7.15). The Task 7
-**follow-up corrective pass** (2026-12-10) closed the last duration-stepper race: the guard now
-tracks a per-set text-edit identity that advances on EVERY duration text change — valid, invalid,
-or empty alike — so a newer INVALID buffer (`4x`) or an intentional CLEAR typed while a stepper
-write is in flight survives the stale callback untouched (instead of being erased by it), keeps
-blocking finish/exit until corrected or cleared, and is exactly what the finish/exit flush
-persists — including after the flush (ARCHITECTURE.md §7.15.1).
-**D-T7-5** (the `.fitlog` v2 backup payload policy) **remains open** for Task 8; the Task 8
-serialization handoff is documented in plan §24A.8. Task sequence (7 = timed exercises, 8 =
-backup/restore, 9 = final QA) is **approved** (D-T7-6 — milestone sequence only); Tasks 8/9 are
-not authorized.
 
 Earlier: Task 6 complete, including the corrective pass (pending workout weight buffers
 survive kg/lb preference changes; commit a3ec628) and the final corrective pass (the pending
@@ -460,15 +458,18 @@ app/src/debug/                          # Debug-variant-only host activity (Debu
   v1 → v2 migration (12 columns + 5 backfills), documented in plan §24A and
   `ARCHITECTURE.md` §20. The stopwatch is deferred (D-T7-3) — numeric entry + ±5 s steppers;
   `REPS_AND_DURATION` sets offer both channels with honest captions. The `.fitlog` v2 payload
-  policy (D-T7-5) remains open for Task 8; the serialization handoff is documented in
-  plan §24A.8.
+  policy (D-T7-5) is specified and awaiting owner approval for Task 8 (the serialization
+  handoff is documented in plan §24A.8; the Task 8 design proposal is in plan §25 and
+  `ARCHITECTURE.md` §10–§15).
 - `android:allowBackup="false"` + fully-excluding backup/data-extraction rules are already in
-  place (`ARCHITECTURE.md` §13); the portable encrypted `.fitlog` backup (Task 8 — proposed
-  renumbering 2026-12-10, formerly "Task 7", sequence approved per D-T7-6) is the only
-  supported cross-device migration path. Its payload schema will gain optional duration and
-  measurement/load configuration fields (`liftlog-backup-v2`) when timed exercises ship —
-  proposed in plan §24A.8 / `ARCHITECTURE.md` §20.6, still pending owner approval (D-T7-5 remains
-  open — reviewed when Task 8 is considered for authorization).
+  place and re-verified against the official Auto Backup guide (2026-12-10; `ARCHITECTURE.md`
+  §13); the portable encrypted `.fitlog` backup (Task 8 — renumbered 2026-12-10, formerly "Task
+  7", sequence approved per D-T7-6) is the only supported cross-device migration path. Its
+  payload-schema v2 design (optional duration and measurement/load configuration fields; v1
+  payloads upgrade in memory using the shipped migration's per-`exerciseType` mapping — `TIMED`
+  → `DURATION` with NULL durations) is **specified and awaiting owner approval (D-T7-5 —
+  PROPOSED)**; the complete Task 8 design is documented in plan §25 and
+  `ARCHITECTURE.md` §10–§15/§20.6, and implementation is not authorized.
 - Known accessibility finding KI-6 (plan §29): the approved secondary-text token `#737970`
   measures 4.06:1 on the approved background — below WCAG AA 4.5:1 for normal text; a fix is
   pending user decision.

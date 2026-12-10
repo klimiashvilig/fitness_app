@@ -81,7 +81,7 @@ Method: latest **stable** versions from `maven-metadata.xml` (repo1.maven.org / 
 | Room | `androidx.room:room-runtime/-ktx/-compiler:2.8.5` (stable 2026-09-09) | Official release notes: minSdk **23** (raised from 21 in 2.8.0-rc02); Kotlin 2.0+; KSP recommended (KSP2 since 2.7.0-alpha13); `setDriver` API exists since 2.7.0, legacy SupportSQLite path still supported in 2.8.x | ✅ |
 | androidx.sqlite | `androidx.sqlite:sqlite:2.7.0` (the exact pairing documented by the SQLCipher README; 2.7.1 also stable) | AndroidX baseline | ✅ |
 | SQLCipher for Android | `net.zetetic:sqlcipher-android:4.21.0` | README: API 23+; AAR manifest: **23**; AAR contains `jni/{arm64-v8a,armeabi-v7a,x86,x86_64}/libsqlcipher.so` — all four ABIs verified from the artifact | ✅ fully verified |
-| Biometric (latest — **selected**) | `androidx.biometric:biometric:1.4.0` | AAR: **24** | ✅ verified / ✅ minSdk 24 = Stack A minimum (D1); used in Task 8 per approved D5 (renumbered 2026-12-10, formerly "Task 7") |
+| Biometric (latest — **selected**) | `androidx.biometric:biometric:1.4.0` | AAR: **24** | ✅ verified / ✅ minSdk 24 = Stack A minimum (D1); used in Task 8 per approved D5 (renumbered 2026-12-10, formerly "Task 7"). Re-checked 2026-12-10: Google Maven metadata lists **1.4.0 as the latest stable release** (`lastUpdated` 2026-12-02). NOT yet in `libs.versions.toml` — adding it is a Task 8 deliverable (§10.1). |
 | Biometric (pinned, Stack B — rejected by D1) | `androidx.biometric:biometric:1.1.0` | AAR: **14** | ✅ verified (not selected) |
 | Vico charts (latest — **selected**: 3.4.0) | `com.patrykandpatrick.vico:compose-android` — **3.4.0** (built with Kotlin stdlib 2.4.21, CMP 1.12.2) / 3.2.3 (stdlib 2.3.21, Stack B only) | `compose-m3-android` AARs: 3.0.0 → **23**, 3.2.3 → **23**, 3.4.0 → **24**; `compose-android-3.2.3.aar`: **23** | ✅ verified per version / ✅ 3.4.0 minSdk 24 = Stack A minimum (D1) |
 | core-ktx | `androidx.core:core-ktx:1.19.1` | AAR: **23** | ✅ |
@@ -89,7 +89,7 @@ Method: latest **stable** versions from `maven-metadata.xml` (repo1.maven.org / 
 | Lifecycle | `androidx.lifecycle:lifecycle-runtime-compose` / `lifecycle-viewmodel-compose`: **2.11.1** | AAR: **23** | ✅ |
 | Serialization | `org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0` | Pure Kotlin/JVM | ✅ |
 | Coroutines | `org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0` | Pure JVM/Android | ✅ |
-| Crypto (Argon2id KDF) | `org.bouncycastle:bcprov-jdk15to18:1.87` | Pure Java, compiled to JDK 1.5–1.8 bytecode targets (the safest bytecode target for older devices); `Argon2BytesGenerator` + `Argon2Parameters.ARGON2_id` / `ARGON2_VERSION_13` confirmed in bc-java source; BC enforces its own Argon2 memory/iteration ceilings via security properties (see §11.6). AES-256-GCM uses the **platform** `javax.crypto` (API 19+), not BC. | ✅ (minimum-SDK runtime smoke test still scheduled for Task 8 — renumbered 2026-12-10) |
+| Crypto (Argon2id KDF) | `org.bouncycastle:bcprov-jdk15to18:1.87` | Pure Java, compiled to JDK 1.5–1.8 bytecode targets (the safest bytecode target for older devices); `Argon2BytesGenerator` + `Argon2Parameters.ARGON2_id` / `ARGON2_VERSION_13` confirmed in bc-java source. **Re-verified against the actual artifact 2026-12-10** (Task 8 planning pass): `bcprov-jdk15to18-1.87.jar` downloaded from `repo1.maven.org` (HTTP 200; Maven metadata lists 1.87 as latest/release); `Argon2Parameters.class` bytecode major version **49** (Java 5 — loads on any API level); `Argon2BytesGenerator.generateBytes(byte[], byte[])` + `Argon2Parameters.Builder` (ARGON2_id / VERSION_13 / withIterations / withMemoryAsKB / withParallelism / withSalt) confirmed via `javap`; memory ceiling via the `org.bouncycastle.argon2.max_memory_exp` security property confirmed in the builder bytecode (exact enforcement semantics in §11.6). AES-256-GCM uses the **platform** `javax.crypto` (API 19+), not BC. | ✅ artifact-verified 2026-12-10 (minimum-SDK runtime smoke test still scheduled for Task 8 — renumbered 2026-12-10). NOT yet in `libs.versions.toml` — adding it is a Task 8 deliverable. |
 | Test-only (JUnit, coroutines-test, Turbine, MockK, androidx.test) | JUnit **4.13.2** (Task 1). Task 2 resolved the test stack as actually needed: kotlinx-coroutines-test **1.11.0** (matches coroutines 1.11.0), androidx.test runner **1.7.0** / core **1.7.0** / ext-junit **1.3.0** (AAR manifests: minSdk **21** — compatible with the app's minSdk 24; verified from artifacts 2026-12-05). **Turbine and MockK were NOT added** — repositories are suspend-only (no Flows until Task 3 UI) and hand-written fakes/assertions need no mocking library; "resolves at Task 2" meant "when first needed" | Pure JVM (JUnit, coroutines-test); AndroidX test AARs | ✅ all build-verified in Task 2: 21/21 JVM unit tests; 24/24 instrumentation tests on API 24 + API 31 |
 | Compose UI test (Task 3) | `androidx.compose.ui:ui-test-junit4` — **BOM-managed** (Compose BOM 2026.12.00 → ui-test 1.13.1, the same release train as compose-ui whose AAR minSdk 24 is audit-verified; the androidTest build's manifest merger enforces minSdk compatibility at build time). Test-only: never packaged into the app APK. The BOM platform is re-declared on `androidTestImplementation` because AGP 9's androidTest configuration does not inherit the implementation-level constraint (empty-version resolution failure caught during Task 3) | AndroidX test AAR (same train as compose-ui 1.13.1) | ✅ build-verified in Task 3: UI tests compile and run on API 24 + API 31 |
 
@@ -928,32 +928,59 @@ Implemented in pure Kotlin (`ChartAggregator`) over rows loaded by an indexed SQ
 - **No permanent lock-out:** app lock is **UI-level access control only** — it never gates database encryption or the data itself, and enabling it requires at least one working authentication method at that moment. Worst case (all auth methods later removed / credential forgotten): data remains on the device; recovery is via platform credential reset or reinstall + `.fitlog` restore — the same documented story as §9.2. UI copy must clearly distinguish the app lock from at-rest encryption (plan §12.2).
 - Optional `FLAG_SECURE` while locked (blurs recents preview of sensitive data; plan §12.6). Biometrics are access control, not encryption — never presented as a data-recovery mechanism.
 
+### 10.1 Task 8 implementation specification (current status inspected 2026-12-10; nothing is implemented yet)
+
+**Actual current state:** app lock exists ONLY as a placeholder Settings row (`FutureRow("App lock & biometrics", …)` in `SettingsScreen.kt`); there is no `appLockEnabled` preference, no BiometricPrompt code, and `androidx.biometric` is **not yet in `gradle/libs.versions.toml`** (the approved 1.4.0 selection is documented in §2.2 but was never added — adding it is a Task 8 deliverable; 1.4.0 re-verified as the latest stable on Google Maven, metadata `lastUpdated` 2026-12-02, checked 2026-12-10).
+
+Task 8 implements exactly the D5-approved policy:
+
+- **Enabling**: the Settings toggle runs an availability check FIRST (`BiometricManager.canAuthenticate(BIOMETRIC_STRONG or DEVICE_CREDENTIAL)` plus `KeyguardManager.isDeviceSecure()` — API 23+). If neither a supported biometric nor a device credential exists, the option is **disabled with an explanation** and app access is never blocked (D5). Enabling requires one successful authentication at toggle time.
+- **Lock behavior**: when `appLockEnabled` (new DataStore key `app_lock_enabled`, default false), cold start shows an opaque lock screen over the app shell until authenticated; resuming from background **beyond a 30-second threshold** re-locks (engineering default — adjustable later; short flips like IME/permission dialogs never re-lock). While locked, `FLAG_SECURE` is set (cleared when unlocked).
+- **Authentication**: `BiometricPrompt` (`androidx.biometric:1.4.0`) with `BIOMETRIC_STRONG or DEVICE_CREDENTIAL` allowed authenticators, `setNegativeButton` absent (no cancel-and-enter). User cancellation or failure keeps the app locked — never an error state, never a bypass. If biometrics become unavailable between checks (enrollment removed/disabled), the flow automatically falls back to `KeyguardManager.confirmDeviceCredential` (device PIN/pattern/password) — the lock never depends on biometrics alone (availability re-checked at every prompt, per D5).
+- **Enrollment changes**: nothing in app lock depends on a specific enrollment; a removed enrollment simply routes the next prompt to the device credential. The database wrap key is untouched (§9.1 — `setInvalidatedByBiometricEnrollment` was never set).
+- **No permanent lock-out**: app lock gates UI only — it never gates the SQLCipher key, the backup passphrase flow, or any cryptographic operation (D5). Worst case (all auth methods removed / credential forgotten): data remains on device; recovery is platform credential reset or reinstall + `.fitlog` restore (§9.2 story). UI copy distinguishes app lock from at-rest encryption (plan §12.2).
+- **Unsupported hardware / API behavior**: minSdk 24 means every supported device has the `androidx.biometric` framework-fallback path; devices with no biometric hardware and no screen lock get the disabled-option explanation instead of a prompt that can never succeed.
+- **Scope boundary**: app lock is UI gating only. It is not database encryption (§9) and not backup encryption (§11); `appLockEnabled` is device-bound state and is **excluded from backup payloads** (§11.2.3) so a restore can never lock a user out on a device whose authentication setup differs.
+
 ---
 
-## 11. Portable `.fitlog` backup format — specification v1
+## 11. Portable `.fitlog` backup format — specification (container v1; payload schema v1 → v2 proposed)
 
 Design goals (plan §11.2): device-independent (passphrase-only), cross-platform implementable **without** reading our source, versioned, authenticated, validated before use.
 
 ### 11.1 Container layout (all integers little-endian)
 
+> **Task 8 planning-pass correction (2026-12-10; documentation-only — see §19 and open item D-T8-3).**
+> The earlier version of this table listed the ciphertext at offset 40 and described a "40-byte
+> header". That was an arithmetic error: the field sizes above sum to **42 bytes**
+> (6+1+1+1+16+1+3+1+12 = 42), so a 12-byte nonce starting at offset 30 ends at offset 42.
+> **No `.fitlog` file has ever been written by any LiftLog build (the format was never
+> implemented before Task 8), so this correction has zero compatibility impact** — it is the
+> definitive layout. The D4-approved field list, algorithm ids, KDF parameters, and AAD concept
+> are unchanged; only the derived header LENGTH is corrected here. Requires owner ratification
+> together with the D-T7-5 review (open item **D-T8-3**).
+
 ```
 Offset  Size  Field
-0       6     Magic: ASCII "LFTLOG"
-6       1     formatVersion   = 0x01
+0       6     Magic: ASCII "LFTLOG" (bytes 4C 46 54 4C 4F 47)
+6       1     formatVersion   = 0x01   (CONTAINER format version — distinct from the JSON
+                                       payload schema version; see §11.2)
 7       1     kdfId           = 0x01  (Argon2id)
 8       1     cipherId        = 0x01  (AES-256-GCM)
-9       16    salt            (cryptographically random per backup)
-25      1     argon2Iterations = 0x03
-26      3     argon2MemoryKiB  = 0x010000 (65536 KiB = 64 MiB)
-29      1     argon2Parallelism = 0x01
-30      12    nonce           (96-bit, cryptographically random per backup)
-40      ...   ciphertext ‖ GCM tag (16 bytes, appended; JCE convention)
+9       16    salt            (cryptographically random per backup, SecureRandom)
+25      1     argon2Iterations = 0x03   (t)
+26      3     argon2MemoryKiB  = 0x010000 little-endian (65536 KiB = 64 MiB) (m)
+29      1     argon2Parallelism = 0x01  (p)
+30      12    nonce           (96-bit, cryptographically random per backup, SecureRandom)
+42      ...   ciphertext ‖ GCM tag (tag = last 16 bytes of the ciphertext region;
+                       JCE convention: Cipher.doFinal output = ciphertext‖tag)
 ```
 
-- The **40-byte header is the GCM AAD** — header tampering fails authentication.
+- The **42-byte header (offsets 0..41) is the GCM AAD** — header tampering fails authentication. AAD = exactly `file[0..42)`; the GCM input is `ciphertext‖tag = file[42..)`.
 - **KDF**: `Argon2id(passphrase=UTF-8 bytes, salt, t=3, m=64 MiB, p=1) → 32-byte key`. Parameters are explicit in the header so a future upgrade (e.g., m=128 MiB) is a new `kdfId`/parameter row, not a silent change; readers accept every documented (kdfId, params) combination and reject unknown ones.
-- **Cipher**: AES-256-GCM, 12-byte nonce, 128-bit tag, via platform `javax.crypto` (API 19+ ✅). Fresh salt+nonce per backup from `SecureRandom`. No custom crypto anywhere.
+- **Cipher**: AES-256-GCM, 12-byte nonce, 128-bit tag, via platform `javax.crypto` (API 19+ ✅; `AES/GCM/NoPadding` — the same transformation the Keystore wrap key already uses, §9.1). Fresh salt+nonce per backup from `SecureRandom`. No custom crypto anywhere.
 - **Payload**: UTF-8 JSON (kotlinx-serialization), schema `liftlog-backup-v1` (§11.2). JSON — not binary — so an independent desktop importer can be written from this document alone (plan requirement).
+- **KDF invocation (implementation note, Task 8):** `Argon2BytesGenerator` (Bouncy Castle `bcprov-jdk15to18:1.87` — see §2.2/§11.6 for the artifact-verified facts) with `Argon2Parameters.Builder(ARGON2_id)` → `withVersion(ARGON2_VERSION_13)`, `withIterations(3)`, `withMemoryAsKB(65536)`, `withParallelism(1)`, `withSalt(salt)` → 32-byte output. The KDF input is the passphrase's **UTF-8 bytes obtained in application code** (`passphrase.toByteArray(UTF_8)`) and fed via `generateBytes(byte[], byte[])` — NOT the char[] overload — so the documented "UTF-8 exactly as typed" rule is implemented identically by any independent importer.
 
 Parameter rationale: 64 MiB / t=3 / p=1 is a deliberately conservative, mobile-friendly Argon2id setting (well above interactive-guessing cost, below desktop-hard parameters); documented here so the choice is explicit and revisable via versioning.
 
@@ -983,29 +1010,260 @@ Parameter rationale: 64 MiB / t=3 / p=1 is a deliberately conservative, mobile-f
 }
 ```
 
-- **PROPOSED revision — `liftlog-backup-v2` (NOT implemented; Task 8, pending owner approval D-T7-5):** timed-exercise support (plan §24A / §20 below) adds optional fields to the payload — `exercises.measurementMode` + `exercises.loadMode` + `defaultDurationMin/MaxSeconds`, `sessionExercises.measurementMode` + `loadMode` + `weightConvention` (the per-session configuration snapshots), `routineExercises.defaultDurationMin/MaxSeconds`, `sets.actualDurationSeconds` + `targetDurationMin/MaxSeconds`, plus the `MeasurementMode` and `LoadMode` enums (`exerciseType` stays as the legacy classification it is). Readers accept v1 **and** v2; a v1 payload reads with duration fields absent → NULL, `measurementMode = REPS`, and the session-configuration snapshots reconstructed from the corresponding exercise configuration — exactly the truth for every v1-era record (no v1 set was a duration set), so existing records keep their meaning with no rewrite. The container header, KDF/cipher ids and parameters, AAD convention, and ceilings are **unchanged** (D4 untouched). Full analysis: §20.6.
-- Timestamps: ISO-8601 UTC strings in JSON (human-auditable); converted to epoch-ms on import.
-- Enum values: exact TEXT names from §5.2 (no ordinals).
+(The v1 sketch above shows second-precision timestamps for readability; the definitive encoding
+for BOTH payload versions is ISO-8601 UTC **with milliseconds** — `yyyy-MM-dd'T'HH:mm:ss.SSS'Z'`
+— because stored timestamps are epoch-ms; see §11.2.3.)
+
+- **PROPOSED revision — `liftlog-backup-v2` (NOT implemented; Task 8; **PROPOSED — AWAITING PRODUCT OWNER APPROVAL, D-T7-5**; corrected 2026-12-10 during the Task 8 planning pass — see the v1-upgrade correction below).** Timed-exercise support (plan §24A / §20) adds fields to the payload: `exercises` gains `measurementMode` + `loadMode` + `defaultDurationMinSeconds`/`defaultDurationMaxSeconds`; `routineExercises` gains `defaultDurationMinSeconds`/`defaultDurationMaxSeconds`; `sets` gains `actualDurationSeconds` + `targetDurationMinSeconds`/`targetDurationMaxSeconds`; `sessionExercises` gains the three **frozen configuration snapshots** `measurementMode` + `loadMode` + `weightConvention`; plus the `MeasurementMode` and `LoadMode` enum values. `exerciseType` stays in the payload as the deprecated legacy classification it is. Container header, KDF/cipher ids and parameters, AAD convention, and ceilings are **unchanged** (D4 untouched).
+
+#### 11.2.1 Versioning — container version vs payload schema version (two distinct layers)
+
+The format has **two independent version numbers**; they must never be conflated:
+
+| Layer | Version field | Where it lives | Current value | Changes when… |
+|---|---|---|---|---|
+| Container | `formatVersion` byte | Header byte offset 6 | `0x01` | Magic/field layout, algorithm ids, KDF parameter semantics, or AAD construction change — i.e. anything that affects decryption. A container-version change is a D4-class decision requiring fresh owner approval. |
+| Payload schema | `formatVersion` integer **inside the JSON** (`"formatVersion": 1` or `2`) | First field of the decrypted JSON document | `1` (v1 design) → **`2`** (proposed) | Only the JSON record shapes change (added/optional fields, new enum values). Decryption is unaffected. |
+
+The payload's `formatVersion` key keeps the name documented for v1 (continuity with the documented v1 shape). Since **no LiftLog build ever wrote a `.fitlog` file**, no real-world v1 payload exists; the key name is an unambiguous convention, not a compatibility constraint. An independent importer reads the container byte at offset 6 to decrypt, then the JSON `formatVersion` to interpret the records.
+
+**Reader/writer matrix (proposed policy — part of D-T7-5):**
+
+| Container | Payload | Reader behavior |
+|---|---|---|
+| `0x01` | `1` | ✅ Supported. In-memory upgrade to the v2 object model per §11.2.2; the original file is never rewritten. |
+| `0x01` | `2` | ✅ Supported (the normal case after Task 8 ships). |
+| `0x01` | any other | ❌ Rejected before any database write: "This backup was made by a newer version of LiftLog" (payload schema newer than supported). |
+| any other container version | — | ❌ Rejected immediately, before the KDF runs: "Unsupported backup format version." |
+| unknown `kdfId`/`cipherId`, or KDF params above the §11.6 ceilings | — | ❌ Rejected before key derivation (validation order in §11.4). |
+
+Writer: emits container `0x01` + payload `2` (after D-T7-5 approval). A future **v3 payload** would be a new payload `formatVersion` value with documented upgrade rules; readers keep accepting the documented union; the container byte changes only if container/crypto semantics change (new owner approval). **v1 JSON export and v1 encrypted backup use the same payload schema** — one schema serves both; at Task 8 both emit v2.
+
+#### 11.2.2 v1 → v2 in-memory upgrade rules (CORRECTED 2026-12-10 — the TIMED case)
+
+The earlier proposal text (and plan §24A.8's handoff) said a v1 payload reads with
+`measurementMode = REPS` for every exercise. **That contradicts the shipped Task 7 migration**:
+`LiftLogDatabase.MIGRATION_1_2` backfills `measurement_mode = 'DURATION'` where
+`exercise_type = 'TIMED'` (and `ExerciseType.legacyMeasurementMode`/`legacyLoadMode` in
+`domain/model/ExerciseEnums.kt` are the authoritative mapping). A v1 backup may contain TIMED
+catalog exercises (Plank, Side Plank, Treadmill, Stationary Bike, Rowing Machine, Jump Rope).
+**Corrected rule — apply the exact §24A.3/MIGRATION_1_2 mapping per exercise, never a blanket
+REPS:**
+
+| Legacy `exerciseType` in the v1 payload | `measurementMode` | `loadMode` | `weightConvention` | set `actualDurationSeconds` | set target durations |
+|---|---|---|---|---|---|
+| `WEIGHTED` | `REPS` | `EXTERNAL_WEIGHT` | preserved from the payload (`PER_ITEM`/`COMBINED_TOTAL`) | `null` | `null` |
+| `BODYWEIGHT_PLUS_LOAD` | `REPS` | `BODYWEIGHT_PLUS_LOAD` | preserved from the payload | `null` | `null` |
+| `BODYWEIGHT_ONLY` | `REPS` | `BODYWEIGHT_ONLY` | `NONE` (v1-validated) | `null` | `null` |
+| `REP_ONLY` | `REPS` | `NO_EXTERNAL_LOAD` | `NONE` (v1-validated) | `null` | `null` |
+| `TIMED` | **`DURATION`** | `NO_EXTERNAL_LOAD` | `NONE` (v1-validated) | **`null` — never invented** | `null` |
+
+- A v1 `TIMED` exercise imports with a `DURATION` configuration snapshot but **NULL actual and target duration fields** — exactly consistent with `MIGRATION_1_2`: v1 could not log durations, so no historical duration measurement may be synthesized. Any duration value present in a "v1" payload is rejected as invalid (the v1 schema has no duration fields; their presence is a malformed-file signal).
+- **Session-exercise snapshots** for v1 payloads are derived per row from the corresponding **upgraded exercise inside the same file** (the exact analogue of migration backfills 3–5): `measurementMode`/`loadMode`/`weightConvention` = the upgraded exercise's values. This is the exact truth for v1-era records (the v1 app had a single configuration path), and a restore never derives snapshots from the *installed* exercise library.
+- An **unknown `exerciseType`** value in a v1 payload is **rejected**, mirroring the migration's deliberate no-`ELSE` fail-loud behavior — the importer never guesses a configuration.
+- Stored v1 values that exist (e.g. an `actualReps` on a TIMED set, though the v1 UI never offered one) are **preserved verbatim**; the upgrade only fills ABSENT fields with null and derives configuration — it never rewrites or discards a stored value.
+
+#### 11.2.3 v2 payload — full field specification (authoritative for Task 8 implementation)
+
+All fields below mirror the **current Room entities (schema version 2)** exactly. Timestamps are
+**ISO-8601 UTC strings with MILLISECONDS** (`yyyy-MM-dd'T'HH:mm:ss.SSS'Z'`) — millisecond precision
+is required because `measured_at`/`started_at` are epoch-ms and the app preserves time-of-day at
+millisecond precision (the earlier "ISO-8601" wording without precision would silently truncate).
+All enums are exact TEXT names (never ordinals). Weights are canonical **kilograms** as JSON
+numbers at full `Double` precision (display units never touch the payload). Every `id` is a UUID
+string (lowercase canonical form). **Required** fields must be present with a valid value; absent
+optional fields deserialize to null. Unknown fields are rejected (strict decoding) so a v3-shaped
+file can never masquerade as v2.
+
+Top level: `{ "formatVersion": 2, "app": { "name", "versionName", "versionCode" }, "createdAt": <ISO-8601>, "data": { … } }` — `app`/`createdAt` are informational metadata only (never validated against the local app; a backup from a newer app version is readable).
+
+**`data.exercises[]`** (FK root; referenced by routines, routine exercises, sessions, session exercises):
+
+| Field | Type | Req | Null behavior / limits |
+|---|---|---|---|
+| `exerciseId` | UUID string | ✅ | primary key |
+| `name` | string | ✅ | non-blank; ≤ 200 chars |
+| `category` | enum `ExerciseCategory` | ✅ | TEXT name (§5.2 list) |
+| `equipment` | string? | ➖ | null allowed; ≤ 100 chars |
+| `exerciseType` | enum `ExerciseType` | ✅ | legacy classification, preserved verbatim, never authoritative |
+| `measurementMode` | enum `MeasurementMode` | ✅ (v2) | `REPS`/`DURATION`/`REPS_AND_DURATION` |
+| `loadMode` | enum `LoadMode` | ✅ (v2) | `EXTERNAL_WEIGHT`/`BODYWEIGHT_PLUS_LOAD`/`BODYWEIGHT_ONLY`/`NO_EXTERNAL_LOAD` |
+| `weightConvention` | enum `WeightConvention` | ✅ | pair rule vs `loadMode` (§24A.3) |
+| `defaultRepMin` / `defaultRepMax` | int? | ➖ | both-or-neither, ≥ 0, min ≤ max |
+| `defaultDurationMinSeconds` / `defaultDurationMaxSeconds` | int? | ➖ (v2) | both-or-neither, 1…86 400 s band |
+| `isCustom` | bool | ✅ | built-in (`false`) vs custom (`true`) |
+| `isArchived` | bool | ✅ | archived state travels with the record |
+| `createdAt` / `updatedAt` | ISO-8601 ms | ✅ | preserved exactly |
+
+**`data.routines[]`**: `routineId` ✅, `name` ✅ (non-blank ≤ 200), `description` ➖ (≤ 2000), `createdAt`/`updatedAt` ✅.
+
+**`data.routineExercises[]`**: `routineExerciseId` ✅, `routineId` ✅ (FK), `exerciseId` ✅ (FK), `exerciseOrder` ✅ (≥ 1), `targetSets` ✅ (≥ 1), `defaultRepMin/Max` ➖ (both-or-neither), `defaultDurationMinSeconds/MaxSeconds` ➖ (v2; 1…86 400 s band, both-or-neither), `defaultRestSeconds` ➖ (≥ 0).
+
+**`data.sessions[]`**: `sessionId` ✅, `routineId` ➖ (provenance only, NO FK — may reference a routine absent from the file), `routineNameSnapshot` ➖ (frozen name; preserved verbatim), `sessionName` ✅ (non-blank ≤ 200), `startedAt` ✅ (positive), `completedAt` ➖ (≥ `startedAt` when present), `notes` ➖ (≤ 65 536 chars), `createdAt`/`updatedAt` ✅.
+
+**`data.sessionExercises[]`**: `sessionExerciseId` ✅, `sessionId` ✅ (FK), `exerciseId` ✅ (FK), `exerciseOrder` ✅ (≥ 1), `notes` ➖, **`measurementMode` ✅, `loadMode` ✅, `weightConvention` ✅** (v2 — the three IMMUTABLE configuration snapshots; required fields in v2; a restore inserts them verbatim and NEVER re-derives them from the installed exercise library or current defaults).
+
+**`data.sets[]`**: `setId` ✅, `sessionExerciseId` ✅ (FK), `setNumber` ✅ (≥ 1), `weightKg` ➖ (≥ 0 or null; external-weight permission per the session-exercise `loadMode` snapshot), `actualReps` ➖ (≥ 0 or null), `targetRepMin/Max` ➖ (both-or-neither, ≥ 0, min ≤ max), `actualDurationSeconds` ➖ (v2; null or 1…86 400 s), `targetDurationMinSeconds/MaxSeconds` ➖ (v2; both-or-neither, same band), `isWarmup` ✅, `isCompleted` ✅, `rir` ➖ (0…10), `createdAt`/`updatedAt` ✅. Snapshot-keyed channel rules (§24A.5) are re-validated on import: a `REPS`-snapshot session exercise never carries duration values and vice versa; a `BODYWEIGHT_ONLY`/`NO_EXTERNAL_LOAD` snapshot never carries a weight.
+
+**`data.bodyweightMeasurements[]`**: `measurementId` ✅, `measuredAt` ✅ (positive; time-of-day preserved at ms precision), `weightKg` ✅ (positive, finite), `notes` ➖, `createdAt`/`updatedAt` ✅.
+
+**`data.preferences`**: `{ "weightUnit", "appearance", "visualStyle" }` — the three portable DataStore preferences (TEXT enum names; unknown values are rejected, not defaulted — an imported file must be self-consistent). **Deliberately excluded**: `appLockEnabled` and any biometric state (device-bound security state — restoring it on a device without the required authentication would lock the user out; D5 anti-lock-out rule), all Keystore/wrapped-key material (device-bound by construction), and any transient UI state.
+
+- Timestamps: ISO-8601 UTC strings with milliseconds in JSON (human-auditable); converted to epoch-ms on import via the same `java.util.Calendar` conventions as bodyweight input (§7.7 finding 6).
+- Enum values: exact TEXT names from §5.2 + §24A.2 (`MeasurementMode`, `LoadMode`) — no ordinals.
 - Nothing device-bound is included (no keys, no Keystore material) — by construction the file restores anywhere.
 
-### 11.3 Writer flow
+#### 11.2.4 Built-in exercise handling on restore
 
-`BackupRepository.createFitlog(uri)`: snapshot all tables in one read transaction → serialize → derive key from user passphrase (Argon2id, fresh salt) → encrypt → write header+ciphertext via SAF `OutputStream` → verify by re-reading and authenticating the written file before reporting success.
+Built-ins travel in the payload like any exercise (FK closure requires them), identified by their
+**frozen fixed UUIDs** (`SeedExercises.kt`). Restore rules:
+
+- **New built-in ID** (absent locally): insert verbatim — including the backup's `isArchived` and any user rename. A backup from an OLDER app version stays fully importable when the installed catalog is newer.
+- **Same built-in ID, identical content**: no-op.
+- **Same built-in ID, differing content**: a conflict entry (full-restore: backup wins by definition; merge: default keep-existing, user may choose incoming). The importer NEVER auto-merges field-level differences for built-ins: catalog-owned fields (`category`, `exerciseType`, `loadMode`, `measurementMode`, `weightConvention`) of the **installed** row are authoritative for the installed catalog (D-T7-4 frozen rule); user-editable fields (`name`, `isArchived`) follow the user's conflict choice.
+- **Custom exercise referencing an existing built-in ID**: impossible — custom exercises always get fresh UUIDs at creation; an incoming "custom" row whose ID matches a local built-in is a conflict, resolved like any same-ID conflict (the ID identity wins; content choice is the user's).
+- **After a full restore from an older backup**: the next `ensureCatalogSeeded()` (existing idempotent `INSERT OR IGNORE` path) may add catalog rows the backup never saw; it never overwrites restored rows. Restore does not delete anything seeding owns.
+- **A custom exercise whose ID equals a future built-in ID**: cannot occur by construction (built-in UUIDs are frozen and were all issued before any custom UUID).
+
+### 11.3 Writer flow (Task 8 design — finalized 2026-12-10 planning pass)
+
+`BackupRepository.createFitlog(uri, passphrase)` runs as a staged pipeline; the user-chosen SAF
+document is written **once**, last, only after everything that can fail has succeeded:
+
+1. **Snapshot**: read all seven tables (+ the three preferences) in ONE read transaction — a
+   consistent point-in-time copy; concurrent autosave writes queue behind it, so the backup can
+   never contain a torn session.
+2. **Serialize**: stream the v2 payload JSON to an app-private temporary file
+   (`cacheDir/liftlog_backup_stage.json`; private storage, deleted in a `finally`). Streaming via
+   `Json.encodeToStream` keeps peak memory proportional to one record, not the whole dataset —
+   a multi-year history never needs to fit in the heap as one string.
+3. **Encrypt**: generate fresh 16-byte salt + 12-byte nonce (`SecureRandom`), derive the key
+   (Argon2id per §11.1/§11.6 — the only expensive step; runs on `Dispatchers.Default`, the UI
+   shows an indeterminate progress state and supports cancellation between phases), stream the
+   plaintext stage through AES-256-GCM into the header+ciphertext stage file
+   (`cacheDir/liftlog_backup_stage.enc`). No plaintext ever leaves app-private storage; both
+   stage files are deleted when the operation ends, success or failure.
+4. **Write once**: copy header+ciphertext to the SAF `OutputStream` from `ACTION_CREATE_DOCUMENT`
+   (mime `application/octet-stream`, suggested filename
+   `liftlog-backup-yyyyMMdd-HHMMSS.fitlog`, timestamp from the device's local clock for human
+   recognition — the payload's `createdAt` stays UTC). No broad storage permission; no persistent
+   URI permission (the stream is closed immediately).
+5. **Verify before reporting success**: re-open the written document read-only, re-run the full
+   §11.4 validation pipeline against it (size, header, KDF ceiling checks, decrypt+authenticate
+   with the same passphrase, parse, record validation) and only then report "Backup created".
+   A backup that cannot be verified is reported as failed.
+6. **Partial-file handling**: if the copy or verification fails mid-write, the SAF document may
+   exist partially. Best effort: `ContentResolver.delete(uri)` (providers that support
+   `DocumentsContract.deleteDocument` remove it); otherwise the error message states plainly that
+   the file may be incomplete and can be deleted by the user. A partially written file can never
+   be imported (verification rejects it) — a failed backup is inert, not dangerous.
+
+Cancellation: user cancel between phases aborts cleanly (stage files deleted, nothing written or
+the written document deleted/reported); cancel during KDF derivation aborts before any write.
 
 ### 11.4 Reader / validation / restore (import safety, plan §11.3, §12.5)
 
-Strict pipeline; **any** failure ⇒ live data untouched, specific error shown:
+Strict pipeline; **any** failure ⇒ live data untouched (the database is never opened for writing
+before step 8), one specific user-readable error:
 
-1. Size guard (reject > 200 MB before parsing).
-2. Magic + version: reject unknown/newer-than-supported `formatVersion`; support listed older versions via explicit upgraders (none for v1 yet).
-3. KDF/cipher ids must be known; extract salt/nonce/params.
-4. Derive key, decrypt+authenticate **whole payload** (GCM tag verifies header AAD too).
-5. Parse JSON; reject unknown `formatVersion`; validate **every record**: UUID shape/format, enum membership, numeric ranges (weight ≥ 0, reps ≥ 0, rir ≤ 10, target_min ≤ target_max), timestamp sanity (no future-dated `started_at` beyond a small skew, `completed_at ≥ started_at`), duplicate-ID detection within the file, and full FK closure (every `sessionExerciseId` resolves, every `exerciseId`/`routineId` resolves, ordering ints ≥ 1).
-6. **Pre-restore summary** shown to user: backup date, session count, set count, exercise count, bodyweight count (plan §11.3).
-7. Apply in ONE DB transaction:
-   - **Full restore**: confirm-warned delete-all (FK-safe order) then insert-all.
-   - **Merge**: per-record upsert by UUID. Conflicts (same UUID, differing content) are collected into a `MergeReport`; default policy = **keep existing**; user chooses per conflict or in batch: keep-existing / use-incoming / skip. Non-conflicting new UUIDs insert. FK order respected; a single unresolved-conflict mode can abort the whole merge transactionally.
-8. Commit only if everything succeeded; rollback leaves the previous dataset bit-identical.
+1. **Size guard** (before opening the stream for parsing): reject files larger than **200 MB**
+   (keep the documented ceiling). Practical note from the Task 8 planning pass: realistic
+   multi-year backups are **< 25 MB** (≈ 150 bytes/set × ~100k sets ≈ 15 MB of JSON); the 200 MB
+   guard is a DoS bound, not an expected size. Memory analysis: the pipeline streams
+   decrypt→stage-file→parse (§11.3 pattern mirrored on the reader), so peak heap is dominated by
+   the parsed object model (~4–6× payload size); on a low-RAM API 24 device a very large backup
+   may fail with a typed "not enough memory" error — acceptable, documented, and unreachable for
+   realistic datasets.
+2. **Magic + container version**: magic must match; container `formatVersion` must be `0x01`
+   (§11.2.1 matrix — unknown/newer versions rejected here, before any crypto).
+3. **Algorithm ids + KDF ceilings**: `kdfId`/`cipherId` must be known; `argon2MemoryKiB ≤
+   262144`, `iterations ≤ 10`, `parallelism ≤ 4` (§11.6) — all validated **before** the expensive
+   derivation, so a malicious file cannot force memory/CPU consumption.
+4. **Derive key** (Argon2id, header salt/params), then **decrypt + authenticate the whole
+   payload** streamed into a private stage file (GCM tag verification also covers the header AAD;
+   `Cipher.update`/`doFinal` streaming — authentication completes at `doFinal`, so a wrong
+   passphrase or any tampering is detected before anything is parsed or applied).
+5. **Parse + validate the complete payload** (strict decoding; §11.2.1 rules): payload
+   `formatVersion` must be 1 or 2 (v1 upgraded in memory per §11.2.2); then validate **every
+   record**: UUID shape, enum membership (exact names), numeric ranges mirroring
+   `data/repo/Validation.kt` (weight ≥ 0, reps ≥ 0, rir 0…10, target ranges all-or-nothing with
+   min ≤ max, durations in the 1…86 400 s band, `loadMode ↔ weightConvention` pair rule,
+   snapshot-keyed channel rules), string/notes length caps, timestamp sanity (positive
+   `started_at`/`measured_at`, `completed_at ≥ started_at`, no `started_at` more than 24 h in the
+   future — clock-skew tolerance), ordering permutations (session-exercise order and set numbers
+   are 1…n per session exercise), **duplicate-ID detection within the file** (every entity type),
+   and full FK closure (every `sessionExerciseId`/`sessionId`/`exerciseId`/`routineId`/`routineExerciseId`
+   resolves inside the file; `workout_sessions.routineId` is provenance-only and exempt — it may
+   legitimately dangle).
+6. **Pre-restore summary** shown to user: backup date, app version, session count (completed /
+   in-progress), set count, exercise count (built-in / custom / archived), routine count,
+   bodyweight count; for merges, the conflict report (§11.4.2).
+7. **Explicit user confirmation** (full restore names the destructive replacement; merge lists
+   resolutions applied).
+8. **Apply in ONE DB transaction** (§11.4.1 / §11.4.2); commit only if everything succeeded;
+   any failure rolls back and the previous dataset is unchanged (SQLite journal guarantees an
+   interrupted/killed transaction rolls back completely on next open — a process kill mid-restore
+   can never leave a half-applied dataset; the restore is simply re-run).
+
+Wrong-passphrase behavior: GCM authentication failure surfaces as ONE generic message ("This
+backup could not be opened with this passphrase, or the file is corrupted") — no oracle that
+distinguishes wrong-passphrase from tampering. Tampered header/ciphertext truncation fail at the
+same authentication boundary. All crypto exceptions are caught and re-thrown as typed, non-
+technical errors; exception details are never shown to the user or logged (§15).
+
+#### 11.4.1 Full restore
+
+- Confirmation dialog states the destruction explicitly (names current record counts; "cannot be
+  undone").
+- Delete order inside the single transaction (FK-safe): `workout_sessions` (CASCADE removes
+  `session_exercises` and their `set_entries`), `workout_routines` (CASCADE removes
+  `routine_exercises`), then `exercises` (RESTRICT is then satisfied — all dependents are gone),
+  then `bodyweight_measurements`. Insert order: exercises → routines → routine_exercises →
+  sessions → session_exercises → sets → bodyweight; inserts go through the existing DAOs
+  (no raw SQL is ever constructed from imported content).
+- Session-exercise snapshots are inserted **verbatim** — never derived from the installed library.
+- In-progress sessions: the backup itself can contain at most one (the app enforces the
+  single-active-workout invariant), so a full restore imports it as-is and the app's existing
+  resume path offers it.
+- Preferences: full restore applies the backup's three portable preferences (replace). `appLockEnabled`
+  is never restored (stays at the device's current value).
+- After commit, the reactive flows refresh; the user lands on a consistent dataset with a fresh
+  Keystore-wrapped key already independent of the backup (§9 — restore never touches key material).
+
+#### 11.4.2 Merge / import (stable-UUID upsert)
+
+Conflict model per record (same UUID):
+
+| Case | Behavior |
+|---|---|
+| Same UUID, **identical content** (all fields including timestamps) | no-op, reported as "identical" |
+| Same UUID, differing content | **conflict**; default **keep existing**; user may choose use-incoming or skip, per record or batch |
+| New UUID | insert (parents validated present in-file, so FKs always resolve) |
+| Missing parent in file | invalid file — rejected at validation (§11.4 step 5); never reaches merge |
+
+- **Why per-record resolution is safe** (the old proposal's "keep existing by default" survives
+  scrutiny): identity is UUID-based and every parent is guaranteed present in the file, so a
+  keep-existing parent still satisfies its incoming children's FKs — no group resolution is
+  REQUIRED for integrity. The UX nevertheless presents conflicts **grouped by entity type**
+  (exercises, routines, sessions, sets, bodyweight) with counts, and a batch mode
+  (keep-all-existing / use-all-incoming / abort) so a non-technical user is not forced through
+  per-record dialogs. "Skip" excludes a conflicting record AND any incoming records that exist
+  only to reference it when those are also conflicted — the abort option covers the pathological
+  cases transactionally.
+- **In-progress sessions**: an incoming session with `completedAt = null` is imported only when
+  the device has NO unfinished session (preserves the single-active-workout invariant); if the
+  device already has one, the incoming session is presented as a conflict whose only meaningful
+  resolutions are keep-existing/skip — importing a second active session is never offered.
+- **Exercise conflicts** follow §11.2.4 (built-in vs custom rules; catalog-owned fields of the
+  installed row are never silently overwritten).
+- **Bodyweight conflicts**: same-ID identical → no-op; same-ID differing → standard conflict.
+- **Preferences**: merge default is keep-existing device preferences (no per-preference dialog —
+  three trivial UI settings; the summary states which preferences the backup carried).
+- The conflict report is shown BEFORE any write; nothing is applied until the user confirms the
+  resolution set; a single unresolved conflict in abort mode fails the whole merge
+  transactionally.
+- Nothing is silently discarded: every incoming record ends in exactly one of inserted /
+  identical / kept-existing / skipped, and the final summary reports all four counts.
 
 ### 11.5 Cross-platform implementability
 
@@ -1013,21 +1271,56 @@ The format above (magic, fixed offsets, KDF params, GCM AAD convention, JSON sch
 
 ### 11.6 KDF parameter ceilings, passphrase handling, and upgrades
 
-- **Reader-side parameter ceilings (DoS protection):** the `.fitlog` reader **rejects** any file declaring `argon2MemoryKiB > 262144` (256 MiB), `iterations > 10`, or `parallelism > 4` **before** deriving any key — a malicious backup must not be able to force arbitrary memory/CPU consumption on the oldest supported device. Defense in depth: Bouncy Castle itself bounds Argon2 memory/iterations via the `org.bouncycastle.argon2.max_memory_exp` / iteration-ceiling security properties (confirmed in bc-java source); LiftLog sets these properties explicitly at startup.
-- **Passphrase handling:** the KDF input is the **UTF-8 encoding of the passphrase exactly as typed** — no trimming, no case folding, no Unicode normalization beyond what the input method produces. This is documented so independent importers can reproduce the derived key byte-for-byte. Passphrases are never logged and never persisted; the derived key lives only in memory for the duration of the backup/restore operation. A wrong passphrase fails at GCM authentication with a single generic error (no oracle beyond pass/fail).
+- **Reader-side parameter ceilings (DoS protection):** the `.fitlog` reader **rejects** any file declaring `argon2MemoryKiB > 262144` (256 MiB), `iterations > 10`, or `parallelism > 4` **before** deriving any key — a malicious backup must not be able to force arbitrary memory/CPU consumption on the oldest supported device. **These LiftLog ceilings are the authoritative t/m/p guard.** Defense in depth — **corrected and artifact-verified 2026-12-10** (see below): Bouncy Castle 1.87's `Argon2Parameters.Builder` reads the system property `org.bouncycastle.argon2.max_memory_exp` (default exponent **24**; the builder itself validates the exponent is within 3…30) via `org.bouncycastle.util.Properties.asInteger` and hard-rejects `withMemoryAsKB(m)` / `withMemoryPowOfTwo(e)` values above `1 << max_memory_exp` with `IllegalArgumentException("memory out of range")` — so BC bounds **memory** independently of LiftLog code. The same class exposes the constants `org.bouncycastle.argon2.max_passes` and `org.bouncycastle.argon2.max_parallelism`, but in 1.87 the builder's `withIterations` only enforces `>= 1` and `withParallelism` a hard `< 2^24` sanity bound — **BC does NOT enforce a configurable iteration/parallelism ceiling in this version** (the earlier "iteration-ceiling security properties" wording overstated this; iterations/parallelism protection is LiftLog's own step-3 ceiling check, which is why that check runs BEFORE the builder is ever constructed). LiftLog additionally sets `org.bouncycastle.argon2.max_memory_exp = 21` (2 GiB ceiling) once at backup-crypto init, as belt-and-braces below its own 256 MiB reader ceiling.
+- **Passphrase handling:** the KDF input is the **UTF-8 encoding of the passphrase exactly as typed** — no trimming, no case folding, no Unicode normalization beyond what the input method produces. This is documented so independent importers can reproduce the derived key byte-for-byte. The UTF-8 conversion happens in application code (`toByteArray(UTF_8)`), never inside the KDF library. Passphrases are never logged, never persisted, never placed in DataStore/preferences; UI entry uses a password field that is excluded from screenshots/recents-sensitive content while focused; the char/byte arrays holding the passphrase and the derived key are zeroed best-effort when the operation ends (JVM gives no hard guarantee — documented as best-effort, not a security claim). A wrong passphrase fails at GCM authentication with a single generic error (no oracle beyond pass/fail).
+- **Passphrase strength policy (PROPOSED — open owner item D-T8-1):** recommended minimum **12 characters** enforced at backup creation, with a confirmation field and a plain-language warning that a forgotten or weak passphrase makes the backup unrecoverable. Rejected alternatives: no floor (invites 4-char passphrases that Argon2id still cannot protect against a determined offline attacker), NIST-style composition rules/blocklists (composition rules add friction without real entropy; a breach blocklist needs a corpus the offline app does not have). No strength meter is shown — the floor plus the warning is the whole rule.
 - **Writer-side sanity:** our writer always emits header params t=3, m=65536 KiB, p=1; the ceilings above constrain readers only. 64 MiB is a deliberately conservative mobile-friendly Argon2id setting, **approved exactly as specified by D4 (2026-12-05)**; stronger settings are a future format-version decision requiring documented compatibility impact and fresh approval, never a silent change.
 - **Upgrade policy:** changing algorithms or KDF parameters requires a new `kdfId`/`formatVersion` and an explicit upgrader; readers accept the union of documented versions and reject unknown ones (§11.4 step 2). Parameters recorded for a given `kdfId` are never reinterpreted.
 
 ---
 
-## 12. JSON / CSV export design (plan §11.4)
+## 12. JSON / CSV export design (plan §11.4; finalized for Task 8 — 2026-12-10 planning pass)
 
-- **JSON export**: the same `liftlog-backup-v1` payload **schema** (minus encryption) — one documented schema serves both backup and plain export; versioned by the same `formatVersion`. Unencrypted-export warning dialog is mandatory.
-- **CSV exports** (UTF-8 **with BOM** for spreadsheet compatibility; RFC 4180 quoting; ISO-8601 dates; canonical kg values plus a `weight_unit` column; display-unit conversion never rewrites data):
-  - `liftlog_sets.csv` — one row per set: `session_id, session_name, session_date, exercise_id, exercise_name, exercise_type, weight_convention, set_number, target_rep_min, target_rep_max, weight_kg, actual_reps, is_warmup, is_completed, rir, notes`.
-  - `liftlog_bodyweight.csv` — `measurement_id, measured_at, weight_kg, notes`.
-  - `liftlog_exercises.csv`, `liftlog_routines.csv` (+ routine-exercise rows with a `routine_exercises` section file if needed — finalized in Task 8 against real data; renumbered 2026-12-10, formerly "Task 7"). PROPOSED amendment for timed exercises (§20.6): the sets CSV gains `actual_duration_seconds`, `target_duration_min_seconds`, `target_duration_max_seconds`; the exercises CSV gains `measurement_mode` and `load_mode`; the session-exercise rows (if exported) gain their `measurement_mode`/`load_mode`/`weight_convention` snapshots — implemented with Task 8, pending owner approval (D-T7-5).
-- All exports go through SAF (§14); temp files are avoided entirely (stream to the user-chosen URI).
+- **JSON export**: the same payload **schema** as the encrypted backup — **v2** after D-T7-5
+  approval (§11.2.3, including all Task 7 fields and the frozen session-exercise snapshots) —
+  emitted WITHOUT the container and WITHOUT encryption (the bare JSON document a backup would
+  encrypt). One serializer produces both; only the encryption wrapper differs. A **mandatory**
+  unencrypted-export warning dialog precedes every JSON export ("This file is NOT encrypted and
+  contains your complete workout history"). **Importability (PROPOSED — open owner item
+  D-T8-2, plan §28): export-only** — the app imports `.fitlog` files only;
+  JSON export is a human/archival format, which keeps the unencrypted import surface (and its
+  validation/abuse cases) out of the codebase. Rejected alternative: making JSON importable
+  (no user need identified; duplicates the import pipeline against an untrusted plaintext
+  format).
+- **CSV exports** — all via SAF (§14), streamed to the user-chosen URI (no temp files). Common
+  rules: UTF-8 **with BOM** (spreadsheet compatibility); **RFC 4180** quoting (a field is quoted
+  when it contains a comma, double quote, CR, or LF; embedded quotes are doubled); fields
+  containing newlines keep them inside the quoted field (RFC 4180 §2 rule 6 — spreadsheets on
+  API-era tools handle this); timestamps are **ISO-8601 UTC with milliseconds** (same encoding as
+  the JSON payload); weights are **canonical kilograms, unrounded** (the column name carries the
+  unit — `weight_kg` — so no separate `weight_unit` column is emitted; the earlier "plus a
+  weight_unit column" wording is superseded: a static file cannot track the reader's display
+  preference, and the unit is already in every column name); **nulls and empty strings both
+  render as the empty cell** (CSV cannot distinguish them — documented; no data is lost because
+  the payload/DB keeps the distinction); booleans render as `true`/`false`; notes ARE exported
+  (session notes, session-exercise notes, bodyweight notes) with full RFC 4180 quoting.
+
+  Exact files and columns (Task 7 fields included):
+
+  | File | Columns |
+  |---|---|
+  | `liftlog_exercises.csv` | `exercise_id, name, category, equipment, exercise_type, measurement_mode, load_mode, weight_convention, default_rep_min, default_rep_max, default_duration_min_seconds, default_duration_max_seconds, is_custom, is_archived, created_at, updated_at` |
+  | `liftlog_routines.csv` | `routine_id, name, description, created_at, updated_at` |
+  | `liftlog_routine_exercises.csv` | `routine_exercise_id, routine_id, exercise_id, exercise_name, exercise_order, target_sets, default_rep_min, default_rep_max, default_duration_min_seconds, default_duration_max_seconds, default_rest_seconds` |
+  | `liftlog_sessions.csv` | `session_id, routine_id, routine_name_snapshot, session_name, started_at, completed_at, notes, created_at, updated_at, exercise_count, completed_set_count` (counts are derived summary columns; `routine_id` may be empty — provenance-only) |
+  | `liftlog_sets.csv` | `session_id, session_name, session_date, session_exercise_id, exercise_id, exercise_name, exercise_order, measurement_mode, load_mode, weight_convention, set_number, target_rep_min, target_rep_max, weight_kg, actual_reps, target_duration_min_seconds, target_duration_max_seconds, actual_duration_seconds, is_warmup, is_completed, rir, created_at, updated_at` — `measurement_mode`/`load_mode`/`weight_convention` here are the **frozen session-exercise snapshots** (the configuration that governed the set), never the current library values; durations are integer seconds (canonical unit — `m:ss` is display-only) |
+  | `liftlog_bodyweight.csv` | `measurement_id, measured_at, weight_kg, notes, created_at, updated_at` |
+
+  One SAF `ACTION_CREATE_DOCUMENT` per file (six user-chosen destinations); each export runs on
+  a background dispatcher with cancellation between files. Exports read the live database through
+  the same read paths as the UI (a snapshot-consistent read transaction per file).
+- Exports never convert weights to display units and never round: the CSV/JSON content is the
+  canonical stored data, suitable for independent analysis.
 
 ---
 
@@ -1039,7 +1332,13 @@ Rationale: the DB is encrypted with a **device-bound** Keystore-wrapped key. Cop
 
 Documented limitation: third-party OEM clone tools that image `/data` without honoring backup rules are outside app control; the onboarding/settings data-loss warning (plan §11.6) covers this. No sensitive data is placed in auto-backup-eligible locations anyway (DB excluded; DataStore prefs contain no secrets — the wrapped key lives in `files/`, excluded).
 
-Verification obligation (Task 8 — renumbered 2026-12-10, formerly "Task 7"): manifest + rules XML reviewed against official auto-backup/D2D docs for targetSdk behavior; AGP 9.5 ships experimental automated backup/restore testing (noted in release notes ✅) — evaluate in Task 8, optional.
+Verification obligation (Task 8 — renumbered 2026-12-10, formerly "Task 7"): manifest + rules XML reviewed against official auto-backup/D2D docs for targetSdk behavior; AGP 9.5 ships experimental automated backup/restore testing (noted in release notes ✅) — evaluate in Task 8, optional. **REVIEWED 2026-12-10 (Task 8 planning pass) against the official Auto Backup guide** (`https://developer.android.com/guide/topics/data/autobackup`, fetched 2026-12-10 — the page documents `allowBackup`, `fullBackupContent`, `dataExtractionRules`, and the Android 12 (API 31) device-to-device transfer behavior): the shipped manifest already satisfies the policy — `android:allowBackup="false"` plus `dataExtractionRules`/`fullBackupContent` excluding **everything** in both `cloud-backup` and `device-transfer` blocks (belt-and-braces, since D2D transfers honor extraction rules even where auto-backup is off; targetSdk 37 ≥ 31 so `dataExtractionRules` is the operative attribute). The rules require NO change in Task 8; Task 8's obligation is verification-only: instrumentation/debug checks that the shipped XML is what Android consumes, and documentation of the two documented gaps below.
+
+Documented behavior gaps (unchanged policy, recorded for the owner):
+
+- **Android 12+ device-to-device transfer** copies app data per `dataExtractionRules`; with everything excluded, a D2D transfer moves settings-free, key-free nothing — the new device starts empty and `.fitlog` restore is the migration path, exactly as designed.
+- **OEM clone tools** that image `/data` without honoring backup/extraction rules remain outside app control (pre-existing documented limitation); the settings/onboarding data-loss warning covers it.
+- Auto Backup's cloud restore path is doubly disabled (`allowBackup=false` + full exclusion), so there is no accidental copy of the device-bound encrypted database under any supported mechanism.
 
 ---
 
@@ -1058,7 +1357,23 @@ Verification obligation (Task 8 — renumbered 2026-12-10, formerly "Task 7"): m
 - **Exceptions**: user-facing operations surface typed, actionable errors ("Backup corrupted", "Wrong passphrase", "Storage unavailable"); crash loops never auto-delete data.
 - **Manifest**: no exported components except the launcher `MainActivity` (`exported="true"` required, `launchMode` default); no services/providers/receivers. No permissions (§14). `android:usesCleartextTraffic="false"` (default, stated explicitly). No network security config needed (no network usage).
 - **Release hygiene**: `isMinifyEnabled` + resource shrinking for release with keep rules verified; no debug interfaces; no secrets in repo (the DB key is generated at runtime, never committed).
-- **Import safety**: enforced by the §11.4 pipeline (size, schema, FK, ranges, no arbitrary SQL construction — imports insert via Room DAOs only; no archive/container formats used, so no path-traversal surface).
+- **Import safety**: enforced by the §11.4 pipeline (size, schema, FK, ranges, no arbitrary SQL construction — imports insert via Room DAOs only; no archive/container formats are used, so there is no path-traversal surface: the only file the app ever writes is the user-chosen SAF document plus private `cacheDir` stage files it owns and deletes).
+
+### 15.1 Task 8 abuse-case / threat table (design review artifact — 2026-12-10)
+
+AES-GCM alone is NOT a complete security story. The realistic threat surface and its mitigations:
+
+| # | Abuse case / risk | Mitigation (design) | Residual limitation (honest) |
+|---|---|---|---|
+| T1 | Malicious/oversized `.fitlog` forces memory or CPU exhaustion on an API 24 device | Size guard before parsing (§11.4 step 1); KDF ceilings checked BEFORE derivation (step 3); streaming decrypt→stage-file→parse (bounded peak memory); BC `max_memory_exp` defense in depth (§11.6) | A file just under the ceilings still costs a full 64 MiB/3-pass derivation per attempt; repeated imports are user-initiated only — no background re-read of untrusted files |
+| T2 | Wrong-passphrase or tampered file accepted, or partial state applied | Whole-payload GCM authentication completes before any parse or DB write; single generic error (no oracle); ALL validation precedes the single restore transaction | GCM proves integrity, not provenance — a validly encrypted malicious payload authored by the user's own passphrase is indistinguishable from a legitimate one; record-level validation is the only content defense |
+| T3 | Restore corrupts or half-applies the live dataset | One transaction for delete+insert; SQLite journal rollback on any failure or process kill; wrong passphrase/corruption/invalid records never open the DB for writing | A committed restore is atomic but intentionally destructive — the confirmation dialog is the only guard against a user confirming by mistake |
+| T4 | Passphrase/key material leaks via logs, crashes, or diagnostics | No `Log.*` of passphrases, derived keys, DB keys, decrypted payloads, or workout content anywhere (§15); typed non-technical error messages carry no crypto internals; stack traces never include stage-file contents | JVM has no guaranteed memory zeroing — best-effort array wiping only |
+| T5 | Plaintext backup content lingers on device | Stage files live in app-private `cacheDir`, deleted in `finally` on every path (success, failure, cancellation); no plaintext export is ever written unless the user explicitly performs a JSON export | If the process is killed mid-stage, an orphan stage file remains until the next cleanup check on the next backup/restore run (cacheDir is private; OS may clear it under storage pressure) |
+| T6 | Malicious payload with valid crypto but pathological content (duplicate IDs, dangling FKs, absurd ranges, ordering violations, huge notes) | Full record-level validation (§11.4 step 5) mirrors `Validation.kt` plus duplicate-ID and FK-closure checks and string length caps before any write | Validation rejects invalid data; it cannot detect "valid but unwanted" data — that is the user's pre-apply review |
+| T7 | App lock mistaken for data protection, or lock-out | D5: UI gating only; never gates keys; disabling rule when no auth method exists; credential fallback; documented recovery story (§10/§10.1) | A forgotten device credential still locks the user out of the UI — by platform design; data recovery paths (§9.2) are unaffected |
+| T8 | Backup exfiltration / unexpected upload | No INTERNET permission at all (§14); files only ever go to the user-chosen SAF document; no background jobs | A user-chosen cloud-synced folder (e.g. a SAF provider pointing at Drive) is the user's own choice — the app neither knows nor controls it |
+| T9 | Device-bound key copied via backup/D2D to another phone (unusable DB) | `allowBackup=false` + fully-excluding rules (§13, verified 2026-12-10); `.fitlog` is the documented migration path | OEM image-level clone tools bypass backup rules — documented limitation, out of app control |
 
 ---
 
@@ -1170,8 +1485,9 @@ Everything else in this document is an engineering decision recorded here with r
 | 2026-12-10 | **Task 7 FOLLOW-UP CORRECTIVE PASS implemented and verified — newer invalid and empty duration edits preserved** (baseline `eebff0c`; Task 7 follow-up scope only — Tasks 8/9 NOT started). Full record in **§7.15.1**; findings that refine this document: (1) **valid-entry-only identity tracking was insufficient** — the §7.15 stepper guard keyed on the `pendingDurationSeconds` entry's presence, but an empty/invalid text edit REMOVES the entry, so the stepper's callback read "entry absent" as "no newer edit arrived" and overwrote a newer invalid/empty buffer with its saved value (erasing input that must stay visible and block finish/exit, or an intentional clear). (2) **the all-edits per-set text-edit identity closes the gap** — `onDurationTextChange` advances `durationEditTextVersions` on EVERY duration text change (valid, invalid, or empty), kept separate from the valid-value map and never reset by an empty/invalid buffer, a successful commit, or a completing debounce job; `adjustDuration` captures it synchronously with the typed base and re-renders the buffer after its write only while the identity is EXACTLY unchanged (text equality is never the check). A newer edit — valid, invalid, or empty — keeps its buffer verbatim and commits via its own debounce job or the finish/exit flush; the identity map survives the flush (pruned only on structural removal/ViewModel discard) so a late callback can never overwrite after the flush either. Pre-stepper invalid buffers keep the existing stored-value-fallback behavior; failed writes still preserve text and pending state. (3) **finish/exit semantics verified** — a newer empty buffer flushes as `null`, a newer invalid buffer keeps blocking finish/exit until corrected or cleared, and correcting/clearing lets the normal flush complete. New `Task7DurationEditIdentityRaceTest` (5 instrumentation tests; snackbar-event post-stepper barrier, no sleep sampling); the existing `Task7DurationStepperRaceTest` (10 tests) is retained unchanged and passes. Verification: **148/148 JVM** + **201/201 instrumentation on EACH of API 24/API 31** + lint 0 errors (2 pre-existing dependency-version notices) + `assembleDebug` OK + install/launch smoke (0 fatal exceptions). Schema untouched (still version 2); Task 7 architectural decisions unchanged; KI-9 stays resolved; D-T7-5 stays OPEN. |
 | 2026-12-10 | **Task 7 CORRECTIVE PASS implemented and verified — duration stepper data loss prevented** (baseline `7a28b40`; Task 7 corrective scope only — Tasks 8/9 NOT started). Full record in **§7.15**; findings that refine this document: (1) **the duration stepper's base is the user's valid typed buffer first** — the pre-fix transform preferred the persisted value over the entered text, so stepping a typed 45 s over a stored 30 s saved 35 instead of 50; the base order is now typed buffer → stored value → zero fallback with the unchanged 1…86 400 s bounds, and invalid/empty typed text is never silently accepted as a duration. (2) **a stale stepper write can no longer overwrite a newer edit** (the §7.14 defect-2 class, duration edition) — `onDurationTextChange` tracks a per-set pending duration edit with a monotonic identity (`pendingDurationSeconds`/`PendingDurationEdit`), `adjustDuration` captures the consumed identity AND the typed base synchronously before any suspension, and `onWritten` retires/re-renders only when no newer identity arrived; the typed base is deliberately captured at operation start rather than re-read in the transform (the weight stepper's live re-read would double-count a newer edit the stepper never consumed). Successful commits and the finish/exit flush retire their entries with the same identity rule; failed writes never discard a pending edit. No new synchronization mechanism; `writeMutex` + monotonic identity as in §7.13/§7.14. (3) **finish/exit guarantees unchanged in structure** — the exit-flush lock, job cancellation, and `collectInvalidBuffers` gate are untouched; the flush now also clears the pending duration map, and an older in-flight stepper write cannot replace a newer edit after the flush (same-mutex ordering as §7.14). New `Task7DurationStepperRaceTest` (10 instrumentation tests: typed-base increment/decrement, invalid-buffer fallback, newer-edit survival in both race variants, failed-write preservation + retry, finish/exit flush with and without an in-flight stepper write). Verification: **148/148 JVM** + **196/196 instrumentation on EACH of API 24/API 31** + lint 0 errors (2 pre-existing dependency-version warnings) + adb production smokes on each emulator (typed 45 s + immediate `+5` shows and persists 50; newer edit during the stepper's persistence window survives and is what exit/finish persists; finish/exit flush the latest pending duration and History shows it; 0 fatal exceptions). Schema untouched (still version 2); Task 7 architectural decisions unchanged; KI-9 stays resolved; D-T7-5 stays OPEN. |
 
-## 20. Timed-exercise architecture — IMPLEMENTED AND VERIFIED (Task 7 shipped 2026-12-10; KI-9 resolved)
+| 2026-12-10 | **Task 8 planning pass — documentation-only design specification (baseline `4ebaaec`; Task 7 accepted; NO implementation, no schema change, no dependency added).** The complete Task 8 design is now decision-ready in this document: (§1) **container-header length correction** — the §11.1 field sizes sum to **42 bytes**, not the previously stated 40 (arithmetic error; the 12-byte nonce at offset 30 ends at 42); no `.fitlog` ever shipped, so zero compatibility impact — pending owner ratification as **D-T8-3**. (§2) **v1→v2 payload upgrade corrected** (§11.2.2): the earlier blanket "v1 reads as `measurementMode = REPS`" contradicted the shipped `MIGRATION_1_2` (TIMED → DURATION); the authoritative per-`exerciseType` mapping now applies to payload upgrades, with NULL duration fields for TIMED (never invented) and in-file snapshot derivation — full v2 field spec in §11.2.3 (millisecond ISO-8601 timestamps; strict decoding; built-in-exercise restore rules §11.2.4; portable-preferences scope with `appLockEnabled` excluded). (§3) Versioning made unambiguous (§11.2.1): the container `formatVersion` byte and the payload JSON `formatVersion` are distinct layers with an explicit reader/writer matrix; a future v3 payload keeps the container at `0x01`. (§4) Writer/reader pipelines finalized (§11.3/§11.4): staged private temp files, stream encrypt/decrypt, verify-by-re-read before success, 200 MB guard with memory analysis, full-restore and merge semantics (per-record UUID resolution proven safe; the single-active-workout invariant preserved; conflict report before apply). (§5) **Bouncy Castle DoS-property claims corrected and artifact-verified** (§2.2/§11.6, checked 2026-12-10 against the real `bcprov-jdk15to18-1.87.jar` from Maven Central): the builder enforces a memory ceiling via `org.bouncycastle.argon2.max_memory_exp` (default exponent 24, validated 3…30), but `max_passes`/`max_parallelism` are NOT enforced as configurable ceilings in 1.87 — LiftLog's own reader ceilings are the authoritative t/p guard. (§6) JSON/CSV export specification finalized for Task 7 fields (§12: six CSV files with exact columns incl. duration + snapshot columns; JSON export = payload v2 unencrypted, proposed export-only as D-T8-2). (§7) Android backup/D2D policy re-verified against the official Auto Backup guide (URL + date in §13) — the shipped manifest/XML require no change. (§8) App-lock implementation specification added (§10.1: biometric 1.4.0 re-verified as latest stable on Google Maven, not yet in the version catalog; gating/lifecycle/fallback/anti-lock-out behavior). (§9) Threat/abuse-case table added (§15.1). **D-T7-5 remains PROPOSED — AWAITING PRODUCT OWNER APPROVAL** (decision-ready options + recommendation in plan §28); new open owner items D-T8-1 (passphrase floor), D-T8-2 (JSON export importability), D-T8-3 (header-length ratification) recorded in plan §28. No application code, entity, DAO, repository, schema, test, Gradle, manifest, or UI file was changed. |
 
+## 20. Timed-exercise architecture — IMPLEMENTED AND VERIFIED (Task 7 shipped 2026-12-10; KI-9 resolved)
 > **Status of this section:** designed 2026-12-10 in a documentation-only planning session (baseline `5a0956c`; Task 6 accepted), **corrected the same day after architecture review** (baseline `d3acff4`) — load handling and measurement behavior separated into three independent dimensions (§20.2) — and **corrected again the same day after the final load-configuration snapshot review** (baseline `acd5539`): the per-session snapshot now covers all three governing configuration fields (`measurement_mode`, `load_mode`, `weight_convention`; §20.4). The product owner **approved** this design and the gating decisions on 2026-12-10 (D-T7-1…D-T7-4 and D-T7-6 — plan §28; **D-T7-5 remains OPEN**, a Task 8 decision). **IMPLEMENTED AND VERIFIED 2026-12-10** (authorized in-session; baseline `79fb737`; commits `891154a`/`eb6c8aa`/`1f8b661`/`3797998` + docs) exactly as specified: the database is schema **version 2** via the additive §20.3 migration (`2.json` committed; `MigrationTestHelper`-proven incl. loud failure on unexpected legacy values), the §20.4 snapshot semantics are enforced at the repository boundary, §20.5's analytics/records rules ship channel-separated, and KI-9 is resolved. §20.6 remains a **documented proposal awaiting D-T7-5** — the Task 8 serialization handoff is recorded there and in plan §24A.8; nothing in it is implemented.
 
 ### 20.1 Problem and investigation
@@ -1280,8 +1596,8 @@ The earlier draft validated sets against the exercise's **current** library mode
 
 - **Container and crypto unchanged** (§11.1): magic, `formatVersion = 0x01`, KDF/cipher ids and parameters, AAD convention, and reader ceilings are untouched — approved decision D4 is not affected.
 - **Payload schema evolves to `liftlog-backup-v2`** (§11.2 proposed revision): optional fields for `measurementMode` and the duration columns on `exercises` / `routineExercises` / `sets`, the `measurementMode`/`loadMode`/`weightConvention` snapshots on `sessionExercises`, plus the `MeasurementMode` and `LoadMode` enum values.
-- **Compatibility policy:** readers accept v1 and v2 and reject unknown versions; a v1 payload reads with duration fields absent → NULL / `REPS`, with the session-configuration snapshots reconstructed from the corresponding exercise configuration — exactly the truth for every v1-era record — so existing backups keep their meaning with no upgrader rewrite; writers emit v2. This is a payload-format change and therefore requires documented compatibility impact and **fresh owner approval** per the D4 policy (open decision D-T7-5 — confirmed still **OPEN** on 2026-12-10; reviewed when Task 8 is considered for authorization); nothing in this proposal is implemented or decided until then.
-- **CSV exports** (§12): the sets CSV gains `actual_duration_seconds`, `target_duration_min_seconds`, `target_duration_max_seconds`; the exercises CSV gains `measurement_mode` and `load_mode` — specified with the Task 8 export work.
+- **Compatibility policy (CORRECTED 2026-12-10 — Task 8 planning pass):** readers accept v1 and v2 and reject unknown versions; writers emit v2. **The earlier "v1 payload reads with `measurementMode = REPS`" wording was WRONG for TIMED exercises and is superseded by §11.2.2:** the v1 upgrade applies the exact shipped `MIGRATION_1_2` / §24A.3 mapping per legacy `exerciseType` — `WEIGHTED`/`BODYWEIGHT_PLUS_LOAD`/`BODYWEIGHT_ONLY`/`REP_ONLY` → `REPS`, **`TIMED` → `DURATION`** — with all duration fields NULL (v1 never logged durations; nothing historical is invented) and session-exercise snapshots derived from the upgraded exercise inside the same file (the migration-backfill analogue). The upgrade happens in memory; the original file is never rewritten. Since no LiftLog build ever shipped a `.fitlog` writer, no v1 payload files exist in the wild — v1 reader support protects the documented design (and any future third-party v1 writer), not real legacy files. This remains a payload-format change requiring documented compatibility impact and **fresh owner approval** per the D4 policy — **D-T7-5 is PROPOSED — AWAITING PRODUCT OWNER APPROVAL** (decision-ready options and recommendation in plan §28); nothing in this proposal is implemented or decided until then. The related container-header length correction (40 → 42 bytes, an arithmetic error in the pre-Task-8 doc; no compatibility impact because no file ever shipped) is open item **D-T8-3** (§11.1).
+- **CSV exports** (§12): the sets CSV gains `actual_duration_seconds`, `target_duration_min_seconds`, `target_duration_max_seconds`; the exercises CSV gains `measurement_mode` and `load_mode`; the sets CSV also carries the frozen session-exercise `measurement_mode`/`load_mode`/`weight_convention` snapshots — exact files and columns are specified in §12 (finalized for Task 8).
 
 ### 20.7 Dependencies and sequencing
 
