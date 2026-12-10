@@ -55,6 +55,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.liftlog.app.domain.model.showsDuration
+import com.liftlog.app.domain.model.showsReps
 import com.liftlog.app.ui.components.BackTopBar
 import com.liftlog.app.ui.components.EmptyState
 import com.liftlog.app.ui.components.ErrorState
@@ -64,9 +66,15 @@ import com.liftlog.app.ui.components.MiniTag
 import com.liftlog.app.ui.theme.LiftLogSpacing
 import com.liftlog.app.ui.theme.LocalLiftLogColors
 import com.liftlog.app.ui.theme.tabular
+import com.liftlog.app.ui.workout.MAX_DURATION_SECONDS
+import com.liftlog.app.ui.workout.MIN_DURATION_SECONDS
 
 /** Upper bound for the slot-defaults sheet content (scrolls internally beyond it). */
 private val SheetContentMaxHeight = 640.dp
+
+/** Duration sanity band aliases (Task 7, plan §24A.5 — engineering limit). */
+private const val MIN_DUR = MIN_DURATION_SECONDS
+private const val MAX_DUR = MAX_DURATION_SECONDS
 
 /**
  * Routine editor (plan §6.3): create/rename/edit a routine, add/remove/reorder its
@@ -280,8 +288,16 @@ fun RoutineEditorScreen(
         SlotDefaultsSheet(
             slot = editingSlot,
             onDismiss = { slotEditorIndex = -1 },
-            onApply = { sets, repMin, repMax, rest ->
-                viewModel.updateSlotDefaults(slotEditorIndex, sets, repMin, repMax, rest)
+            onApply = { sets, repMin, repMax, durationMin, durationMax, rest ->
+                viewModel.updateSlotDefaults(
+                    slotEditorIndex,
+                    sets,
+                    repMin,
+                    repMax,
+                    durationMin,
+                    durationMax,
+                    rest,
+                )
                 slotEditorIndex = -1
             },
         )
@@ -414,12 +430,25 @@ private fun slotSummary(slot: RoutineSlotUi): String = buildString {
 private fun SlotDefaultsSheet(
     slot: RoutineSlotUi,
     onDismiss: () -> Unit,
-    onApply: (targetSets: Int, repMin: Int?, repMax: Int?, restSeconds: Int?) -> Unit,
+    onApply: (
+        targetSets: Int,
+        repMin: Int?,
+        repMax: Int?,
+        durationMin: Int?,
+        durationMax: Int?,
+        restSeconds: Int?,
+    ) -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var setsText by remember { mutableStateOf(slot.targetSets.toString()) }
     var repMinText by remember { mutableStateOf(slot.defaultRepMin?.toString().orEmpty()) }
     var repMaxText by remember { mutableStateOf(slot.defaultRepMax?.toString().orEmpty()) }
+    var durationMinText by remember {
+        mutableStateOf(slot.defaultDurationMin?.toString().orEmpty())
+    }
+    var durationMaxText by remember {
+        mutableStateOf(slot.defaultDurationMax?.toString().orEmpty())
+    }
     var restText by remember { mutableStateOf(slot.defaultRestSeconds?.toString().orEmpty()) }
 
     val setsValue = setsText.trim().toIntOrNull()
@@ -438,6 +467,21 @@ private fun SlotDefaultsSheet(
         repMinValue == null || repMaxValue == null -> "Numbers only"
         repMinValue < 0 || repMaxValue < 0 -> "Reps must be 0 or more"
         repMinValue > repMaxValue -> "Minimum must not exceed maximum"
+        else -> null
+    }
+
+    // Task 7: target DURATION defaults (seconds) — same all-or-nothing rule inside the
+    // 1..86 400 s engineering band (repository validation boundary).
+    val durationMinValue = durationMinText.trim().toIntOrNull()
+    val durationMaxValue = durationMaxText.trim().toIntOrNull()
+    val durationError = when {
+        durationMinText.isBlank() && durationMaxText.isBlank() -> null // Unspecified
+        durationMinText.isBlank() || durationMaxText.isBlank() ->
+            "Enter both bounds or leave both empty"
+        durationMinValue == null || durationMaxValue == null -> "Whole seconds only"
+        durationMinValue !in MIN_DUR..MAX_DUR || durationMaxValue !in MIN_DUR..MAX_DUR ->
+            "Duration must be within $MIN_DUR..$MAX_DUR seconds"
+        durationMinValue > durationMaxValue -> "Minimum must not exceed maximum"
         else -> null
     }
 
@@ -493,30 +537,62 @@ private fun SlotDefaultsSheet(
                     .testTag("slot_sets"),
             )
 
-            Row(horizontalArrangement = Arrangement.spacedBy(LiftLogSpacing.sm)) {
-                OutlinedTextField(
-                    value = repMinText,
-                    onValueChange = { repMinText = it },
-                    label = { Text("Target reps min") },
-                    isError = repError != null,
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("slot_rep_min"),
-                )
-                OutlinedTextField(
-                    value = repMaxText,
-                    onValueChange = { repMaxText = it },
-                    label = { Text("Target reps max") },
-                    isError = repError != null,
-                    supportingText = repError?.let { error -> { Text(error) } },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("slot_rep_max"),
-                )
+            if (slot.measurementMode.showsReps) {
+                Row(horizontalArrangement = Arrangement.spacedBy(LiftLogSpacing.sm)) {
+                    OutlinedTextField(
+                        value = repMinText,
+                        onValueChange = { repMinText = it },
+                        label = { Text("Target reps min") },
+                        isError = repError != null,
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("slot_rep_min"),
+                    )
+                    OutlinedTextField(
+                        value = repMaxText,
+                        onValueChange = { repMaxText = it },
+                        label = { Text("Target reps max") },
+                        isError = repError != null,
+                        supportingText = repError?.let { error -> { Text(error) } },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("slot_rep_max"),
+                    )
+                }
+            }
+
+            if (slot.measurementMode.showsDuration) {
+                // Task 7: routine-slot duration defaults, copied into set rows at session
+                // start exactly like the rep defaults (plan §24A.4/§24A.5).
+                Row(horizontalArrangement = Arrangement.spacedBy(LiftLogSpacing.sm)) {
+                    OutlinedTextField(
+                        value = durationMinText,
+                        onValueChange = { durationMinText = it },
+                        label = { Text("Target duration min (s)") },
+                        isError = durationError != null,
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("slot_duration_min"),
+                    )
+                    OutlinedTextField(
+                        value = durationMaxText,
+                        onValueChange = { durationMaxText = it },
+                        label = { Text("Target duration max (s)") },
+                        isError = durationError != null,
+                        supportingText = durationError?.let { error -> { Text(error) } },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("slot_duration_max"),
+                    )
+                }
             }
 
             OutlinedTextField(
@@ -538,12 +614,24 @@ private fun SlotDefaultsSheet(
                     // prohibited for function-type values in Kotlin).
                     onApply(
                         setsValue!!,
-                        if (repMinText.isBlank()) null else repMinValue,
-                        if (repMaxText.isBlank()) null else repMaxValue,
+                        if (repMinText.isBlank() || !slot.measurementMode.showsReps) null else repMinValue,
+                        if (repMaxText.isBlank() || !slot.measurementMode.showsReps) null else repMaxValue,
+                        if (durationMinText.isBlank() || !slot.measurementMode.showsDuration) {
+                            null
+                        } else {
+                            durationMinValue
+                        },
+                        if (durationMaxText.isBlank() || !slot.measurementMode.showsDuration) {
+                            null
+                        } else {
+                            durationMaxValue
+                        },
                         if (restText.isBlank()) null else restValue,
                     )
                 },
-                enabled = setsError == null && repError == null && restError == null,
+                enabled =
+                    setsError == null && repError == null && durationError == null &&
+                        restError == null,
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = LiftLogSpacing.touchTargetMin)

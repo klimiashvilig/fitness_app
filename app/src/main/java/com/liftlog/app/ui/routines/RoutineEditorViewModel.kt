@@ -5,8 +5,11 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.liftlog.app.LiftLogApp
 import com.liftlog.app.domain.model.Exercise
+import com.liftlog.app.domain.model.MeasurementMode
 import com.liftlog.app.domain.model.RoutineExercise
 import com.liftlog.app.domain.model.WorkoutRoutine
+import com.liftlog.app.domain.model.showsDuration
+import com.liftlog.app.domain.model.showsReps
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -21,9 +24,18 @@ data class RoutineSlotUi(
     val exerciseName: String,
     val isBuiltIn: Boolean,
     val isArchived: Boolean,
+    /**
+     * The exercise's CURRENT measurement mode (routine templates resolve the current exercise
+     * configuration when a workout starts — Task 7, plan §24A.5). It decides which default
+     * channels this slot's defaults sheet offers.
+     */
+    val measurementMode: MeasurementMode,
     val targetSets: Int,
     val defaultRepMin: Int?,
     val defaultRepMax: Int?,
+    /** Routine-slot target duration defaults (seconds; Task 7, plan §24A.4). */
+    val defaultDurationMin: Int?,
+    val defaultDurationMax: Int?,
     val defaultRestSeconds: Int?,
 )
 
@@ -97,9 +109,13 @@ class RoutineEditorViewModel(application: Application) : AndroidViewModel(applic
                                 exerciseName = exercise?.name ?: "Unknown exercise",
                                 isBuiltIn = exercise?.isCustom == false,
                                 isArchived = exercise?.isArchived == true,
+                                measurementMode = exercise?.measurementMode
+                                    ?: MeasurementMode.REPS,
                                 targetSets = slot.targetSets,
                                 defaultRepMin = slot.defaultRepMin,
                                 defaultRepMax = slot.defaultRepMax,
+                                defaultDurationMin = slot.defaultDurationMinSeconds,
+                                defaultDurationMax = slot.defaultDurationMaxSeconds,
                                 defaultRestSeconds = slot.defaultRestSeconds,
                             )
                         }
@@ -130,7 +146,7 @@ class RoutineEditorViewModel(application: Application) : AndroidViewModel(applic
         _state.update { it.copy(description = value) }
     }
 
-    /** Appends a slot with sensible defaults: 3 sets, the exercise's target range if any. */
+    /** Appends a slot with sensible defaults: 3 sets, the exercise's target ranges if any. */
     fun addExercise(exercise: Exercise) {
         _state.update { state ->
             state.copy(
@@ -140,9 +156,12 @@ class RoutineEditorViewModel(application: Application) : AndroidViewModel(applic
                     exerciseName = exercise.name,
                     isBuiltIn = !exercise.isCustom,
                     isArchived = exercise.isArchived,
+                    measurementMode = exercise.measurementMode,
                     targetSets = DEFAULT_TARGET_SETS,
                     defaultRepMin = exercise.defaultRepMin,
                     defaultRepMax = exercise.defaultRepMax,
+                    defaultDurationMin = exercise.defaultDurationMinSeconds,
+                    defaultDurationMax = exercise.defaultDurationMaxSeconds,
                     defaultRestSeconds = null,
                 ),
             )
@@ -169,14 +188,17 @@ class RoutineEditorViewModel(application: Application) : AndroidViewModel(applic
 
     /**
      * Applies validated slot defaults. [repMin]/[repMax] must be both null or both present
-     * with min <= max; [restSeconds] null or >= 0; [targetSets] >= 1 (UI validates first,
-     * the repository validation boundary re-checks on save).
+     * with min <= max; [durationMin]/[durationMax] follow the same all-or-nothing rule inside
+     * the 1..86 400 s band (Task 7); [restSeconds] null or >= 0; [targetSets] >= 1 (UI
+     * validates first, the repository validation boundary re-checks on save).
      */
     fun updateSlotDefaults(
         index: Int,
         targetSets: Int,
         repMin: Int?,
         repMax: Int?,
+        durationMin: Int?,
+        durationMax: Int?,
         restSeconds: Int?,
     ) {
         _state.update { state ->
@@ -186,6 +208,8 @@ class RoutineEditorViewModel(application: Application) : AndroidViewModel(applic
                 targetSets = targetSets,
                 defaultRepMin = repMin,
                 defaultRepMax = repMax,
+                defaultDurationMin = durationMin,
+                defaultDurationMax = durationMax,
                 defaultRestSeconds = restSeconds,
             )
             state.copy(slots = slots)
@@ -294,6 +318,8 @@ class RoutineEditorViewModel(application: Application) : AndroidViewModel(applic
                 targetSets = slot.targetSets,
                 defaultRepMin = slot.defaultRepMin,
                 defaultRepMax = slot.defaultRepMax,
+                defaultDurationMinSeconds = slot.defaultDurationMin,
+                defaultDurationMaxSeconds = slot.defaultDurationMax,
                 defaultRestSeconds = slot.defaultRestSeconds,
             )
         }

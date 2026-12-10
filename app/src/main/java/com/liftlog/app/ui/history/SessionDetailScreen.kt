@@ -39,6 +39,7 @@ import com.liftlog.app.domain.model.SetEntry
 import com.liftlog.app.domain.model.WorkoutSession
 import com.liftlog.app.domain.model.WeightUnit
 import com.liftlog.app.domain.model.formatWeight
+import com.liftlog.app.domain.model.formatSeconds
 import com.liftlog.app.domain.model.sessionDurationMillis
 import com.liftlog.app.ui.components.BackTopBar
 import com.liftlog.app.ui.components.EmptyState
@@ -322,8 +323,10 @@ private fun ExerciseDetailBlock(
 
 /**
  * One historical set as a compact logbook line. Every element is explicit text: warm-up
- * distinction, weight/reps only when present, the target range (or "unspecified"), and the
- * completed/incomplete state — never conveyed by color alone (plan §3.5).
+ * distinction, weight/reps/duration only when present (Task 7: the stored duration channel is
+ * displayed accurately — seconds, `m:ss` at a minute and above — and never reinterpreted),
+ * the target range(s) (or "unspecified"), and the completed/incomplete state — never conveyed
+ * by color alone (plan §3.5).
  */
 @Composable
 private fun SetDetailLine(set: SetEntry, tagIndex: String, weightUnit: WeightUnit) {
@@ -333,12 +336,22 @@ private fun SetDetailLine(set: SetEntry, tagIndex: String, weightUnit: WeightUni
         val weight = set.weightKg?.let { formatWeight(it, weightUnit) }
         if (weight != null) append(" · $weight")
         if (set.actualReps != null) append(" · ${set.actualReps} reps")
+        if (set.actualDurationSeconds != null) {
+            append(" · ${formatSeconds(set.actualDurationSeconds)}")
+        }
         val min = set.targetRepMin
         val max = set.targetRepMax
         if (min != null && max != null) {
             append(" · target $min–$max")
-        } else {
+        } else if (set.actualDurationSeconds == null) {
+            // Duration sets do not carry a rep target; their target is stated below (or the
+            // rep-target line is omitted rather than shown as "unspecified").
             append(" · target unspecified")
+        }
+        val durMin = set.targetDurationMinSeconds
+        val durMax = set.targetDurationMaxSeconds
+        if (durMin != null && durMax != null) {
+            append(" · target ${formatSeconds(durMin)}–${formatSeconds(durMax)}")
         }
         if (set.rir != null) append(" · RIR ${set.rir}")
         append(" · ")
