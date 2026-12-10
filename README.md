@@ -28,15 +28,21 @@ entry and steppers, session detail, Home, bodyweight, Progress, history — disp
 input in the selected unit. Conversion happens only at the UI boundary: the database keeps
 canonical unrounded kilograms and switching units never rewrites stored values. The optional
 7-day rolling average on the bodyweight chart is deliberately deferred (documented in plan §24.1).
-Task 6 was reviewed and formally accepted (baseline `5a0956c`). **Next up — proposed, not yet
-implemented and awaiting owner approval:** timed exercise support (recording actual duration in
-seconds per set, e.g. planks, wall sits, Spanish squats) is proposed as Task 7, specified in
-plan §24A and `ARCHITECTURE.md` §20; the proposal (corrected after architecture review,
+Task 6 was reviewed and formally accepted (baseline `5a0956c`). **Next up — product decisions approved
+2026-12-10, not yet implemented:** timed exercise support (recording actual duration in
+seconds per set, e.g. planks, wall sits, Spanish squats) is Task 7, specified in
+plan §24A and `ARCHITECTURE.md` §20; the approved design (corrected after architecture review,
 2026-12-10) separates three independent dimensions — measurement mode (`measurement_mode`),
 load handling (a new `load_mode`), and weight convention — with `exercise_type` retained only
 as a deprecated legacy classification, and freezes each session's measurement/load configuration (measurement mode, load mode, and weight convention) in `session_exercises` snapshots so historical sessions are never reinterpreted. The schema stays
-at version 1 until the task ships (KI-9 remains open). The task sequence (7 = timed exercises,
-8 = backup/restore, 9 = final QA) is **proposed and awaits product-owner approval** (D-T7-6).
+at version 1 until the task ships (KI-9 remains open until it is implemented and verified). The task
+sequence (7 = timed exercises, 8 = backup/restore, 9 = final QA) is **approved** (D-T7-6 — milestone
+sequence only). Decisions approved on 2026-12-10: the three-dimension measurement model (D-T7-1),
+all three measurement modes including the `REPS_AND_DURATION` per-set channel-selection UI (D-T7-2),
+the stopwatch **deferred** — numeric duration entry + increment/decrement controls only (D-T7-3), and
+built-in exercises staying frozen with respect to measurement/load configuration (D-T7-4).
+**D-T7-5** (the `.fitlog` v2 backup payload policy) **remains open** and will be reviewed when
+Task 8 is considered for authorization. Task 7 implementation is **not yet authorized**.
 
 Earlier: Task 5 complete **and corrected** — history, historical editing, bodyweight
 tracking, and real Home summaries on persisted data. The History tab lists completed workouts
@@ -425,19 +431,23 @@ app/src/debug/                          # Debug-variant-only host activity (Debu
   exercises ship) will likewise be stored as canonical seconds with display-only formatting.
 - **Timed exercises** can be added to a workout but are **not value-logged yet** (no duration
   column in the v1 schema); the set can still be marked complete (plan KI-9). Full duration
-  logging is **proposed as Task 7** — a measurement model with three independent dimensions
+  logging is **specified as Task 7** — a measurement model with three independent dimensions
   (`measurement_mode`, a new `load_mode`, the existing `weight_convention`; `exercise_type`
   deprecated as a legacy classification) plus first-class duration columns and
   `session_exercises` measurement/load-configuration snapshots (`measurement_mode`,
   `load_mode`, `weight_convention`), via an additive Room v1 → v2 migration
-  (12 new columns + 5 backfills), documented in plan §24A and `ARCHITECTURE.md` §20. It
-  awaits owner approval and is **not implemented**; the schema remains version 1.
+  (12 new columns + 5 backfills), documented in plan §24A and `ARCHITECTURE.md` §20. Its design
+  was **approved by the product owner on 2026-12-10** (D-T7-1…D-T7-4 and D-T7-6; the stopwatch is
+  deferred — numeric entry + steppers only — and `REPS_AND_DURATION` per-set channel selection is
+  in scope), but it is **not implemented** and implementation is not yet authorized; the schema
+  remains version 1 and KI-9 stays open until the feature ships.
 - `android:allowBackup="false"` + fully-excluding backup/data-extraction rules are already in
   place (`ARCHITECTURE.md` §13); the portable encrypted `.fitlog` backup (Task 8 — proposed
-  renumbering 2026-12-10, formerly "Task 7", awaiting owner approval per D-T7-6) is the only
+  renumbering 2026-12-10, formerly "Task 7", sequence approved per D-T7-6) is the only
   supported cross-device migration path. Its payload schema will gain optional duration and
   measurement/load configuration fields (`liftlog-backup-v2`) when timed exercises ship —
-  proposed in plan §24A.8 / `ARCHITECTURE.md` §20.6, pending owner approval.
+  proposed in plan §24A.8 / `ARCHITECTURE.md` §20.6, still pending owner approval (D-T7-5 remains
+  open — reviewed when Task 8 is considered for authorization).
 - Known accessibility finding KI-6 (plan §29): the approved secondary-text token `#737970`
   measures 4.06:1 on the approved background — below WCAG AA 4.5:1 for normal text; a fix is
   pending user decision.
