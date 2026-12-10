@@ -6,7 +6,8 @@ single-activity MVVM. No account, no cloud, no analytics — you own your data.
 **Current state:** Task 7 complete, corrective passes complete, verified (2026-12-10), and
 **formally accepted by the product owner**. A **Task 8 design proposal (documentation-only)
 was prepared 2026-12-10, corrected by a design-correction pass the same day, corrected again by
-a design-correction FOLLOW-UP pass the same day, and awaits owner review** — the full
+a design-correction FOLLOW-UP pass and then a FINAL design-correction pass the same day, and
+awaits owner review** — the full
 backup/restore/export/app-lock implementation specification is decision-ready
 (plan §25; `ARCHITECTURE.md` §10–§15). The correction pass resolved five reviewed findings: the
 legacy v1 payload compatibility analysis (two normal-flow anomaly classes preserved verbatim with
@@ -28,12 +29,33 @@ private ViewModel lock — the single consistent SQLite read transaction is the 
 guarantee, §11.3); **full-restore preference failure semantics** (preferences applied after the DB
 commit with honest partial reporting — no cross-store atomicity, §11.4.1); seven mandatory
 round-trip regression scenarios (§11.4.4); and current-status corrections (Task 7 implemented and
-accepted; schema version 2 throughout). **Task 8 implementation has NOT started and is NOT
+accepted; schema version 2 throughout). The FINAL design-correction pass the same day resolved the
+six remaining findings: **merge concurrency** (Pass C computes the plan against ONE consistent
+local read-transaction snapshot and records baseline content fingerprints on disk; Pass D
+re-verifies them and re-validates the merged graph inside the write transaction before the first
+write — any relevant local change aborts with zero writes and a typed "data changed while
+reviewing" message; no lock is held across the confirmation dialog, §11.4.2/§11.4.3);
+**strictly bounded heap** (parent groups — including huge session subtrees and set collections —
+process as O(1)-heap streaming state machines over two exact disk-backed index layouts with a
+fixed-budget external sort; the temp-storage precheck was recomputed: the old 3× estimate is
+withdrawn, now ≥ 8 × decrypted size + 16 MiB, §11.4.3); **L1 allowlist tightened** (rep targets
+are allowed ONLY under the frozen built-in TIMED provenance conditions — DURATION/
+NO_EXTERNAL_LOAD/NONE snapshot triple, `isCustom = false`, legacy `exerciseType = TIMED`, fixed
+catalog UUID — rep targets on any other DURATION exercise reject the file); **L2 limitation made
+explicit** (no migration marker exists, so any structurally valid L2 record may be an
+unverifiable third-party record; the disclosure describes them as legacy-compatible anomalies,
+never definitely-migrated data); **DataStore-atomic preference restore** (the three portable
+settings apply in ONE DataStore update — all three together or none — atomic within DataStore but
+not with the Room transaction, §11.4.1); and the stale §24A.4 migration comment fixed (now reads
+IMPLEMENTED AND SHIPPED). **Task 8 implementation has NOT started and is NOT
 authorized**.
 Open owner decisions: **D-T7-5** (the `.fitlog` v2 payload policy — PROPOSED with the dual-version
 anomaly-allowance recommendation, including the corrected v1 upgrade rule: legacy `TIMED`
-exercises import as `DURATION` with NULL durations, matching the shipped migration, and the
-§11.2.2.1 legacy-anomaly limitations the owner must acknowledge), **D-T8-1** (passphrase
+exercises import as `DURATION` with NULL durations, matching the shipped migration, the
+§11.2.2.1 legacy-anomaly limitations the owner must acknowledge, and the final-pass narrowing:
+L1 allowed only under the frozen built-in TIMED provenance conditions, with the explicit L2
+external-provenance limitation — unverifiable third-party L2 records are accepted by shape —
+which the owner must explicitly acknowledge), **D-T8-1** (passphrase
 minimum-length policy — 12 Unicode code points recommended), **D-T8-2** (JSON export
 importability — recommended export-only),
 and **D-T8-3** (container header length correction: the approved spec's field sizes sum to 42
@@ -495,7 +517,11 @@ app/src/debug/                          # Debug-variant-only host activity (Debu
   corrected BC memory-ceiling constant; the 2026-12-10 follow-up pass extended the §11.2.2.1
   anomaly allowance to BOTH payload versions (the writer serializes live migrated databases that
   already contain those shapes) and added the disk-backed bounded import plan, the backup/restore
-  operation mutex, and the §11.4.4 round-trip regression scenarios) is **specified and awaiting
+  operation mutex, and the §11.4.4 round-trip regression scenarios; the 2026-12-10 FINAL pass
+  tightened the L1 allowance to the frozen built-in TIMED provenance conditions, made the L2
+  external-provenance limitation explicit, added Pass C/D merge concurrency (stale-plan
+  detection), strictly bounded heap for large parent groups, and DataStore-atomic preference
+  application) is **specified and awaiting
   owner approval (D-T7-5 — PROPOSED)**; the complete Task 8 design is documented in plan §25 and
   `ARCHITECTURE.md` §10–§15/§20.6, and implementation is not authorized.
 - Known accessibility finding KI-6 (plan §29): the approved secondary-text token `#737970`
