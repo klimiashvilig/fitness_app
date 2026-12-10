@@ -12,6 +12,8 @@
 
 Verification legend used throughout:
 
+> **Proposed addendum (2026-12-10):** §20 contains the timed-exercise architecture proposal (measurement model, Room schema v1 → v2 migration, historical semantics, analytics, backup compatibility policy). It is **PROPOSED — not approved, not implemented**, awaiting product-owner approval (plan §24A; open decisions D-T7-1…D-T7-6 in plan §28). Everything else in this document remains the approved D2 architecture; the implemented schema is still **version 1**.
+
 - ✅ **VERIFIED** — checked against an authoritative source (Maven repository metadata, official docs, or official repository README) on 2026-12-05/06 from the development machine; source noted.
 - ⚠️ **UNVERIFIED / ASSUMPTION** — not yet confirmed; must be confirmed during Task 1/2 setup before the corresponding code is written. Never treat as fact.
 - ❌ **NOT RUN** — a check that could not be executed in the current environment; reason stated.
@@ -29,7 +31,7 @@ Principles, in the plan's priority order:
 3. **Meaningful analytics** — target rep ranges are copied into each historical set row and drive chart series bucketing.
 4. **Portability** — a passphrase-encrypted `.fitlog` file, independent of any device key, is the canonical migration/backup path.
 5. **Security** — DB key generated locally, wrapped by an Android Keystore key; no secrets in logs; no cleartext network; no exported components.
-6. **Visual quality** — token-based theme system supporting Modern (ship first) and Retro (Task 8) over one set of screens.
+6. **Visual quality** — token-based theme system supporting Modern (ship first) and Retro (Task 9, renumbered 2026-12-10 — formerly "Task 8") over one set of screens.
 7. **Small dependency set** — every dependency below is justified by a requirement; nothing is added for fashion.
 
 Additional operating constraints: no Internet permission for core functionality; no accounts, cloud sync, analytics, or advertising SDKs; **minSdk 24 (Android 7.0) per approved decision D1 (2026-12-05) — supersedes the plan's original API 23 requirement**; must run on the user's Android 12 device.
@@ -79,7 +81,7 @@ Method: latest **stable** versions from `maven-metadata.xml` (repo1.maven.org / 
 | Room | `androidx.room:room-runtime/-ktx/-compiler:2.8.5` (stable 2026-09-09) | Official release notes: minSdk **23** (raised from 21 in 2.8.0-rc02); Kotlin 2.0+; KSP recommended (KSP2 since 2.7.0-alpha13); `setDriver` API exists since 2.7.0, legacy SupportSQLite path still supported in 2.8.x | ✅ |
 | androidx.sqlite | `androidx.sqlite:sqlite:2.7.0` (the exact pairing documented by the SQLCipher README; 2.7.1 also stable) | AndroidX baseline | ✅ |
 | SQLCipher for Android | `net.zetetic:sqlcipher-android:4.21.0` | README: API 23+; AAR manifest: **23**; AAR contains `jni/{arm64-v8a,armeabi-v7a,x86,x86_64}/libsqlcipher.so` — all four ABIs verified from the artifact | ✅ fully verified |
-| Biometric (latest — **selected**) | `androidx.biometric:biometric:1.4.0` | AAR: **24** | ✅ verified / ✅ minSdk 24 = Stack A minimum (D1); used in Task 7 per approved D5 |
+| Biometric (latest — **selected**) | `androidx.biometric:biometric:1.4.0` | AAR: **24** | ✅ verified / ✅ minSdk 24 = Stack A minimum (D1); used in Task 8 per approved D5 (renumbered 2026-12-10, formerly "Task 7") |
 | Biometric (pinned, Stack B — rejected by D1) | `androidx.biometric:biometric:1.1.0` | AAR: **14** | ✅ verified (not selected) |
 | Vico charts (latest — **selected**: 3.4.0) | `com.patrykandpatrick.vico:compose-android` — **3.4.0** (built with Kotlin stdlib 2.4.21, CMP 1.12.2) / 3.2.3 (stdlib 2.3.21, Stack B only) | `compose-m3-android` AARs: 3.0.0 → **23**, 3.2.3 → **23**, 3.4.0 → **24**; `compose-android-3.2.3.aar`: **23** | ✅ verified per version / ✅ 3.4.0 minSdk 24 = Stack A minimum (D1) |
 | core-ktx | `androidx.core:core-ktx:1.19.1` | AAR: **23** | ✅ |
@@ -87,7 +89,7 @@ Method: latest **stable** versions from `maven-metadata.xml` (repo1.maven.org / 
 | Lifecycle | `androidx.lifecycle:lifecycle-runtime-compose` / `lifecycle-viewmodel-compose`: **2.11.1** | AAR: **23** | ✅ |
 | Serialization | `org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0` | Pure Kotlin/JVM | ✅ |
 | Coroutines | `org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0` | Pure JVM/Android | ✅ |
-| Crypto (Argon2id KDF) | `org.bouncycastle:bcprov-jdk15to18:1.87` | Pure Java, compiled to JDK 1.5–1.8 bytecode targets (the safest bytecode target for older devices); `Argon2BytesGenerator` + `Argon2Parameters.ARGON2_id` / `ARGON2_VERSION_13` confirmed in bc-java source; BC enforces its own Argon2 memory/iteration ceilings via security properties (see §11.6). AES-256-GCM uses the **platform** `javax.crypto` (API 19+), not BC. | ✅ (minimum-SDK runtime smoke test still scheduled for Task 7) |
+| Crypto (Argon2id KDF) | `org.bouncycastle:bcprov-jdk15to18:1.87` | Pure Java, compiled to JDK 1.5–1.8 bytecode targets (the safest bytecode target for older devices); `Argon2BytesGenerator` + `Argon2Parameters.ARGON2_id` / `ARGON2_VERSION_13` confirmed in bc-java source; BC enforces its own Argon2 memory/iteration ceilings via security properties (see §11.6). AES-256-GCM uses the **platform** `javax.crypto` (API 19+), not BC. | ✅ (minimum-SDK runtime smoke test still scheduled for Task 8 — renumbered 2026-12-10) |
 | Test-only (JUnit, coroutines-test, Turbine, MockK, androidx.test) | JUnit **4.13.2** (Task 1). Task 2 resolved the test stack as actually needed: kotlinx-coroutines-test **1.11.0** (matches coroutines 1.11.0), androidx.test runner **1.7.0** / core **1.7.0** / ext-junit **1.3.0** (AAR manifests: minSdk **21** — compatible with the app's minSdk 24; verified from artifacts 2026-12-05). **Turbine and MockK were NOT added** — repositories are suspend-only (no Flows until Task 3 UI) and hand-written fakes/assertions need no mocking library; "resolves at Task 2" meant "when first needed" | Pure JVM (JUnit, coroutines-test); AndroidX test AARs | ✅ all build-verified in Task 2: 21/21 JVM unit tests; 24/24 instrumentation tests on API 24 + API 31 |
 | Compose UI test (Task 3) | `androidx.compose.ui:ui-test-junit4` — **BOM-managed** (Compose BOM 2026.12.00 → ui-test 1.13.1, the same release train as compose-ui whose AAR minSdk 24 is audit-verified; the androidTest build's manifest merger enforces minSdk compatibility at build time). Test-only: never packaged into the app APK. The BOM platform is re-declared on `androidTestImplementation` because AGP 9's androidTest configuration does not inherit the implementation-level constraint (empty-version resolution failure caught during Task 3) | AndroidX test AAR (same train as compose-ui 1.13.1) | ✅ build-verified in Task 3: UI tests compile and run on API 24 + API 31 |
 
@@ -206,7 +208,7 @@ LiftLogTheme(content)
  ├── LiftLogColors        (interface: background, surface, surfaceAlt, textPrimary,
  │                          textSecondary, accent, accentAlt, divider, series palette…)
  │     ├── ModernColors.light / .dark    (§3.2 plan tokens; dark = charcoal/green-tinted, no pure black)
- │     └── RetroColors.light  / .dark    (§3.3 plan tokens; dark variant to be designed in Task 8)
+ │     └── RetroColors.light  / .dark    (§3.3 plan tokens; dark variant to be designed in Task 9)
  ├── LiftLogTypography    (Roboto-based; numeric styles use fontFeatureSettings = "tnum"
  │                          for tabular numerals on weights/reps/dates)
  ├── LiftLogSpacing       (4dp-based scale: 4/8/12/16/24/32)
@@ -215,7 +217,7 @@ LiftLogTheme(content)
 
 - `SYSTEM` resolves via `isSystemInDarkTheme()`; `LIGHT`/`DARK` force via `lightColorScheme`/`darkColorScheme` selection inside the theme.
 - Chart series colors come from the token set, so series identity is style-consistent; series are **always** also labeled (legend + tooltip text) — never color-alone (plan §3.5).
-- Retro ships in Task 8; the token interface is fixed now so no screen changes are needed then.
+- Retro ships in Task 9 (renumbered 2026-12-10 — formerly "Task 8"); the token interface is fixed now so no screen changes are needed then.
 - Material 3 components are themed through `material3` `ColorScheme`/`Typography`/`Shapes` derived from the same tokens (Material 3 is the component base, LiftLog tokens own the visual identity).
 
 ---
@@ -341,6 +343,7 @@ Notes on the schema:
   - Seed rows carry the **fixed UUID literals** documented in `data/db/SeedExercises.kt` (the §5.4 "constant table"), so a `.fitlog` merge can match built-ins by identity.
   - Seed rows carry a fixed `CATALOG_FROZEN_AT` timestamp (2026-12-05T00:00:00Z) so the same built-in has identical metadata on every device (deterministic backups/merges).
   - **Future catalog additions**: append rows with NEW fixed UUIDs (generated once, never reused or altered); existing rows are untouched on the next `ensureCatalogSeeded`. **Future catalog renames** are not applied automatically — a rename is a library-level edit of the existing row (§5.2: renames propagate to history via the live join); re-seeding must never silently rename user-visible rows.
+- **Planned next schema-version bump (PROPOSED — not implemented):** Task 7 (timed exercise support, plan §24A) proposes an **additive Room version 1 → 2 migration** adding `measurement_mode` + first-class duration columns to `exercises` / `routine_exercises` / `set_entries` — full design, migration SQL, and compatibility analysis in **§20 (PROPOSED, awaiting owner approval)**. The schema remains version 1 until that task is authorized and implemented.
   - Superseded option (kept for history): the earlier draft proposed seeding inside "Migration v1" as explicit INSERTs. That is impossible for an already-created v1 database (no 1→1 migration exists) and the Task 3 authorization requires the schema to stay at v1; the idempotent insert path above satisfies the same determinism goals.
 
 ### 5.5 Predefined library — FROZEN (Task 3, 2026-12-06)
@@ -783,7 +786,7 @@ Implemented in pure Kotlin (`ChartAggregator`) over rows loaded by an indexed SQ
 - Prove the wrap key round-trips and that `db_key.enc` contains no plaintext key. ✅ **DONE 2026-12-05** — `DatabaseKeyLifecycleTest.firstLaunchGeneratesWrappedKeyWithoutPlaintextOnDisk` (file bytes contain no plaintext key; unwrap returns the exact 32-byte key) + `restartUnwrapsTheIdenticalKey`.
 - Prove `RecoveryRequired` triggers correctly under a simulated key loss (test-only Keystore alias deletion). ✅ **DONE 2026-12-05** — `DatabaseKeyLifecycleTest.keyLossWithExistingDatabaseThrowsKeyLostAndPreservesDatabase` (Keystore alias deleted while the wrapped-key file and DB file remain → `KEY_LOST` thrown before the DB is touched; DB file bytes unchanged) + `keyLossWithoutDatabaseFileIsTreatedAsFirstLaunch`.
 
-**Task 2 implementation facts (2026-12-05):** the wrapped-key file byte layout is fixed as `[version byte = 1][12-byte GCM IV][ciphertext‖16-byte tag]` with atomic temp+rename writes (§9.1 lists the components, not their order — this is the definitive order; see plan §27 decision log). Keystore wrap-key generation requires `KeyGenerator.getInstance("AES", "AndroidKeyStore")` — algorithm + provider; the single-argument provider-name lookup is invalid (caught during Task 2 verification). The database is opened **lazily** by `AppContainer`, so a `RecoveryRequired` condition can never crash app startup before a feature needs data; surfacing the state in the UI belongs to the backup/restore task (Task 7 territory).
+**Task 2 implementation facts (2026-12-05):** the wrapped-key file byte layout is fixed as `[version byte = 1][12-byte GCM IV][ciphertext‖16-byte tag]` with atomic temp+rename writes (§9.1 lists the components, not their order — this is the definitive order; see plan §27 decision log). Keystore wrap-key generation requires `KeyGenerator.getInstance("AES", "AndroidKeyStore")` — algorithm + provider; the single-argument provider-name lookup is invalid (caught during Task 2 verification). The database is opened **lazily** by `AppContainer`, so a `RecoveryRequired` condition can never crash app startup before a feature needs data; surfacing the state in the UI belongs to the backup/restore task (Task 8 territory — renumbered 2026-12-10, formerly "Task 7").
 
 ---
 
@@ -792,7 +795,7 @@ Implemented in pure Kotlin (`ChartAggregator`) over rows loaded by an indexed SQ
 - Preference `appLockEnabled` (DataStore). When enabled, the UI is gated by an opaque lock screen on cold start and on resume-after-background-beyond-threshold.
 - **Library choice — RESOLVED (D1 = Stack A; D5 approved 2026-12-05):** `androidx.biometric:biometric:1.4.0` (minSdk 24 ✅ = Stack A's minimum; AAR-verified). Device-credential fallback via platform `KeyguardManager.confirmDeviceCredential` remains the universal non-biometric path. (The Stack B pinned alternative `biometric:1.1.0` is rejected with Stack B.)
 - **Authentication policy (approved D5 — device-authentication-only, no LiftLog PIN; API 24 → current):**
-  1. Strong biometrics when hardware + enrollment exist (BiometricPrompt strong class; device-credential fallback where the chosen library version supports allowed-authenticators — exact API matrix confirmed in Task 7).
+  1. Strong biometrics when hardware + enrollment exist (BiometricPrompt strong class; device-credential fallback where the chosen library version supports allowed-authenticators — exact API matrix confirmed in Task 8, renumbered 2026-12-10).
   2. Device credential (PIN/pattern/password) via `KeyguardManager.confirmDeviceCredential` (API 23+) as the universal fallback.
   3. Devices with **neither** biometrics nor a device credential: the lock option is **disabled** with an explanation. **No app-specific PIN** — a custom PIN is a weaker secret than the platform credential, adds lockout risk and implementation burden, and buys nothing for UI gating.
 - **Enrollment changes / disabling biometrics:** every unlock re-checks `BiometricManager.canAuthenticate()` at prompt time; if biometrics became unavailable (enrollment removed, biometrics disabled in system settings), the flow automatically falls back to the device credential. The lock never depends on biometrics alone.
@@ -854,6 +857,7 @@ Parameter rationale: 64 MiB / t=3 / p=1 is a deliberately conservative, mobile-f
 }
 ```
 
+- **PROPOSED revision — `liftlog-backup-v2` (NOT implemented; Task 8, pending owner approval D-T7-5):** timed-exercise support (plan §24A / §20 below) adds optional duration/measurement fields to the payload — `exercises.measurementMode` + `defaultDurationMin/MaxSeconds`, `routineExercises.defaultDurationMin/MaxSeconds`, `sets.actualDurationSeconds` + `targetDurationMin/MaxSeconds`, plus the `MeasurementMode` enum. Readers accept v1 **and** v2; a v1 payload reads with duration fields absent → NULL and `measurementMode = REPS`, which is exactly the truth for every v1-era record (no v1 set was a duration set), so existing records keep their meaning with no rewrite. The container header, KDF/cipher ids and parameters, AAD convention, and ceilings are **unchanged** (D4 untouched). Full analysis: §20.6.
 - Timestamps: ISO-8601 UTC strings in JSON (human-auditable); converted to epoch-ms on import.
 - Enum values: exact TEXT names from §5.2 (no ordinals).
 - Nothing device-bound is included (no keys, no Keystore material) — by construction the file restores anywhere.
@@ -896,7 +900,7 @@ The format above (magic, fixed offsets, KDF params, GCM AAD convention, JSON sch
 - **CSV exports** (UTF-8 **with BOM** for spreadsheet compatibility; RFC 4180 quoting; ISO-8601 dates; canonical kg values plus a `weight_unit` column; display-unit conversion never rewrites data):
   - `liftlog_sets.csv` — one row per set: `session_id, session_name, session_date, exercise_id, exercise_name, exercise_type, weight_convention, set_number, target_rep_min, target_rep_max, weight_kg, actual_reps, is_warmup, is_completed, rir, notes`.
   - `liftlog_bodyweight.csv` — `measurement_id, measured_at, weight_kg, notes`.
-  - `liftlog_exercises.csv`, `liftlog_routines.csv` (+ routine-exercise rows with a `routine_exercises` section file if needed — finalized in Task 7 against real data).
+  - `liftlog_exercises.csv`, `liftlog_routines.csv` (+ routine-exercise rows with a `routine_exercises` section file if needed — finalized in Task 8 against real data; renumbered 2026-12-10, formerly "Task 7"). PROPOSED amendment for timed exercises (§20.6): the sets CSV gains `actual_duration_seconds`, `target_duration_min_seconds`, `target_duration_max_seconds`, and the exercises CSV gains `measurement_mode` — implemented with Task 8, pending owner approval (D-T7-5).
 - All exports go through SAF (§14); temp files are avoided entirely (stream to the user-chosen URI).
 
 ---
@@ -909,7 +913,7 @@ Rationale: the DB is encrypted with a **device-bound** Keystore-wrapped key. Cop
 
 Documented limitation: third-party OEM clone tools that image `/data` without honoring backup rules are outside app control; the onboarding/settings data-loss warning (plan §11.6) covers this. No sensitive data is placed in auto-backup-eligible locations anyway (DB excluded; DataStore prefs contain no secrets — the wrapped key lives in `files/`, excluded).
 
-Verification obligation (Task 7): manifest + rules XML reviewed against official auto-backup/D2D docs for targetSdk behavior; AGP 9.5 ships experimental automated backup/restore testing (noted in release notes ✅) — evaluate in Task 7, optional.
+Verification obligation (Task 8 — renumbered 2026-12-10, formerly "Task 7"): manifest + rules XML reviewed against official auto-backup/D2D docs for targetSdk behavior; AGP 9.5 ships experimental automated backup/restore testing (noted in release notes ✅) — evaluate in Task 8, optional.
 
 ---
 
@@ -957,7 +961,7 @@ Verification obligation (Task 7): manifest + rules XML reviewed against official
 ./gradlew testDebugUnitTest          # ✅ VERIFIED (Task 5) — 70/70 JVM unit tests pass (Task 3's 37 + Task 4's 16 + Task 5's 17: bodyweight validation/timestamp boundary +2, BodyweightAnalytics ×4, BodyweightInput parsing/date-time/DST ×11 — see plan §30)
 ./gradlew connectedDebugAndroidTest  # ✅ VERIFIED (Task 5) — 113/113 instrumentation tests on EACH of liftlog_api24 (7.0) and liftlog_api31 (12): Task 2 foundation + Task 3 (library/routines) + Task 4 (workout lifecycle, incl. corrective-review regressions) + Task 5 (HistoryTask5Test 10 + BodyweightTask5Test 7 data-layer; Task5UiTest 10 Compose flows: history list/detail/edit-from-History/delete-scoping, bodyweight CRUD+summary, Home summaries+navigation, recreation persistence) on isolated encrypted test databases
 ./gradlew lintDebug                  # ✅ VERIFIED (Task 5) — 0 errors (same 2 info as Tasks 2–3: Gradle 9.9.3 available — 9.6.0 is the AGP-9.5-blessed wrapper version, intentional; androidx.sqlite 2.7.1 available — 2.7.0 is the documented SQLCipher pairing, intentional)
-./gradlew assembleRelease            # ⚠️ NOT RUN — Task 8 gate (minify/shrinking/signing not yet configured)
+./gradlew assembleRelease            # ⚠️ NOT RUN — Task 9 gate (minify/shrinking/signing not yet configured; renumbered 2026-12-10, formerly "Task 8")
 ```
 
 Task 3 additionally ran a **production-app smoke on both emulators** (installed debug APK, launched, seeded the catalog through the library UI, created a routine via the exercise picker, force-stopped/relaunched, verified the routine + catalog persisted and reseeding stayed idempotent, 0 fatal exceptions in logcat). `README.md` contains **only** commands verified in this environment (unverified ones are explicitly marked); updated with the Task 3 results.
@@ -975,8 +979,9 @@ Task 3 additionally ran a **production-app smoke on both emulators** (installed 
 | 4 Active workout + set logging | Task 3 | §7 lifecycle/autosave/recovery |
 | 5 History + bodyweight | Task 4 | §5 entities, §8.3 |
 | 6 Analytics + charts | Task 5 | §8 aggregation rules, §2 Vico |
-| 7 Backup/restore/security/exports | Approved §11–§13 + Tasks 2–6 | §9–§15 |
-| 8 Refinement + QA + Retro | Tasks 1–7 | §4 Retro tokens, §16 matrix |
+| 7 Timed exercise support (**PLANNED** — plan §24A; PROPOSED §20, awaiting owner approval; renumbered 2026-12-10) | Task 6 + owner approval of §20 | §20 measurement model / schema v2 / analytics / backup policy |
+| 8 Backup/restore/security/exports (formerly "Task 7") | Approved §11–§13 + Tasks 2–7 (data model stable first — §20 changes it) | §9–§15, §20.6 |
+| 9 Refinement + QA + Retro (formerly "Task 8") | Tasks 1–8 | §4 Retro tokens, §16 matrix |
 
 ### Risks register
 
@@ -985,13 +990,13 @@ Task 3 additionally ran a **production-app smoke on both emulators** (installed 
 | R1 | ~~KSP 2.3.15 (version-independent) × KGP 2.5.0 combination not build-tested~~ | ~~Task 2 (Room/KSP) setup risk~~ | **RESOLVED in Task 2 (2026-12-05):** KSP 2.3.15 × KGP 2.5.0 (AGP 9 built-in-Kotlin alignment) × AGP 9.5.3 × Room 2.8.5 build-verified — the Room compiler processed all 7 entities, generated `LiftLogDatabase_Impl` + all 4 DAO implementations, and exported the v1 schema JSON. Fallback ladder not needed (kept for history: (1) KGP 2.2.10 + KSP 2.2.10-2.0.2 — incompatible with Vico 3.2.3+ metadata; (2) escalate to user). |
 | R2 | AGP 9.x / Gradle 9.x toolchain churn (new major line; built-in-Kotlin and DSL changes possible) | Build setup friction | **RESOLVED in Task 1:** AGP 9.5.3 + Gradle 9.6.0 + JDK 17 built successfully (wrapper committed); no AGP 8.x fallback needed. |
 | R3 | `sqlcipher-android` 4.21.0 is young (small community) | Encryption instability | **Mitigated in Task 2 (2026-12-05):** the §9.3 verification obligations all pass on API 24 + API 31 (encryption header check, key wrap/unwrap round-trip, RecoveryRequired simulation, reopen read-back, wrong-key refusal). Legacy library is deprecated so no drop-in alternative exists — if future instability appears, escalate to user with options |
-| R4 | Bouncy Castle 1.87 on the minimum supported API (24 under D1; Java-8+ bytecode, provider registration) | Backup KDF unavailable on minSdk | Task 7 smoke test on a minimum-SDK emulator/device; if broken, evaluate BC older line or bundled-`bcprov` shrink; **no** silent KDF downgrade (plan §11.2) |
+| R4 | Bouncy Castle 1.87 on the minimum supported API (24 under D1; Java-8+ bytecode, provider registration) | Backup KDF unavailable on minSdk | Task 8 smoke test on a minimum-SDK emulator/device (renumbered 2026-12-10); if broken, evaluate BC older line or bundled-`bcprov` shrink; **no** silent KDF downgrade (plan §11.2) |
 | R5 | ~~Stack B transitive-CMP risk~~ **RESOLVED by D1 (Stack A selected)**: Vico `compose-android` 3.4.0 (minSdk 24) is consistent with Stack A | None under Stack A | Still inspect the Gradle dependency-resolution report in Task 1 as routine hygiene; last resort remains a custom Compose Canvas chart (aggregation math is ours either way) |
 | R6 | Minimum-SDK emulator availability on this host (§16.2; now API 24 under D1, formerly API 23) | Min-SDK runtime proof limited | Report as NOT RUN with reason per plan; static dependency verification + physical-device option |
 | R7 | No JDK/Android SDK installed yet | Nothing builds until Task 1 provisioning | Explicit Task 1 prerequisite list in README; install steps documented there |
 | R8 | compileSdk/targetSdk 37 availability | Build config | **RESOLVED in Task 1:** `platforms;android-37.0` installs cleanly, but Compose UI 1.13.1 requires compiling against ≥ 37.1 — `platforms;android-37.2` installed and `compileSdkMinor = 2` set (AGP 9 DSL); build verified. No fallback to 36 needed. |
 | R9 | **Compose 1.13.x line declares minSdk 24** (AAR-verified; same for Navigation 2.10.2, DataStore 1.3.0, Biometric 1.4.0, Vico 3.4.0) — conflicted with the plan's original minSdk 23 requirement | ~~Stack selection and Task 1 blocked~~ | **RESOLVED — D1 approved 2026-12-05: Option A (Stack A, minSdk 24).** Plan updated to API 24 consistently; Task 1 implements Stack A and verifies the actual build. |
-| R10 | ~~Stack B pinned versions~~ **MOOT — Stack B rejected by D1** | None under Stack A | Keep the §2.4 AAR-manifest gate for every future dependency bump; scheduled review at Task 8 |
+| R10 | ~~Stack B pinned versions~~ **MOOT — Stack B rejected by D1** | None under Stack A | Keep the §2.4 AAR-manifest gate for every future dependency bump; scheduled review at Task 9 (renumbered 2026-12-10) |
 | R11 | KGP alignment via compose/serialization plugin declarations (documented AGP 9 built-in-Kotlin mechanism) not build-tested on this host | Build configuration risk | **RESOLVED in Task 1 (2026-12-05):** the mechanism works as documented — `assembleDebug` compiles Kotlin 2.5.0 sources with type-safe navigation routes (serialization plugin) on AGP 9.5.3. |
 
 ---
@@ -1030,3 +1035,75 @@ Everything else in this document is an engineering decision recorded here with r
 | 2026-12-09 | **Task 6 implemented and verified — analytics and charts, records + estimated 1RM, date filters, and the kg/lb preference (KI-8 resolved)** (06:30 UTC = 2026-12-08 23:30 US Pacific; Task 6 scope only — Tasks 7–8 not started). Full record in **§7.12**; findings that refine this document: (1) **the v1 schema was sufficient a third time** — no migration, no new columns, `app/schemas` untouched; §8's exact aggregation/PR/1RM/filters rules and §8.3's bodyweight analytics are now implemented as pure, JVM-tested code (`ChartAggregator`, `RecordsAnalyzer`, `DateRangeFilter`, `BodyweightAnalytics.periodChangeKg`) over read-only SQL-boundary projections (`AnalyticsDao`/`RoomAnalyticsRepository`). (2) **No persisted PR/1RM table** — everything is recalculated on demand from the authoritative set rows; the Epley estimate is always labelled. (3) **Vico `compose-android` 3.4.0 verified against the real artifact** — minSdk 24 manifest; the `org.jetbrains.compose.*` dependencies are empty redirect shells aliasing AndroidX Compose (**no second theming stack**; the Compose BOM still wins); API surface confirmed via `javap`; colors come only from LiftLog tokens; the `CartesianChartModelProducer` is created once and updated via re-run transactions (re-creation per recomposition violates the library contract — found by the new UI tests). (4) **Canvas-drawn charts are not in the semantics tree** — the selected point is mirrored into a text card and the tooltip content lives in pure functions (`tooltipForPoint`/`bodyweightTooltip`); the legend stays visible in the all-hidden state so a hidden series can never become unreachable. (5) **KI-8 resolved at the UI boundary only** (§5.1's rule) — one shared tested conversion (`domain/model/WeightUnits.kt`), persisted DataStore preference (default KG), real Settings control; every weight-bearing surface displays and parses in the selected unit while canonical kg storage stays unrounded and is never rewritten by a unit switch. (6) **The optional 7-day rolling average is deliberately deferred** (§8.3's rule stays the design of record). (7) **Two non-chart fixes** — suspend DB reads hoisted out of `MutableStateFlow.update` in `ActiveWorkoutViewModel.load` (CAS-retry re-ran queries; cancellation surfaced uncaught executor errors), and manually constructed test ViewModels are now released (`ManualViewModelRegistry` + `@After`) because orphaned `viewModelScope` coroutines queried cleaned-up harness databases and poisoned later test classes. Verification: 127/127 JVM + **150/150 instrumentation on EACH of API 24/API 31** (incl. a 1,200-session synthetic-history performance test) + lint 0 errors + adb-driven production smoke on both emulators (workout → chart/records/1RM; date filters; bodyweight chart; kg → lb → kg with storage unchanged; 0 fatal exceptions); emulators left running for review. |
 | 2026-12-09 | **Task 6 final corrective pass implemented and verified — the pending workout-weight lifecycle is race-safe** (20:35 UTC; Task 6 scope only — Tasks 7–8 not started). Full record in **§7.13**; the corrective review of the unit-transition fix (`a3ec628`) found that `ActiveWorkoutViewModel.pendingWeightKg` never retired an entry after a successful commit, so a stale canonical value could override a newer weight written through the stepper or a later flush. Findings that refine this document: (1) **an entry now represents only a genuinely uncommitted edit** — `PendingWeightEdit(version, canonicalKg)` carries a monotonic edit identity, a successful text commit retires only its own entry (an older commit can never clear a newer edit's value), and `persistRow` reports success so a failed commit keeps the edit; (2) **the stepper consumes the buffer** — it cancels the set's debounced text job, retires the pending entry on a successful write (`mutateSet`'s `onWritten` hook, under the same `writeMutex`), and re-renders the buffer from the value just persisted; unit and buffer text are read under the mutex, preserving the transition invariant; non-weight mutations leave pending entries alone; (3) **a successful finish/exit flush clears the map**, a failed flush keeps it for an exact retry; empty/invalid buffer behavior and the original kg/lb corrective behavior are unchanged; (4) **schema untouched** — still version 1, no migration, `app/schemas` unchanged. New `Task6PendingWeightLifecycleTest` (6 regression tests) + a read-only `pendingWeightKgForTesting()` seam. Verification: 127/127 JVM + **164/164 instrumentation on EACH of API 24/API 31** + lint 0 errors + adb-driven production smoke 11/11 checks on each emulator (committed text + stepper survives kg→lb as "181.88 lb", finish/safe-exit/historical-edit retain the stepper value, "82.5 kg" through the full round trip; 0 fatal exceptions); three smoke-script bugs fixed before the final run (documented in §7.13). |
 | 2026-12-10 | **Task 6 final corrective pass — defect 2 implemented and verified: stepper writes no longer consume newer text edits** (Task 6 scope only — Tasks 7–8 not started). Full record in **§7.14**. The review of §7.13 found that `adjustWeight`'s `onWritten` callback ran after `mutateSet`'s suspending repository work and UNCONDITIONALLY retired `pendingWeightKg[setId]` and overwrote the text buffer, so a newer valid edit entered while the stepper write was suspended was silently lost. Findings that refine this document: (1) **the stepper consumes only the edit identity it started with** — the identity is captured synchronously before any suspension (absence = the `-1` sentinel, distinguishable from a fresh entry created mid-flight), and `onWritten` retires/rewrites ONLY when no newer identity is present (`current > captured` ⇔ a newer edit arrived; versions are monotonic); the newer edit keeps its exact canonical kilograms and commits through its own debounce job or flush; a failed write never reaches `onWritten`; ordinary no-newer-edit stepper behavior is unchanged, and an entry retired mid-flight by its own succeeding commit is superseded (not treated as newer) so the buffer is always re-rendered; (2) **`load`'s preservation snapshot is now captured inside the write mutex, immediately before the merge** — the previous pre-read snapshot was stale by construction and could revert a stepper-refreshed buffer after the mutex handoff (a stale-value resurrection path into the finish/exit flush); (3) **no second synchronization mechanism** — the existing `writeMutex` + monotonic `PendingWeightEdit.version` do all the work, and the UI is never locked while a repository operation runs; (4) **schema untouched** — still version 1, no migration, `app/schemas` unchanged. New `Task6StepperRaceTest` (5 regression tests; discriminating power proven by temporarily reverting the guard — 3/5 fail against the pre-fix behavior). Verification: 127/127 JVM + **169/169 instrumentation on EACH of API 24/API 31** (final sources; all §7.12/§7.13 suites unchanged) + lint 0 errors + adb-driven production smoke **19/19 checks on each emulator** (text→stepper→newer-edit-during-persistence race converges on the newer value; kg→lb after the race; finish and safe-exit-after-race retain it; 0 fatal exceptions). First-run findings: the first API 31 run caught the pre-existing stale-preservation race (app defect, fixed here, §7.14); one unrelated `ExerciseLibraryUiTest` Compose timeout flaked once on the loaded emulator (passed on rerun and in every later full run). |
+| 2026-12-10 | **Timed-exercise architecture PROPOSED (§20) — documentation-only planning update; no implementation, no schema change (schema remains version 1).** KI-9 resolution proposal recorded as a dedicated Task 7 milestone: a `measurement_mode` dimension (`REPS` / `DURATION` / `REPS_AND_DURATION`) decoupled from load handling, first-class duration columns on `exercises` / `routine_exercises` / `set_entries` via an additive Room **v1 → v2 migration** (preserving every existing record's meaning), set rows made self-describing via populated channel + copied targets so later exercise-config edits never reinterpret history, duration analytics mirroring §8.1/§8.2 per channel (never mixed; no 1RM for duration-only exercises), and a `.fitlog` **payload-schema `liftlog-backup-v2`** compatibility policy (§11.2 note, §20.6 — container/crypto unchanged, D4 untouched, v1 reads as NULL/`REPS`). Task renumbering: **7 = timed exercises, 8 = backup/restore/security/exports (formerly "Task 7"), 9 = final QA (formerly "Task 8")** — backup must snapshot the final data model (§17 dependency map updated; forward-looking "Task 7"/"Task 8" references in §4, §9.3, §12, §13, §16 updated; historical records left untouched). Awaiting product-owner approval (plan §24A; open decisions D-T7-1…D-T7-6, plan §28). No application code, entity, DAO, repository, schema export, test, Gradle, or UI file was changed. |
+
+## 20. Timed-exercise architecture — PROPOSED (Task 7; NOT implemented; awaiting owner approval)
+
+> **Status of this section:** designed 2026-12-10 in a documentation-only planning session (baseline `5a0956c`; Task 6 accepted). It is a **proposal**, not part of the approved D2 architecture and not implemented. The database remains schema **version 1**; `app/schemas` is untouched. Implementation begins only after the product owner approves plan §24A / this section and resolves D-T7-1…D-T7-6 (plan §28). KI-9 stays open until the feature ships.
+
+### 20.1 Problem and investigation
+
+The product requirement: timed exercises (Spanish squats 30–45 s, planks, wall sits, dead hangs, isometric holds, timed rehab — not a fixed exercise list) must record **actual duration in seconds per individual set** as a first-class measurement, with optional external weight independent of the measurement type. Findings against the implemented model:
+
+- The v1 `ExerciseType` enum conflates **load handling** (`WEIGHTED` / `BODYWEIGHT_PLUS_LOAD` / `BODYWEIGHT_ONLY`) with **measurement behavior** (`REP_ONLY` / `TIMED`), and validation couples `TIMED` → weight convention `NONE` — incompatible with weighted timed exercises.
+- `set_entries` has no duration column; storing seconds in `actual_reps` was deliberately rejected in Task 4 (it would misrepresent records and poison the accepted Task 6 analytics/PR/1RM semantics) — plan KI-9.
+- Task 6 analytics bucket exclusively on `(target_rep_min, target_rep_max)` and plot weight; a rep-count-as-seconds mapping would corrupt buckets, PRs, and 1RM estimates.
+
+### 20.2 Recommended measurement model
+
+**Separate the two dimensions; add `measurement_mode`; add first-class duration columns.** (Full rationale, alternatives B1–B4, and the rejected options are recorded in plan §24A.3.)
+
+- New enum **`MeasurementMode { REPS, DURATION, REPS_AND_DURATION }`**, stored as TEXT names via the existing `@TypeConverter` convention (§5.1), on a new **`exercises.measurement_mode`** column, `NOT NULL DEFAULT 'REPS'`.
+- **`exercise_type` is unchanged** and keeps its load-handling meaning for existing rows/exports; `TIMED` keeps its stored value on existing catalog rows but no longer carries measurement semantics for new data. New exercises choose load class and measurement mode independently (weighted timed exercises are representable).
+- **Duration columns (nullable, INTEGER seconds):** `exercises.default_duration_min/max_seconds`, `routine_exercises.default_duration_min/max_seconds`, `set_entries.actual_duration_seconds`, `set_entries.target_duration_min/max_seconds`. Target values are **copied at set creation** (manual override > session > routine default > exercise default) and never inferred later — the existing rep-range rule (plan §7.2) extended verbatim to seconds, including the all-or-nothing range rule (both NULL = Unspecified, or min ≤ max).
+- **Weight stays independent:** `weight_kg` remains optional on any set; the `TIMED → NONE` convention coupling is relaxed only for custom exercises whose load class allows external weight (built-ins stay frozen: rename + archive only — open decision D-T7-4).
+- **Per-set channel semantics** (repository validation, KI-7 pattern): `REPS` → duration columns NULL; `DURATION` → rep columns NULL; `REPS_AND_DURATION` → a completed set records at least one channel, either or both may be populated. Every set is therefore **self-describing**: the populated channel + copied targets determine its interpretation forever.
+
+### 20.3 Proposed schema migration (Room v1 → v2) — PROPOSED
+
+Additive-only (plan §10 / §5.4 rules; never destructive):
+
+```sql
+-- Migration 1 → 2 (proposed)
+ALTER TABLE exercises         ADD COLUMN measurement_mode TEXT NOT NULL DEFAULT 'REPS';
+ALTER TABLE exercises         ADD COLUMN default_duration_min_seconds INTEGER;
+ALTER TABLE exercises         ADD COLUMN default_duration_max_seconds INTEGER;
+ALTER TABLE routine_exercises ADD COLUMN default_duration_min_seconds INTEGER;
+ALTER TABLE routine_exercises ADD COLUMN default_duration_max_seconds INTEGER;
+ALTER TABLE set_entries       ADD COLUMN actual_duration_seconds INTEGER;
+ALTER TABLE set_entries       ADD COLUMN target_duration_min_seconds INTEGER;
+ALTER TABLE set_entries       ADD COLUMN target_duration_max_seconds INTEGER;
+
+UPDATE exercises SET measurement_mode = 'DURATION' WHERE exercise_type = 'TIMED';
+-- every other row keeps the column default 'REPS'
+```
+
+- **Data preservation:** all new columns are nullable or defaulted; no existing value is rewritten or reinterpreted. Every existing workout, set, timestamp, target range, weight, and repetition value survives with identical meaning — the `measurement_mode` backfill only declares what every existing row already is.
+- Room `exportSchema = true` exports `app/schemas/com.liftlog.app.data.db.LiftLogDatabase/2.json` (committed); a `MigrationTestHelper` test proves 1 → 2 on a real v1 database with representative pre-seeded data (sessions, sets, targets, weights, reps, warm-up/completion flags); `fallbackToDestructiveMigration` remains forbidden.
+- No index additions are proposed in the first cut (duration analytics reuse the existing `set_entries(session_exercise_id)` / `(is_completed, is_warmup)` indexes); revisit only if the performance test demands it.
+
+### 20.4 Historical-data semantics and validation
+
+- **Exercise/routine edits never reinterpret history.** If an exercise later switches `REPS → DURATION`, historical rep sets remain rep sets (they still chart/record as repetitions); new sets follow the new mode. Routine duration defaults are copied at session start exactly like rep defaults; history is independent of both.
+- **Validation invariants at the repository boundary** (Room cannot express CHECKs — KI-7): `actual_duration_seconds` NULL or integer in a generous sanity band (proposed 1…86 400 s); duration ranges all-or-nothing with min ≤ max; channel exclusivity per `measurement_mode` (§20.2); mode ↔ weight-convention consistency for custom exercises; target resolution never mixes channels.
+- **Frozen-identity editing is unchanged:** `saveCompletedSession` semantics extend to duration fields without new rules — identity, timestamps, and provenance stay frozen; duration fields are ordinary editable set columns like `actual_reps`.
+
+### 20.5 Analytics and workout-behavior rules (PROPOSED)
+
+- **Duration chart** mirrors §8.1 per channel: eligibility = completed session + completed set + working set + `actual_duration_seconds IS NOT NULL` (**no weight requirement**); bucket = exact `(target_duration_min_seconds, target_duration_max_seconds)` pair with an explicit Unspecified series; x = local calendar day of `started_at`; y = **maximum** duration in the group (per-set durations never summed); deterministic tie representative = greatest `updated_at`, then lexicographically smallest `set_id`, tie count retained.
+- **Records:** longest duration per duration bucket and per actual-duration variant; recalculated on demand, never persisted (§8.2 policy). **No estimated 1RM for duration-only exercises** (Epley is repetition-based); weight/1RM analytics stay weight-channel-only.
+- **Never mix channels:** duration and repetition values never share a chart or record calculation; mixed-channel exercises get separate per-channel views routed by the stored channel, never by the exercise's current mode.
+- **Workout UI:** numeric-seconds entry (plain integer seconds stored/parsed; `m:ss` is display formatting only) + ± steppers (proposed ±5 s) reusing the existing debounced/serialized autosave, write-mutex, exit-flush, and editor-lock machinery; completion/warm-up semantics unchanged; prefill/previous-session copies duration **plan data** (targets, weight, warm-up) and never actuals/completion. A running stopwatch is an **optional enhancement, not a prerequisite** (recommendation: defer — open decision D-T7-3). The repetition workflow is unchanged.
+
+### 20.6 Backup / export implications (Task 8 owns implementation)
+
+- **Container and crypto unchanged** (§11.1): magic, `formatVersion = 0x01`, KDF/cipher ids and parameters, AAD convention, and reader ceilings are untouched — approved decision D4 is not affected.
+- **Payload schema evolves to `liftlog-backup-v2`** (§11.2 proposed revision): optional fields for `measurementMode` and the duration columns on `exercises` / `routineExercises` / `sets`, plus the `MeasurementMode` enum values.
+- **Compatibility policy:** readers accept v1 and v2 and reject unknown versions; a v1 payload reads with duration fields absent → NULL / `REPS` — exactly the truth for every v1-era record — so existing backups keep their meaning with no upgrader rewrite; writers emit v2. This is a payload-format change and therefore requires documented compatibility impact and **fresh owner approval** per the D4 policy (open decision D-T7-5); nothing in this proposal is implemented or decided until then.
+- **CSV exports** (§12): the sets CSV gains `actual_duration_seconds`, `target_duration_min_seconds`, `target_duration_max_seconds`; the exercises CSV gains `measurement_mode` — specified with the Task 8 export work.
+
+### 20.7 Dependencies and sequencing
+
+Task 7 (this proposal) is scheduled **before** backup/restore (Task 8, renumbered from "Task 7") because the `.fitlog` payload and CSV exports must serialize the final, stable data model; implementing backup against the v1 model would force an immediate `liftlog-backup-v2` rework of a just-shipped format. Task 9 (final QA, renumbered from "Task 8") follows. Rationale recorded in plan §24A / §27 decision log; confirmation is open decision D-T7-6.
+
+---

@@ -28,6 +28,12 @@ entry and steppers, session detail, Home, bodyweight, Progress, history — disp
 input in the selected unit. Conversion happens only at the UI boundary: the database keeps
 canonical unrounded kilograms and switching units never rewrites stored values. The optional
 7-day rolling average on the bodyweight chart is deliberately deferred (documented in plan §24.1).
+Task 6 was reviewed and formally accepted (baseline `5a0956c`). **Next up — planned, not yet
+implemented:** timed exercise support (recording actual duration in seconds per set, e.g. planks,
+wall sits, Spanish squats) is Task 7, specified as a proposal in plan §24A and
+`ARCHITECTURE.md` §20 and awaiting owner approval; the schema stays at version 1 until it ships
+(KI-9 remains open). Backup/restore is renumbered to Task 8 and final QA/release hardening to
+Task 9.
 
 Earlier: Task 5 complete **and corrected** — history, historical editing, bodyweight
 tracking, and real Home summaries on persisted data. The History tab lists completed workouts
@@ -94,7 +100,7 @@ tasks).
 | `minSdk` | **24** (Android 7.0) | Approved decision **D1** (2026-12-05); Stack A. API 23 is not targeted. |
 | `compileSdk` | **37** (+ `compileSdkMinor = 2` → platform `android-37.2`) | Compose UI 1.13.1 requires compiling against API ≥ 37.1; AGP build directive, recorded in Task 1. |
 | `targetSdk` | **37** | Per documented policy (latest stable). |
-| Tested on | API 24 emulator (arm64), API 31 / Android 12 emulator (arm64) | Install + launch + navigation + dark-preference persistence verified 2026-12-05; Task 3 flows + instrumentation suites (50/50) verified 2026-12-06 UTC; Task 4 workout flows + full suites (75/75) and a force-stop/relaunch recovery smoke verified 2026-12-06 UTC; Task 4 corrective review — suites (86/86 on each emulator, fresh cold-booted) + production smoke (lossless reorder, type-then-finish persistence, double-start refusal) verified 2026-12-06 UTC; Task 5 — suites (**113/113 on each emulator**, fresh cold-booted, final sources) + adb-driven production smoke (multi-session History order, edit-from-History persistence through force-stop/relaunch, routine-provenance and sibling-session invariants, delete scoping, bodyweight add/edit/delete with non-chronological irregular timestamps, Home summaries, unfinished-workout exclusion/resume) verified 2026-12-06/07 UTC; Task 5 corrective pass — suites (**119/119 on each emulator**, fresh cold-booted, final sources) + production smoke (immediate Done/Back/system-back after editing persisted, invalid-input exit blocking) verified 2026-12-07 UTC; Task 5 corrective follow-up — suites (**122/122 on each emulator**, fresh cold-booted, final sources) + production smoke (immediate-Back edit persisted through resume, editor locked only while the flush is in flight, completed-edit through Done with frozen timestamps) verified 2026-12-07/08 UTC; Task 5 final corrective pass (lifecycle-aware snackbar event stream) — 77/77 JVM unit tests, suites (**135/135 on each emulator**, final sources) + adb-driven production smoke (**8/8 checks each emulator**: invalid-weight inline error and blocked-exit gate snackbar, corrected value flushed on exit and surviving resume, stale-message guard after finish + tab-switch with no resurfaced snackbar, clean finish with summary; 0 fatal exceptions) verified 2026-12-09 UTC; Task 6 (analytics and charts, then its corrective pass) — 127/127 JVM, suites 150/150 then **158/158 on each emulator** including Task6WeightUnitTransitionTest 8 + adb-driven production smoke, verified 2026-12-09 UTC; Task 6 final corrective pass (pending-weight lifecycle made race-safe) — 127/127 JVM, suites (**164/164 on each emulator**, final sources) + adb-driven production smoke (**11/11 checks each emulator**: a committed text edit followed by a stepper update survives the kg→lb switch, finish / safe-exit / historical-edit flushes retain the stepper value, the exact canonical kilogram value survives the full kg→lb→kg round trip; 0 fatal exceptions) verified 2026-12-09 UTC; Task 6 final corrective pass defect 2 (stepper writes protected from newer text edits) — 127/127 JVM, suites (**169/169 on each emulator**, final sources, incl. new `Task6StepperRaceTest` 5) + adb-driven production smoke (**19/19 checks each emulator**: newer edit typed during the stepper's persistence window survives and is committed, kg→lb after the race, finish and safe-exit-after-race retain the newer value; 0 fatal exceptions) verified 2026-12-10 UTC; schema remains version 1 and unchanged; release build not run (remains a Task 8 gate); no physical device used. |
+| Tested on | API 24 emulator (arm64), API 31 / Android 12 emulator (arm64) | Install + launch + navigation + dark-preference persistence verified 2026-12-05; Task 3 flows + instrumentation suites (50/50) verified 2026-12-06 UTC; Task 4 workout flows + full suites (75/75) and a force-stop/relaunch recovery smoke verified 2026-12-06 UTC; Task 4 corrective review — suites (86/86 on each emulator, fresh cold-booted) + production smoke (lossless reorder, type-then-finish persistence, double-start refusal) verified 2026-12-06 UTC; Task 5 — suites (**113/113 on each emulator**, fresh cold-booted, final sources) + adb-driven production smoke (multi-session History order, edit-from-History persistence through force-stop/relaunch, routine-provenance and sibling-session invariants, delete scoping, bodyweight add/edit/delete with non-chronological irregular timestamps, Home summaries, unfinished-workout exclusion/resume) verified 2026-12-06/07 UTC; Task 5 corrective pass — suites (**119/119 on each emulator**, fresh cold-booted, final sources) + production smoke (immediate Done/Back/system-back after editing persisted, invalid-input exit blocking) verified 2026-12-07 UTC; Task 5 corrective follow-up — suites (**122/122 on each emulator**, fresh cold-booted, final sources) + production smoke (immediate-Back edit persisted through resume, editor locked only while the flush is in flight, completed-edit through Done with frozen timestamps) verified 2026-12-07/08 UTC; Task 5 final corrective pass (lifecycle-aware snackbar event stream) — 77/77 JVM unit tests, suites (**135/135 on each emulator**, final sources) + adb-driven production smoke (**8/8 checks each emulator**: invalid-weight inline error and blocked-exit gate snackbar, corrected value flushed on exit and surviving resume, stale-message guard after finish + tab-switch with no resurfaced snackbar, clean finish with summary; 0 fatal exceptions) verified 2026-12-09 UTC; Task 6 (analytics and charts, then its corrective pass) — 127/127 JVM, suites 150/150 then **158/158 on each emulator** including Task6WeightUnitTransitionTest 8 + adb-driven production smoke, verified 2026-12-09 UTC; Task 6 final corrective pass (pending-weight lifecycle made race-safe) — 127/127 JVM, suites (**164/164 on each emulator**, final sources) + adb-driven production smoke (**11/11 checks each emulator**: a committed text edit followed by a stepper update survives the kg→lb switch, finish / safe-exit / historical-edit flushes retain the stepper value, the exact canonical kilogram value survives the full kg→lb→kg round trip; 0 fatal exceptions) verified 2026-12-09 UTC; Task 6 final corrective pass defect 2 (stepper writes protected from newer text edits) — 127/127 JVM, suites (**169/169 on each emulator**, final sources, incl. new `Task6StepperRaceTest` 5) + adb-driven production smoke (**19/19 checks each emulator**: newer edit typed during the stepper's persistence window survives and is committed, kg→lb after the race, finish and safe-exit-after-race retain the newer value; 0 fatal exceptions) verified 2026-12-10 UTC; schema remains version 1 and unchanged; release build not run (remains a Task 9 gate — renumbered 2026-12-10, formerly "Task 8"); no physical device used. |
 
 ## Toolchain (verified 2026-12-05 on macOS 27, Apple Silicon)
 
@@ -321,7 +327,8 @@ $ANDROID_HOME/emulator/emulator -avd liftlog_api31   # add -no-window for headle
 ```
 
 Release builds (`./gradlew assembleRelease`) are **not** part of Tasks 1–3; release hardening
-(minify/shrinking, signing) is a Task 8 gate (`ARCHITECTURE.md` §15).
+(minify/shrinking, signing) is a Task 9 gate (`ARCHITECTURE.md` §15; renumbered 2026-12-10 —
+formerly "Task 8").
 
 ## Project layout
 
@@ -404,19 +411,26 @@ app/src/debug/                          # Debug-variant-only host activity (Debu
   re-running seeding never overwrites user edits, archived state, or custom exercises. Details:
   `ARCHITECTURE.md` §5.4/§5.5 and plan §27 decision log.
 - Demo/placeholder content on screens is explicitly badged "DEMO DATA" and is removed or put
-  behind an explicit demo mechanism in Task 8 (plan §26). Workout execution is real since Task 4;
+  behind an explicit demo mechanism in Task 9 (plan §26). Workout execution is real since Task 4;
   Home, Progress, and History are real since Task 5. The only remaining demo content is the
   exercise-progression chart card on Progress (Task 6). Plan KI-10 (finished workouts could not be
   edited/deleted from History) is resolved: every completed session can be opened, edited, and
   deleted from its History detail.
-- **Units:** weights are stored and displayed in kilograms; a kg/lb preference does not exist yet,
-  so no conversion is applied at the input/display boundary (recorded as plan KI-8 — the conversion
-  will live in the UI layer only, never in the database or domain).
-- **Timed exercises** can be added to a workout but are not value-logged yet (no duration column in
-  the v1 schema); the set can still be marked complete (plan KI-9).
+- **Units:** the database stores canonical unrounded kilograms; the kg/lb display preference
+  (Task 6, resolves plan KI-8) converts at the UI boundary only — Settings switches kilograms
+  (default) and pounds, and switching units never rewrites stored values. Durations (when timed
+  exercises ship) will likewise be stored as canonical seconds with display-only formatting.
+- **Timed exercises** can be added to a workout but are **not value-logged yet** (no duration
+  column in the v1 schema); the set can still be marked complete (plan KI-9). Full duration
+  logging is **planned as Task 7** — a proposed measurement model (`measurement_mode` +
+  first-class duration columns via an additive Room v1 → v2 migration) is documented in plan
+  §24A and `ARCHITECTURE.md` §20, and awaits owner approval. It is **not implemented**; the
+  schema remains version 1.
 - `android:allowBackup="false"` + fully-excluding backup/data-extraction rules are already in
-  place (`ARCHITECTURE.md` §13); the portable encrypted `.fitlog` backup (Task 7) is the only
-  supported cross-device migration path.
+  place (`ARCHITECTURE.md` §13); the portable encrypted `.fitlog` backup (Task 8 — renumbered
+  2026-12-10, formerly "Task 7") is the only supported cross-device migration path. Its payload
+  schema will gain optional duration fields (`liftlog-backup-v2`) when timed exercises ship —
+  proposed in plan §24A.8 / `ARCHITECTURE.md` §20.6, pending owner approval.
 - Known accessibility finding KI-6 (plan §29): the approved secondary-text token `#737970`
   measures 4.06:1 on the approved background — below WCAG AA 4.5:1 for normal text; a fix is
   pending user decision.
@@ -435,7 +449,8 @@ app/src/debug/                          # Debug-variant-only host activity (Debu
   Keystore AES-256-GCM key and stored (wrapped) in app-private `files/db_key.enc` — never in
   plaintext, never logged (`ARCHITECTURE.md` §9). If the Keystore wrap key is ever lost while a
   database exists, LiftLog raises a `RecoveryRequired` state rather than creating a new database
-  over inaccessible data; the portable `.fitlog` backup (Task 7) is the user-controlled recovery
+  over inaccessible data; the portable `.fitlog` backup (Task 8 — renumbered 2026-12-10, formerly
+  "Task 7") is the user-controlled recovery
   path. The database is opened lazily, so this state can never crash app startup.
 - Room's annotation DSL cannot express SQLite CHECK constraints, so the §5.3 value invariants are
   enforced at the repository validation boundary (`data/repo/Validation.kt`) — see plan KI-7 /
