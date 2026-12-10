@@ -1265,7 +1265,8 @@ NOT concurrency-safe, and `finally` is not a crash-safe guarantee):** decomposit
 files means a process kill mid-operation can leave an orphan plaintext or ciphertext stage behind
 — a `finally` block does NOT run after process termination. The fixed stage names
 (`cacheDir/liftlog_backup_stage.json` / `.enc` for backups; `liftlog_import_stage*` for imports —
-the decrypted payload, the §11.4.3 index files `liftlog_import_stage_i1.idx` /
+the §11.4 step-1 encrypted staging file `liftlog_import_stage.enc`, the decrypted payload, the
+§11.4.3 index files `liftlog_import_stage_i1.idx` /
 `liftlog_import_stage_i2.idx` and their sort-run/merge files, the §11.4.3 decision log
 `liftlog_import_stage_plan.log`, conflict list, batch-choice log, and baseline plan file) would
 also let a SECOND operation sweep or
@@ -1296,7 +1297,10 @@ Stage files are always in app-private storage (never world-readable, excluded fr
 Strict pipeline; **any** failure ⇒ live data untouched (the database is never opened for writing
 before step 8), one specific user-readable error:
 
-1. **Byte limit — enforced by counting, not by a reported size** (corrected 2026-12-10): SAF
+1. **Byte limit — enforced by counting, not by a reported size** (corrected 2026-12-10;
+   **staging sequence REVISED 2026-12-10 final design-correction pass — `P` cannot be known
+   before the container has been read, so the P-based space check was moved to the point where
+   it is actually computable**): SAF
    providers do not reliably report file size (`ContentResolver` `SIZE` is commonly `-1` for
    remote/document providers), so the reader **counts actual bytes as it reads the stream and
    aborts the moment the cumulative count exceeds the limit** — it never trusts a declared or
@@ -1311,26 +1315,97 @@ before step 8), one specific user-readable error:
    and records actual peak heap before any increase — or any "fits comfortably" statement — is
    documented. A file over the limit
    is rejected with "Backup file is too large to import" before anything else is processed.
-   **Storage precheck**: before creating any stage file, verify free space in `cacheDir`
-   (`StatFs`) against the payload-bound floor `6.2 × P + 16 MiB` (`P` = the byte-counted
-   decrypted payload size); unavailable/insufficient storage fails with the typed "storage
-   unavailable" error before any write. The local-state baseline size `B` is NOT known — and NOT
-   bounded by `P` — until Pass C has read local state, so this static check is extended by
+
+   **Staging sequence — how `P` becomes knowable before any P-based check runs (REVISED
+   2026-12-10 final design-correction pass; supersedes the unexecutable "pre-staging check
+   before any stage file" wording).** The container header carries NO plaintext-length field
+   (§11.2.1), SAF-reported sizes are untrusted (above), and the plaintext length is only
+   structurally determined once the WHOLE container has been read — so `P` (the decrypted
+   payload size) is NOT measurable before the entire source has been consumed, and the earlier
+   requirement — "before creating any stage file, verify free space against
+   `6.2 × P + 16 MiB`" — described a check that could never run at that point: no stage file
+   exists yet and `P` is unknown. The chosen approach is the **revised staging sequence**: the
+   SAF source is read exactly ONCE into a private encrypted stage file, `P` is derived from the
+   exact staged container length, and the P-based floor then gates every later temp file:
+
+   a. **Encrypted staging pass (single SAF read).** After the §11.3 mutex is acquired and the
+      stale-stage sweep has run, open the SAF URI once and stream it into the private encrypted
+      stage file (`cacheDir/liftlog_import_stage.enc` — added to the §11.3 fixed stage-name
+      list, so it is covered by the same mutex/sweep), counting actual bytes and aborting the
+      moment the count exceeds the byte-counted ceiling: the plaintext ceiling is 64 MiB
+      (PROVISIONAL, unchanged), so the staged container count is checked against
+      **64 MiB + 42 B header + 16 B tag**. Incremental space checks during this pass: if
+      `StatFs` cannot be read, fail with the typed "storage unavailable" error **before any
+      file is created**; before every append batch (≤ 1 MiB), require free ≥
+      `2 × batch size + 16 MiB`; if short, delete the partial stage file and fail with the
+      typed "insufficient storage" error. **The URI is never reopened** — a provider that
+      cannot be reliably re-read is never asked to be.
+   b. **Exact `P` from the exact staged length.** At end of stream require the staged container
+      length ≥ `42 + 16` (header + GCM tag — the minimum valid container) and compute
+      `P = C − 42 − 16`, where `C` is the byte-counted container size from (a). This is exact,
+      not an estimate: with no length field in the header, every byte after byte 42 except the
+      final 16 tag bytes is ciphertext covering plaintext, and `C` is the count of ACTUALLY
+      READ bytes — never a reported or queried size. Reported sizes are not used anywhere in
+      this sequence. If the source ends mid-stream, fails, or exceeds the ceiling, the operation
+      fails with the typed error, all stage files are deleted, and no later step runs.
+   c. **P-based pre-staging floor — before the decrypted stage file and every later temp
+      file.** Require `cacheDir` free ≥ `6.2 × P + 16 MiB + C`: the full eventual staging peak
+      (§11.4.3 "Temp-storage sizing") plus the encrypted stage file `C` (still on disk during
+      the decrypt pass; deleted immediately after GCM `doFinal` succeeds). **This explicitly
+      revises the earlier "no stage file exists before the P-based check" claim:** the
+      encrypted stage file necessarily exists before `P` is measurable, so the P-based floor
+      instead governs every file created AFTER `P` becomes known — the decrypted stage file,
+      the indexes, the decision/conflict/choice logs, and the baseline. A storage failure at
+      any point up to Pass D remains fail-safe by construction: the live database is never
+      opened for writing before step 8.
+      **Alternatives considered and rejected:** (1) **Count-only first pass** — stream the URI
+      once counting bytes without creating stage files, then reopen it for the decrypt pass:
+      rejected because SAF providers cannot be trusted to support a reliable second read
+      (remote/document providers may re-authorize, serve changed content, or fail outright on
+      reopen), a reopen doubles the transfer cost of remote documents, and any second read
+      would additionally require full cross-pass consistency verification; the single-read
+      staging pass eliminates the entire reopen/TOCTOU class at the cost of one private temp
+      file. (2) **Maximum-ceiling precheck** — require `6.2 × 64 MiB + 16 MiB` ≈ 414 MiB free
+      before staging on every import: rejected because it imposes the worst-case requirement on
+      every import, including realistic < 25 MB backups, and would refuse small otherwise-valid
+      imports on a nearly-full device whose free space comfortably fits the actual working set.
+   The local-state baseline size `B` is NOT known — and NOT
+   bounded by `P` — until Pass C has read local state, so the static floor is extended by
    dynamic free-space checks during Pass C staging and a known-`B` recheck before Pass D (full
-   scheme and per-phase peaks: §11.4.3 "Temp-storage sizing").
+   scheme and per-phase peaks: §11.4.3 "Temp-storage sizing"). **Every check in this sequence —
+   the encrypted-staging batch checks, the P-based floor, and the known-`B` recheck — is a
+   TEMPORARY STAGING-FILE storage check: it bounds the app-private temp files only. It is NOT a
+   guarantee of the total free space needed for the entire import, and it says nothing about
+   Pass D transaction-time storage (SQLCipher/SQLite journal/WAL growth and database-page
+   changes) — that is a separate concern with its own failure path (§11.4.3
+   "Transaction-time storage — separate failure path").**
 2. **Magic + container version**: magic must match; container `formatVersion` must be `0x01`
    (§11.2.1 matrix — unknown/newer versions rejected here, before any crypto).
 3. **Algorithm ids + KDF ceilings**: `kdfId`/`cipherId` must be known; `argon2MemoryKiB ≤
    262144`, `iterations ≤ 10`, `parallelism ≤ 4` (§11.6) — all validated **before** the expensive
    derivation, so a malicious file cannot force memory/CPU consumption.
-4. **Derive key** (Argon2id, header salt/params), then **decrypt + authenticate streamed into a
-   private stage file** with the same byte-counting limit applied to the DECRYPTED stream (a
+4. **Derive key** (Argon2id, header salt/params), then **decrypt + authenticate streamed from
+   the staged encrypted file into the private decrypted stage file** with the same byte-counting
+   limit applied to the DECRYPTED stream (a
    small encrypted file must not be able to expand past the ceiling while decrypting). GCM tag
    verification also covers the header AAD; authentication completes at `doFinal`, so a wrong
-   passphrase or any tampering is fully detected before anything is parsed or applied.
+   passphrase or any tampering is fully detected before anything is parsed or applied — GCM
+   authentication and all existing rejection behavior are unchanged by the step-1 staging
+   revision.
+   **Second-pass consistency (step-1 sequence requirement):** the decrypt pass must consume
+   exactly `C` ciphertext bytes from the staged encrypted file and produce exactly `P` plaintext
+   bytes — the same counts the step-1 space checks planned against; any deviation is a typed
+   internal failure with full stage cleanup (the counts derive from the same staged bytes, so a
+   mismatch can only indicate an implementation defect or external corruption of an app-private
+   file — both must fail closed). The encrypted stage file is deleted immediately after
+   `doFinal` succeeds. Because the source was read exactly once (step 1), there is no second
+   SAF read that could observe changed content; a source that fails mid-staging never reaches
+   this step.
    Streaming decryption is distinct from streaming parsing: this phase only moves authenticated
    bytes to the stage file (memory O(fixed cipher buffer)); no JSON is interpreted here.
-   Before step 4 the stale-stage sweep (§11.3) has already run.
+   Before step 4 the stale-stage sweep (§11.3) has already run, and the complete container is
+   already staged in app-private storage by step 1 — steps 2–3 read the header from the staged
+   encrypted file, so all container/KDF validations still run before any key derivation.
 5. **Parse + validate the complete payload — multi-pass streaming with a DISK-BACKED cross-record
    index** (corrected 2026-12-10 follow-up: the earlier "retain only lightweight per-type ID
    sets in memory" AND the "complete import plan in memory" wording were mutually contradictory
@@ -1379,6 +1454,14 @@ before step 8), one specific user-readable error:
    any failure rolls back and the previous dataset is unchanged (SQLite journal guarantees an
    interrupted/killed transaction rolls back completely on next open — a process kill mid-restore
    can never leave a half-applied dataset; the restore is simply re-run).
+   **Transaction-time storage failures are covered by this same rollback guarantee — NOT by the
+   staging-space checks (§11.4.3 "Transaction-time storage — separate failure path"):** if a
+   database write or a journal/WAL operation fails mid-transaction from insufficient storage
+   (`SQLITE_FULL` / disk-I/O error), the transaction aborts and rolls back — the pre-existing
+   live dataset ends up unchanged even though writes may already have been attempted inside the
+   transaction, the failure surfaces as a typed insufficient-storage error, and this operation's
+   stage files are cleaned up per the §11.3 policy (required regression test: §11.4.4
+   scenario 22). No staging check bounds or reserves this storage, and none claims to.
 
 Wrong-passphrase behavior: GCM authentication failure surfaces as ONE generic message ("This
 backup could not be opened with this passphrase, or the file is corrupted") — no oracle that
@@ -1551,7 +1634,7 @@ user's confirmation dialog**:
    The app never holds a write lock across the confirmation dialog — it stays fully usable during
    review; staleness is DETECTED at apply time, not prevented during review.
 
-#### 11.4.3 Bounded import plan — multi-pass replay with disk-backed index and decision log (added 2026-12-10 follow-up; strict bounds, exact index layouts, and stale-plan detection added 2026-12-10 final pass; temp-storage bound recalculated with the local-baseline term `B` and expected-absent preconditions added 2026-12-10 technical-correction pass)
+#### 11.4.3 Bounded import plan — multi-pass replay with disk-backed index and decision log (added 2026-12-10 follow-up; strict bounds, exact index layouts, and stale-plan detection added 2026-12-10 final pass; temp-storage bound recalculated with the local-baseline term `B` and expected-absent preconditions added 2026-12-10 technical-correction pass; staging sequence resequenced around P-determination and staging-vs-transaction storage separated added 2026-12-10 final design-correction pass)
 
 The earlier design contradicted itself: §11.4 step 5 claimed the reader "retains only lightweight
 validation structures" with O(unique IDs + index entries + one record) memory, AND required a
@@ -1572,8 +1655,10 @@ pass — rejected: the authenticated plaintext is already on disk, so re-streami
 avoids any re-decrypt and any second byte-counting pass; (3) retaining a complete in-memory plan
 object — rejected: that is precisely the contradiction being removed.
 
-The decrypted stage file (§11.4 step 4) is re-streamed from disk by each pass. Heap vs temporary
-storage per phase:
+The decrypted stage file (§11.4 step 4) is re-streamed from disk by each pass. The step-1
+encrypted stage file (§11.4 step 1) exists only during the decrypt pass (`C` ≤ `P + 58 B`
+beside the growing decrypted stage — at most `2·P + 58 B`, far below every phase peak below)
+and is deleted before Pass A. Heap vs temporary storage per phase:
 
 | Phase | Heap retained | Temporary storage (private `cacheDir`) |
 |---|---|---|
@@ -1748,13 +1833,30 @@ sequentially so only one merge is live at a time.
     `0.8·P` + baseline `B` = **1.8·P + B**.
   The simultaneous bound is therefore **`6.2 × P + B`**, plus a **16 MiB file-system allocation
   margin** (counters, summary, plan headers, cluster-granularity slack): total staging
-  requirement **`6.2 × P + B + 16 MiB`**.
+  requirement **`6.2 × P + B + 16 MiB`**. **This formula is the TEMPORARY STAGING-FILE storage
+  requirement — it bounds ONLY the app-private `cacheDir` temp files listed above (encrypted
+  and decrypted stage, indexes, sort runs, decision/conflict/choice logs, baseline). It is NOT a
+  guarantee of the total free space required for the entire import or merge, and it does NOT
+  bound or reserve SQLCipher/SQLite transaction-time storage during Pass D — journal/WAL growth,
+  database-page changes from inserts/deletes/replacement of large local groups, and any other
+  storage the database engine needs inside the write transaction. No bound is claimed for those
+  items ("Transaction-time storage — separate failure path" below).**
   **`B` cannot be reliably predicted before Pass C reads local state, so the design uses a
   dynamic check strategy — the implementation MUST fail safely before touching the live
   database if enough staging space is unavailable:**
-  1. **Step-1 pre-staging precheck:** before creating any stage file, require `cacheDir` free
-     ≥ `6.2 × P + 16 MiB` (the payload-bound floor of the eventual peak) — otherwise the typed
-     "storage unavailable" error before any write.
+  1. **Step-1 staging sequence (REVISED 2026-12-10 final design-correction pass — the earlier
+     "pre-staging precheck before any stage file exists" wording is WITHDRAWN as unexecutable:
+     `P` is not measurable before the container has been read, because the header carries no
+     plaintext-length field and SAF sizes are untrusted):** the SAF source is read exactly once
+     into the private encrypted stage file with incremental per-batch space checks (`StatFs`
+     unavailable ⇒ typed "storage unavailable" before any file is created; free ≥
+     `2 × batch + 16 MiB` before every ≤ 1 MiB append batch; the staged container count is
+     capped at the byte-counted ceiling `64 MiB + 58 B`); `P` is then derived EXACTLY from the
+     staged container length (`P = C − 58`); and only then is the static P-based floor enforced
+     — `cacheDir` free ≥ `6.2 × P + 16 MiB + C` — **before the decrypted stage file and every
+     later temp file is created**. The decrypt pass then verifies its byte counts against the
+     planning counts (§11.4 step 4). Full rationale and the rejected alternatives (count-only
+     reopen pass; maximum-ceiling ≈ 414 MiB precheck) are in §11.4 step 1.
   2. **Dynamic checks during Pass C:** before EVERY fixed-size append batch (≤ 1 MiB) to any
      growing staging file (baseline, decision log, conflict list, choice log), re-check `StatFs`
      free ≥ `2 × batch size + 16 MiB`. If short: stop the operation, delete ALL stage files of
@@ -1763,9 +1865,29 @@ sequentially so only one merge is live at a time.
      every storage failure is fail-safe by construction.
   3. **Known-`B` recheck at confirmation:** once Pass C finishes, `B` is the on-disk baseline
      file size — known exactly, no estimate. Before Pass D starts (after user confirmation),
-     require free ≥ `1.8 × P + B + 16 MiB` (the Pass D working set); if the disk shrank during
+     require free ≥ `1.8 × P + B + 16 MiB` (the Pass D working set — the remaining
+     STAGING-FILE working set only: stage + final decision log + baseline; this recheck says
+     nothing about Pass D database transaction storage); if the disk shrank during
      the review window, fail with the same typed error, clean up per the §11.3 mutex/sweep
-     policy, and require a fresh Pass C.
+     policy, and require a fresh Pass C. A storage failure INSIDE the Pass D transaction itself
+     follows the separate rollback failure path below — it is neither prevented nor bounded by
+     this recheck.
+  - **Transaction-time storage — separate failure path (Pass D; added 2026-12-10 final
+    design-correction pass):** the staging checks above cover temporary files only. Pass D's ONE
+    write transaction additionally consumes storage that NO staging check bounds or reserves:
+    SQLCipher/SQLite rollback-journal or WAL growth, database-page allocations and rewrites from
+    the inserts/deletes/replacements the transaction performs (including replacement of large
+    local groups during a full restore), and journal/freelist overhead. **No bound is invented
+    for these items and none is claimed.** The failure path is the transaction itself: if any
+    database write or journal/WAL operation fails from insufficient storage (SQLite reports
+    `SQLITE_FULL` or a disk-I/O error), the Pass D transaction aborts and rolls back — the
+    pre-existing live dataset ends up UNCHANGED, exactly as it does for a stale-plan abort (the
+    difference is only that here some writes may have been attempted inside the transaction
+    before the failure; the committed result is identical: zero surviving mutations). The user
+    gets a typed, non-technical insufficient-storage error; this operation's stage files are
+    deleted per the §11.3 policy; the import can be re-run after freeing space. The all-or-nothing
+    guarantee does not depend on any storage reservation — it is the SQLite/SQLCipher transaction
+    rollback. Required regression test: §11.4.4 scenario 22.
   **The earlier `8 × P + 16 MiB` figure must NOT be claimed to cover arbitrarily large local
   conflict groups — it does not.** For the 64 MiB PROVISIONAL ceiling with a modest baseline the
   payload-bound part is genuinely conservative (at `P` = 64 MiB the pre-staging floor alone is
@@ -1855,6 +1977,18 @@ These scenarios are mandatory. They prove the writer and the reader agree on exa
     incoming record planned for insertion whose UUID appears locally after Pass C aborts Pass D
     before any write (row-level comparison verifies no partial application when ANY
     precondition fails).
+22. **Transaction-time storage/write failure — rollback after a mutation has been attempted
+    (§11.4.3 "Transaction-time storage"):** Pass D fails with a database write or journal/WAL
+    storage error AFTER at least one mutation has been attempted inside the write transaction.
+    **This is a SIMULATED write failure via deterministic fault injection** — a test seam at the
+    DAO/write boundary that raises a SQLite-style insufficient-storage error after the Nth write
+    inside the apply transaction — chosen because reliably reproducing a real filesystem ENOSPC
+    on the API 24 emulator is impractical; a real-ENOSPC test, if ever added, must be a separate,
+    clearly-labeled scenario and must never be conflated with this one. Verified: the transaction
+    rolls back; the live dataset is row-level IDENTICAL before and after (no partial
+    application); a typed insufficient-storage error is shown; this operation's stage files are
+    cleaned up. This scenario proves the transaction-rollback guarantee — NOT a storage
+    reservation: the staging-space checks never claimed to bound transaction-time storage.
 
 ### 11.5 Cross-platform implementability
 
@@ -2095,6 +2229,7 @@ Everything else in this document is an engineering decision recorded here with r
 | 2026-12-10 | **Task 8 design-correction FOLLOW-UP — documentation-only (baseline `c5d99ea`; Task 7 accepted; NO implementation).** Six reviewed findings resolved in the Task 8 design before owner decisions. **(1) v2 backup round-trip (§11.2.2.1, §11.2.3, §11.4, §20.6):** the earlier pass allowed the L1/L2 legacy anomalies for v1-upgraded payloads but declared v2 payloads strict — contradictory, because the §11.3 writer serializes the LIVE schema-v2 database verbatim (no transformation or filtering is specified) and the shipped `MIGRATION_1_2` already produces L1/L2 rows in live databases (verified: `MIGRATION_1_2` never clears stored rep targets/weights; the current validation boundary never rewrites existing rows). A strict-v2 reader would therefore reject the app's own backups. The design now evaluates **Option A (RECOMMENDED) — the exact enumerated L1/L2 allowance applies to BOTH payload versions, verbatim preservation + disclosure counts, everything else rejects in both (incl. `actualReps` under a DURATION snapshot, which has no legitimate provenance in either version)**, Option B (explicit user-confirmed normalization — rejected as default: contradicts the D-T7-1 never-rewrite principle and makes own-history restore lossy), and Option C (versioned provenance marker / schema v3 — investigated with full migration/payload/compatibility costs; NOT introduced). D-T7-5 updated accordingly and remains **OPEN — PROPOSED**. Seven mandatory round-trip regression scenarios added (§11.4.4; mirrored in plan §25.5/§25.6). **(2) Bounded import plan (§11.4 step 5, new §11.4.3):** the "lightweight in-memory index" AND "complete import plan in memory" statements were mutually contradictory and both unbounded; replaced by a **multi-pass replay of the authenticated stage file with a disk-backed index file and decision log** (heap O(fixed buffers + one record + one parent group + counters); cross-record facts via the sorted on-disk index; graph-aware merge and complete merged-graph validation one parent group at a time; decision log applied in one Room transaction; temp-storage precheck ≥ 3× decrypted size). The 64 MiB ceiling is explicitly **PROVISIONAL** until the API 24 near-limit instrumentation test records actual peak heap. **(3) Stage-file concurrency (§11.3):** fixed stage filenames plus a start-of-operation sweep are NOT concurrency-safe; an **application-wide backup/restore operation mutex** is now acquired BEFORE the stale-stage sweep by every backup/import/restore/verify operation, with fail-fast refusal of concurrent requests, `finally` release, process-death safety, and required concurrency tests. **(4) Writer consistency-lock claim corrected (§11.3 step 1):** codebase inspection 2026-12-10 proved the only mutex is `ActiveWorkoutViewModel.writeMutex` (private, UI-ViewModel-scoped, workout-screen writes only — no repository/DAO path shares it); the backup writer makes NO mutex claim and must not hold it — the single consistent SQLite read transaction across all seven tables is the entire (and sufficient) snapshot guarantee. **(5) Restore preference semantics (§11.4.1, §15.1 T3):** Room and DataStore have no shared transaction; the three portable preferences are applied AFTER the DB commit, failures are reported as an honest partial outcome ("data restored, preferences not applied"), and the DB is never rolled back for a preference failure — no cross-store atomicity is claimed. **(6) Current-status corrections:** §0 addendum and §5.4 now state Task 7 is implemented/accepted and the schema is version 2 (the stale "not implemented / still version 1" wording is gone); §17 dependency map updated; §20.3 SQL marked implemented; plan §24A.4/§24A.9/§24A.10 and README layout corrected in the same pass. D-T7-5, D-T8-1, D-T8-2, D-T8-3 all remain **OPEN — PROPOSED — AWAITING PRODUCT OWNER APPROVAL**; no D1–D5 or Task 7 decision was altered. No application code, entity, DAO, repository, schema, test, Gradle, dependency, manifest, XML, or UI file was changed. |
 | 2026-12-10 | **Task 8 design-correction FINAL pass — documentation-only (baseline `18830a5`; Task 7 accepted; NO implementation).** Six remaining reviewed findings resolved before product-owner decisions. **(1) Merge concurrency (§11.4.2/§11.4.3):** Pass C now computes the merge plan against ONE internally consistent local snapshot (ONE Room read transaction) and the disk-backed plan records an expected-local-state baseline — per-relevant-row 8-byte SHA-256 content fingerprints over complete row serialization, ordered per-group local-child UUID lists, and global counters (an `updatedAt` timestamp alone is explicitly NOT relied on); after confirmation Pass D re-verifies the entire baseline AND re-validates the merged graph INSIDE its one Room write transaction before the first mutation — any relevant local change aborts with zero writes and the typed message "Your workout data changed while reviewing this import. Please review the import again." No write lock is ever held across the confirmation dialog. Six stale-plan test scenarios + the no-change control added (§11.4.4). **(2) Strictly bounded heap (§11.4.3):** the "one parent group in heap" bound was not strict (a single session exercise can carry arbitrarily many sets) — parent groups are now processed as O(1)-heap streaming state machines over disk-backed index runs; two exact index layouts are specified (I1 `(typeTag, uuid)` for duplicate detection/FK lookup/replay; I2 `(typeTag, parentKey, orderOrdinal, uuid)` for parent grouping and child-order validation; parent snapshots resolved by one stage-file seek per group) with a fixed-4 MiB-budget external merge sort; conflict lists, batch choices, and the finalized decision log all live on disk (batch choices fold into an immutable final decision log before Pass D). Temp-storage precheck recomputed: the 3× estimate is WITHDRAWN; worst-case simultaneous use ≈ 7.8 × decrypted size, precheck now requires ≥ 8 × P + 16 MiB. The 64 MiB ceiling stays PROVISIONAL pending the API 24 measurement. **(3) L1 allowlist tightened (§11.2.2.1):** the blanket "rep targets under ANY DURATION snapshot" allowance is replaced by the provenance-scoped L1 — DURATION/`NO_EXTERNAL_LOAD`/`NONE` snapshot triple + frozen built-in TIMED exercise identity (`isCustom = false`, legacy `exerciseType = TIMED`, one of the six fixed catalog UUIDs) + original numeric rep-range rules; `actualReps` under DURATION stays rejected; rep targets on any other DURATION exercise (incl. custom) are rejected; the residual structural-indistinguishability limit is stated. L1 provenance test scenarios added (§11.4.4). **(4) L2 limitation made explicit (§11.2.2.1, §11.4 step 6):** with no migration marker in schema or payload, Option A permits ANY structurally valid L2 record — including external/third-party records whose historical provenance cannot be verified; the user disclosure now describes these as legacy-compatible anomalies whose origin cannot be distinguished by the current schema, and D-T7-5 must explicitly acknowledge the limitation (Option C's provenance marker remains an alternative, not introduced). **(5) DataStore atomicity (§11.4.1/§15.1 T3):** the three portable preferences are applied in ONE DataStore `edit { }` update — all three change together or none do — atomic WITHIN DataStore but explicitly NOT atomic with the preceding Room transaction; five preference tests added (§11.4.4). **(6) Stale migration comment corrected** (plan §24A.4 SQL block now reads IMPLEMENTED AND SHIPPED; leftover "proposed" wording in plan §2 requirement lists fixed; historical planning records preserved). D-T7-5/D-T8-1/D-T8-2/D-T8-3 all remain **OPEN — PROPOSED — AWAITING PRODUCT OWNER APPROVAL**; no D1–D5 or Task 7 decision was altered. No application code, entity, DAO, repository, schema, test, Gradle, dependency, manifest, XML, or UI file was changed. |
 | 2026-12-10 | **Task 8 design-correction TECHNICAL CORRECTION — documentation-only (baseline `a1c7e1c`; Task 7 accepted; NO implementation).** Two remaining reviewed findings resolved in `ARCHITECTURE.md` §11.4/§11.4.2/§11.4.3/§11.4.4/§15.1 before product-owner decisions. **(1) Local-baseline storage bound corrected (§11.4.3 "Temp-storage sizing", §11.4 step 1):** the FINAL pass's `8 × P + 16 MiB` precheck assumed the local-state baseline is bounded by the incoming payload size — NOT established: Pass C captures local rows and ordered child identities for affected parent groups, so a small incoming backup conflicting with a very large existing local session makes the baseline `B` arbitrarily larger than `P`. The bound is now computed phase by phase from separate terms (decrypted stage; I1/I2 indexes; external-sort runs + merge output; base decision log; conflict list; batch-choice log; final decision log; local-state baseline including expected-absent preconditions; 16 MiB file-system margin): Pass A 4.2·P; Pass B 3.0·P; Pass C 5.4·P + B; **finalization 6.2·P + B (global worst case)**; Pass D 1.8·P + B — total staging requirement `6.2 × P + B + 16 MiB`. Because `B` cannot be predicted before Pass C, the check strategy is DYNAMIC: a step-1 payload-bound floor precheck (`6.2 × P + 16 MiB`) before any stage file, free-space rechecks before every ≤ 1 MiB append batch during Pass C (typed "insufficient storage" failure with full stage-file cleanup — fail-safe, the live DB is never opened for writing before Pass D), and a known-`B` recheck (`1.8 × P + B + 16 MiB`) at confirmation before Pass D. The earlier `8 × P + 16 MiB` figure is explicitly NOT claimed to cover arbitrarily large local conflict groups. The 64 MiB ceiling stays PROVISIONAL pending the API 24 measured gate. **(2) Expected-absent preconditions + full digest (§11.4.2/§11.4.3):** the stale-plan baseline now records, in addition to existing-row digests and per-group child-lists, an explicit expected-absent key for EVERY incoming primary key whose decision relies on local absence (all seven entity types planned for insertion, plus any other relied-upon absence) — global row counts are insufficient because a concurrent insert+delete leaves counts unchanged. Pass D streams the expected-absent keys from disk inside its write transaction, queries the current DB for each key, and requires every key still absent BEFORE the first mutation, aborting with the same typed stale-plan message. The per-row fingerprint is upgraded from the first 8 bytes of SHA-256 to the FULL 32-byte digest (correctness over 24 bytes/row; a truncated digest is explicitly NOT equivalent to full SHA-256 collision resistance); canonical serialization remains deterministic over every column in schema order. Three new stale-plan test scenarios added (§11.4.4 scenarios 19–21: expected-absent ID inserted after Pass C; count-neutral disguise still detected; all-seven-entity coverage with no partial writes) and scenario 11 extended to cover deletion of a conflicting session. D-T7-5/D-T8-1/D-T8-2/D-T8-3 all remain **OPEN — PROPOSED — AWAITING PRODUCT OWNER APPROVAL**; no D1–D5 or Task 7 decision was altered. No application code, entity, DAO, repository, schema, test, Gradle, dependency, manifest, XML, or UI file was changed. |
+| 2026-12-10 | **Task 8 design-correction FINAL DESIGN CORRECTION — documentation-only (baseline `5f22b56`; Task 7 accepted; NO implementation).** Two remaining reviewed findings resolved in `ARCHITECTURE.md` §11.4/§11.4.3/§11.4.4 and plan §17/§25/§30 + README before product-owner decisions. **(1) P-determination / pre-staging sequencing fixed (§11.4 step 1/step 4, §11.4.3 "Temp-storage sizing"):** the earlier requirement — verify free space against `6.2 × P + 16 MiB` before creating ANY stage file — was unexecutable: the container header carries no plaintext-length field, SAF-reported sizes are untrusted, and `P` (decrypted payload size) is not measurable before the whole container has been read. Chosen approach: the **revised staging sequence** — the SAF source is read exactly ONCE into a private encrypted stage file (`cacheDir/liftlog_import_stage.enc`, covered by the §11.3 mutex/sweep) with byte-counted ceiling checks and incremental per-batch free-space checks (`StatFs` unavailable ⇒ typed failure before any file is created; free ≥ `2 × batch + 16 MiB` per ≤ 1 MiB append); `P` is then derived EXACTLY from the staged container length (`P = C − 58` after validating the minimum container length `42 + 16`); and the P-based floor `6.2 × P + 16 MiB + C` is enforced BEFORE the decrypted stage file and every later temp file is created — explicitly revising the "no stage file exists before the P-based check" claim. The decrypt pass must consume exactly `C` and produce exactly `P` bytes (second-pass consistency; mismatch fails closed); GCM authentication and all rejection behavior are unchanged; reported sizes are never used; the byte-counted 64 MiB ceiling stays PROVISIONAL. Rejected alternatives documented: count-only first pass with URI reopen (providers may not support a reliable second read; doubled remote transfer; TOCTOU) and maximum-ceiling precheck (~414 MiB on every import — unacceptable for realistic < 25 MB backups). **(2) Staging storage explicitly separated from transaction-time database storage (§11.4 step 8, §11.4.3, §11.4.4 scenario 22):** the `6.2 × P + B + 16 MiB` formula is relabeled the TEMPORARY STAGING-FILE storage requirement only — it does not bound SQLCipher/SQLite journal/WAL growth, database-page changes from inserts/deletes/replacement of large local groups, or any other Pass D transaction-time storage; no bound is invented for those. The Pass D `1.8 × P + B + 16 MiB` recheck covers the remaining staging-file working set only. A transaction-time storage/write failure (`SQLITE_FULL` / disk-I/O error) rolls the Pass D transaction back with the pre-existing live dataset UNCHANGED (all-or-nothing guarantee = transaction rollback, not a storage reservation), with a typed insufficient-storage error and §11.3 stage cleanup; new required regression scenario 22 mandates a deterministic fault-injected write failure after ≥ 1 attempted mutation with before/after live-dataset comparison — explicitly a SIMULATED failure, distinguished from any future real-ENOSPC test. D-T7-5/D-T8-1/D-T8-2/D-T8-3 all remain **OPEN — PROPOSED — AWAITING PRODUCT OWNER APPROVAL**; no D1–D5 or Task 7 decision was altered. No application code, entity, DAO, repository, schema, test, Gradle, dependency, manifest, XML, or UI file was changed. |
 
 ## 20. Timed-exercise architecture — IMPLEMENTED AND VERIFIED (Task 7 shipped 2026-12-10; KI-9 resolved)
 > **Status of this section:** designed 2026-12-10 in a documentation-only planning session (baseline `5a0956c`; Task 6 accepted), **corrected the same day after architecture review** (baseline `d3acff4`) — load handling and measurement behavior separated into three independent dimensions (§20.2) — and **corrected again the same day after the final load-configuration snapshot review** (baseline `acd5539`): the per-session snapshot now covers all three governing configuration fields (`measurement_mode`, `load_mode`, `weight_convention`; §20.4). The product owner **approved** this design and the gating decisions on 2026-12-10 (D-T7-1…D-T7-4 and D-T7-6 — plan §28; **D-T7-5 remains OPEN**, a Task 8 decision). **IMPLEMENTED AND VERIFIED 2026-12-10** (authorized in-session; baseline `79fb737`; commits `891154a`/`eb6c8aa`/`1f8b661`/`3797998` + docs) exactly as specified: the database is schema **version 2** via the additive §20.3 migration (`2.json` committed; `MigrationTestHelper`-proven incl. loud failure on unexpected legacy values), the §20.4 snapshot semantics are enforced at the repository boundary, §20.5's analytics/records rules ship channel-separated, and KI-9 is resolved. §20.6 remains a **documented proposal awaiting D-T7-5** — the Task 8 serialization handoff is recorded there and in plan §24A.8; nothing in it is implemented.

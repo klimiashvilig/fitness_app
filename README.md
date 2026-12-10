@@ -6,8 +6,8 @@ single-activity MVVM. No account, no cloud, no analytics — you own your data.
 **Current state:** Task 7 complete, corrective passes complete, verified (2026-12-10), and
 **formally accepted by the product owner**. A **Task 8 design proposal (documentation-only)
 was prepared 2026-12-10, corrected by a design-correction pass the same day, corrected again by
-a design-correction FOLLOW-UP pass, then a FINAL design-correction pass, and then a TECHNICAL
-CORRECTION pass the same day, and awaits owner review** — the full
+a design-correction FOLLOW-UP pass, then a FINAL design-correction pass, then a TECHNICAL
+CORRECTION pass, and then a FINAL design-correction pass the same day, and awaits owner review** — the full
 backup/restore/export/app-lock implementation specification is decision-ready
 (plan §25; `ARCHITECTURE.md` §10–§15). The correction pass resolved five reviewed findings: the
 legacy v1 payload compatibility analysis (two normal-flow anomaly classes preserved verbatim with
@@ -51,7 +51,8 @@ IMPLEMENTED AND SHIPPED). The TECHNICAL CORRECTION pass the same day then resolv
 findings: **the temp-storage bound no longer assumes the local-state baseline is bounded by the
 incoming payload** — a small backup can conflict with a very large existing local session, so the
 baseline size `B` is a separate term: worst-case staging is `6.2 × P + B + 16 MiB`, enforced by
-dynamic free-space checks (a payload-bound floor before staging, per-batch rechecks during Pass C
+dynamic free-space checks (a payload-bound floor before staging — later resequenced by the final
+design-correction pass below, per-batch rechecks during Pass C
 with a typed insufficient-storage failure and full cleanup, and a known-`B` recheck before Pass
 D); the earlier `8 × P + 16 MiB` figure is explicitly not claimed to cover arbitrarily large local
 conflict groups (§11.4.3). And the **stale-plan baseline now records explicit expected-absent
@@ -59,7 +60,20 @@ preconditions** for every incoming key planned as an insert (all seven entity ty
 counts alone are blind to a count-neutral concurrent insert+delete) and uses **full 32-byte
 SHA-256 digests** instead of 8-byte truncations; Pass D queries the current database for every
 expected-absent key and aborts before the first mutation if any has appeared (§11.4.2/§11.4.3;
-§11.4.4 scenarios 19–21). **Task 8 implementation has NOT started and is NOT
+§11.4.4 scenarios 19–21). The final design-correction pass the same day then resolved the last
+two findings: **the pre-staging storage check was resequenced so `P` is actually knowable when
+it is checked** — the container header has no plaintext-length field and SAF sizes are untrusted,
+so the SAF source is now read exactly ONCE into a private encrypted stage file (byte-counted
+ceiling + incremental per-batch free-space checks), `P` is derived exactly from the staged
+container length (`P = C − 58`), and the `6.2 × P + 16 MiB + C` floor is enforced before the
+decrypted stage file and every later temp file is created — the earlier "no stage file before
+the P-based check" wording is withdrawn (§11.4 step 1/§11.4.3); **and the staging formula is
+explicitly relabeled the temporary staging-file storage requirement only** — it does not bound
+SQLCipher/SQLite journal/WAL growth or database-page changes during Pass D, which instead rely
+on the all-or-nothing transaction rollback, with a required fault-injection regression test for
+a transaction-time write failure after at least one attempted mutation (§11.4.3/§11.4.4
+scenario 22 — a simulated write failure, explicitly distinct from any real-ENOSPC test).
+**Task 8 implementation has NOT started and is NOT
 authorized**.
 Open owner decisions: **D-T7-5** (the `.fitlog` v2 payload policy — PROPOSED with the dual-version
 anomaly-allowance recommendation, including the corrected v1 upgrade rule: legacy `TIMED`
