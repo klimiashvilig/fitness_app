@@ -6,6 +6,8 @@ import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.liftlog.app.domain.model.ExerciseCategory
 import com.liftlog.app.domain.model.ExerciseType
+import com.liftlog.app.domain.model.LoadMode
+import com.liftlog.app.domain.model.MeasurementMode
 import com.liftlog.app.domain.model.WeightConvention
 
 /**
@@ -34,8 +36,20 @@ data class ExerciseEntity(
     @ColumnInfo(name = "equipment")
     val equipment: String?,
 
+    /**
+     * DEPRECATED legacy classification (Task 7, plan §24A.3): retained, never rewritten;
+     * for new saves it is the deterministic frozen alias derived from [loadMode].
+     */
     @ColumnInfo(name = "exercise_type")
     val exerciseType: ExerciseType,
+
+    /** Authoritative load handling (Task 7 migration 1→2; NOT NULL, backfilled). */
+    @ColumnInfo(name = "load_mode")
+    val loadMode: LoadMode,
+
+    /** What the exercise measures per set (Task 7 migration 1→2; NOT NULL, backfilled). */
+    @ColumnInfo(name = "measurement_mode")
+    val measurementMode: MeasurementMode,
 
     @ColumnInfo(name = "weight_convention")
     val weightConvention: WeightConvention,
@@ -46,6 +60,13 @@ data class ExerciseEntity(
 
     @ColumnInfo(name = "default_rep_max")
     val defaultRepMax: Int?,
+
+    /** Exercise-level target duration defaults (seconds; Task 7, plan §24A.3). */
+    @ColumnInfo(name = "default_duration_min_seconds")
+    val defaultDurationMinSeconds: Int? = null,
+
+    @ColumnInfo(name = "default_duration_max_seconds")
+    val defaultDurationMaxSeconds: Int? = null,
 
     @ColumnInfo(name = "is_custom")
     val isCustom: Boolean,

@@ -9,8 +9,14 @@ package com.liftlog.app.domain.model
  *   range, reps, RIR, warm-up flag, and completion state are never overwritten — a half-typed
  *   or deliberately empty field keeps its current value, so the action can never silently
  *   discard entered data.
- * - `actualReps` and `rir` are never carried forward: they are results, not plan. A previous
- *   rep count is shown as history and must not become "today's" number.
+ * - `actualReps`, `actualDurationSeconds`, and `rir` are never carried forward: they are
+ *   results, not plan. A previous rep count or hold duration is shown as history and must not
+ *   become "today's" number (Task 7 extends the plan-vs-results rule to the duration channel).
+ * - Target values are filled PER CHANNEL under the frozen session configuration
+ *   ([measurementMode]/[allowsExternalWeight]): a rep target is only filled in rep-capable
+ *   modes, a duration target only in duration-capable modes, and a previous weight only when
+ *   the load mode records external load — a copied suggestion can never be invalid under the
+ *   session's own snapshot rules (plan §24A.5/§24A.6).
  * - A completion flag is never copied. Every row this function produces is incomplete.
  * - Sets beyond the current exercise's count are appended as brand-new rows (fresh UUIDs via
  *   [newId]) so the prefilled rows are independent records, not shared with the source session.
@@ -23,6 +29,8 @@ fun prefillSets(
     existing: List<SetEntry>,
     previous: List<SetEntry>,
     newId: () -> String = { newRecordId() },
+    measurementMode: MeasurementMode = MeasurementMode.REPS,
+    allowsExternalWeight: Boolean = true,
 ): List<SetEntry> {
     val ordered = existing.sortedBy { it.setNumber }
     val filled = ordered.mapIndexed { index, set ->
@@ -31,9 +39,16 @@ fun prefillSets(
             set
         } else {
             set.copy(
-                weightKg = set.weightKg ?: source.weightKg,
-                targetRepMin = set.targetRepMin.takeIf { it != null } ?: source.targetRepMin,
-                targetRepMax = set.targetRepMax.takeIf { it != null } ?: source.targetRepMax,
+                weightKg = set.weightKg
+                    ?: if (allowsExternalWeight) source.weightKg else null,
+                targetRepMin = set.targetRepMin
+                    ?: if (measurementMode.showsReps) source.targetRepMin else null,
+                targetRepMax = set.targetRepMax
+                    ?: if (measurementMode.showsReps) source.targetRepMax else null,
+                targetDurationMinSeconds = set.targetDurationMinSeconds
+                    ?: if (measurementMode.showsDuration) source.targetDurationMinSeconds else null,
+                targetDurationMaxSeconds = set.targetDurationMaxSeconds
+                    ?: if (measurementMode.showsDuration) source.targetDurationMaxSeconds else null,
             )
         }
     }
@@ -42,10 +57,15 @@ fun prefillSets(
             setId = newId(),
             sessionExerciseId = sessionExerciseId,
             setNumber = ordered.size + index + 1,
-            weightKg = source.weightKg,
+            weightKg = if (allowsExternalWeight) source.weightKg else null,
             actualReps = null,
-            targetRepMin = source.targetRepMin,
-            targetRepMax = source.targetRepMax,
+            actualDurationSeconds = null,
+            targetRepMin = if (measurementMode.showsReps) source.targetRepMin else null,
+            targetRepMax = if (measurementMode.showsReps) source.targetRepMax else null,
+            targetDurationMinSeconds =
+                if (measurementMode.showsDuration) source.targetDurationMinSeconds else null,
+            targetDurationMaxSeconds =
+                if (measurementMode.showsDuration) source.targetDurationMaxSeconds else null,
             isWarmup = source.isWarmup,
             isCompleted = false,
             rir = null,

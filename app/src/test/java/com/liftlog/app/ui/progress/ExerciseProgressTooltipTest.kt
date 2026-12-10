@@ -6,9 +6,11 @@ import com.liftlog.app.domain.analytics.ExerciseChart
 import com.liftlog.app.domain.analytics.RepRangeBucket
 import com.liftlog.app.domain.model.Exercise
 import com.liftlog.app.domain.model.ExerciseCategory
-import com.liftlog.app.domain.model.ExerciseType
+import com.liftlog.app.domain.model.LoadMode
+import com.liftlog.app.domain.model.MeasurementMode
 import com.liftlog.app.domain.model.WeightConvention
 import com.liftlog.app.domain.model.WeightUnit
+import com.liftlog.app.domain.model.legacyExerciseTypeAlias
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -104,23 +106,29 @@ class ExerciseProgressTooltipTest {
     }
 
     @Test
-    fun plottedValueNoteIsHonestPerTypeAndConvention() {
-        val bodyweightPlusLoad = exercise(ExerciseType.BODYWEIGHT_PLUS_LOAD, WeightConvention.COMBINED_TOTAL)
+    fun plottedValueNoteIsHonestPerLoadModeAndConvention() {
+        // Task 7: the note keys on the authoritative loadMode — the deprecated legacy
+        // exerciseType is never consulted.
+        val bodyweightPlusLoad = exercise(LoadMode.BODYWEIGHT_PLUS_LOAD, WeightConvention.COMBINED_TOTAL)
         assertTrue(plottedValueNote(bodyweightPlusLoad).contains("ADDED external load"))
-        val perItem = exercise(ExerciseType.WEIGHTED, WeightConvention.PER_ITEM)
+        val perItem = exercise(LoadMode.EXTERNAL_WEIGHT, WeightConvention.PER_ITEM)
         assertTrue(plottedValueNote(perItem).contains("per item"))
-        val combined = exercise(ExerciseType.WEIGHTED, WeightConvention.COMBINED_TOTAL)
+        val combined = exercise(LoadMode.EXTERNAL_WEIGHT, WeightConvention.COMBINED_TOTAL)
         assertTrue(plottedValueNote(combined).contains("total load"))
-        val plain = exercise(ExerciseType.WEIGHTED, WeightConvention.NONE)
+        val plain = exercise(LoadMode.BODYWEIGHT_ONLY, WeightConvention.NONE)
         assertTrue(plottedValueNote(plain).contains("recorded weight"))
     }
 
-    private fun exercise(type: ExerciseType, convention: WeightConvention) = Exercise(
+    private fun exercise(loadMode: LoadMode, convention: WeightConvention) = Exercise(
         exerciseId = "e",
         name = "Test",
         category = ExerciseCategory.CHEST,
         equipment = null,
-        exerciseType = type,
+        // The deprecated legacy classification stays populated via the frozen alias — the
+        // plotted-value note must ignore it (plan §24A.3).
+        exerciseType = loadMode.legacyExerciseTypeAlias,
+        loadMode = loadMode,
+        measurementMode = MeasurementMode.REPS,
         weightConvention = convention,
         defaultRepMin = null,
         defaultRepMax = null,

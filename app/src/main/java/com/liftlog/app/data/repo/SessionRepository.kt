@@ -13,9 +13,13 @@ import com.liftlog.app.domain.model.PreviousPerformance
 import com.liftlog.app.domain.model.SessionExercise
 import com.liftlog.app.domain.model.SetEntry
 import com.liftlog.app.domain.model.WorkoutSession
+import com.liftlog.app.domain.model.allowsExternalWeight
 import com.liftlog.app.domain.model.newRecordId
 import com.liftlog.app.domain.model.prefillSets
+import com.liftlog.app.domain.model.resolveTargetDurationRange
 import com.liftlog.app.domain.model.resolveTargetRepRange
+import com.liftlog.app.domain.model.showsDuration
+import com.liftlog.app.domain.model.showsReps
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -266,7 +270,27 @@ class RoomSessionRepository(
 
     override suspend fun saveSessionExercise(sessionExercise: SessionExercise): SessionExercise {
         require(sessionExercise.exerciseOrder >= 1) { "Exercise order must be >= 1" }
-        val saved = sessionExercise.toEntity()
+        // Task 7 snapshot boundary (plan §24A.5): the three configuration snapshots are
+        // IMMUTABLE per session exercise.
+        // - A RETAINED row (existing id) keeps its STORED snapshots — a reorder or notes edit
+        //   can never re-snapshot, and a library change never leaks into an existing session.
+        // - A NEW row copies the CURRENT exercise configuration verbatim; the submitted
+        //   snapshot fields are informational and always overwritten by the boundary.
+        val existing = sessionDao.getSessionExerciseById(sessionExercise.sessionExerciseId)
+        val snapshot = if (existing != null) {
+            sessionExercise
+        } else {
+            val exercise = exerciseDao.getById(sessionExercise.exerciseId)
+                ?: throw IllegalArgumentException(
+                    "Exercise ${sessionExercise.exerciseId} does not exist",
+                )
+            sessionExercise.copy(
+                measurementMode = exercise.measurementMode,
+                loadMode = exercise.loadMode,
+                weightConvention = exercise.weightConvention,
+            )
+        }
+        val saved = snapshot.toEntity()
         sessionDao.upsertSessionExercise(saved)
         return saved.toDomain()
     }
@@ -282,7 +306,15 @@ class RoomSessionRepository(
         sessionDao.getSetById(setId)?.toDomain()
 
     override suspend fun saveSet(setEntry: SetEntry): SetEntry {
-        Validation.requireSetEntry(setEntry)
+        // Task 7: set validation is keyed on the session exercise's immutable configuration
+        // snapshots (plan §24A.5) — never on the current library exercise. This applies to
+        // brand-new sets AND to edits of historical sets alike, so a later exercise-library
+        // change can never invalidate or reinterpret stored data.
+        val sessionExercise = sessionDao.getSessionExerciseById(setEntry.sessionExerciseId)
+            ?: throw IllegalArgumentException(
+                "Session exercise ${setEntry.sessionExerciseId} does not exist",
+            )
+        Validation.requireSetEntryForSnapshot(setEntry, sessionExercise.toDomain())
         val now = System.currentTimeMillis()
         val existing = sessionDao.getSetById(setEntry.setId)
         val saved = setEntry.toEntity(
@@ -338,14 +370,24 @@ class RoomSessionRepository(
         val exercisesById = exerciseDao.getAll().associateBy { it.exerciseId }
         // Identities are generated before writing so each set block can be linked to the session
         // exercise it belongs to; every row is a fresh UUID (plan §10 portable identity).
+        // Task 7 (plan §24A.3/§24A.5): each new session exercise snapshots the CURRENT exercise
+        // configuration (measurement/load/convention), and target ranges are resolved and
+        // copied PER CHANNEL — a rep range never mixes into a duration session and vice versa;
+        // REPS_AND_DURATION sessions copy both resolved ranges.
         val planned = slots.mapIndexed { index, slot ->
             val exercise = exercisesById[slot.exerciseId]
                 ?: throw IllegalArgumentException("Routine slot references unknown exercise ${slot.exerciseId}")
-            val (targetMin, targetMax) = resolveTargetRepRange(
+            val (repMin, repMax) = resolveTargetRepRange(
                 overrideMin = slot.defaultRepMin,
                 overrideMax = slot.defaultRepMax,
                 exerciseDefaultMin = exercise.defaultRepMin,
                 exerciseDefaultMax = exercise.defaultRepMax,
+            )
+            val (durationMin, durationMax) = resolveTargetDurationRange(
+                overrideMin = slot.defaultDurationMinSeconds,
+                overrideMax = slot.defaultDurationMaxSeconds,
+                exerciseDefaultMin = exercise.defaultDurationMinSeconds,
+                exerciseDefaultMax = exercise.defaultDurationMaxSeconds,
             )
             SessionExercise(
                 sessionExerciseId = newRecordId(),
@@ -353,16 +395,24 @@ class RoomSessionRepository(
                 exerciseId = slot.exerciseId,
                 exerciseOrder = index + 1,
                 notes = null,
+                measurementMode = exercise.measurementMode,
+                loadMode = exercise.loadMode,
+                weightConvention = exercise.weightConvention,
             ) to (1..slot.targetSets).map { setNumber ->
                 SetEntry(
                     setId = newRecordId(),
                     sessionExerciseId = "",
                     setNumber = setNumber,
-                    // A new session starts empty: no invented weight, reps, RIR, or completion.
+                    // A new session starts empty: no invented weight, reps, durations, RIR, or
+                    // completion. Targets are plan data and are copied per channel.
                     weightKg = null,
                     actualReps = null,
-                    targetRepMin = targetMin,
-                    targetRepMax = targetMax,
+                    targetRepMin = if (exercise.measurementMode.showsReps) repMin else null,
+                    targetRepMax = if (exercise.measurementMode.showsReps) repMax else null,
+                    targetDurationMinSeconds =
+                        if (exercise.measurementMode.showsDuration) durationMin else null,
+                    targetDurationMaxSeconds =
+                        if (exercise.measurementMode.showsDuration) durationMax else null,
                     isWarmup = false,
                     isCompleted = false,
                     rir = null,
@@ -432,6 +482,15 @@ class RoomSessionRepository(
                 )
             )
             sourceExercises.forEachIndexed { index, sourceExercise ->
+                // Task 7: a NEW session exercise snapshots the CURRENT exercise configuration
+                // (copy-at-start semantics, plan §24A.5). Suggestions are filtered through that
+                // frozen configuration so the copied plan is always valid under it: weight only
+                // when the load mode records external load, rep targets only in rep-capable
+                // modes, duration targets only in duration-capable modes.
+                val exercise = exerciseDao.getById(sourceExercise.exerciseId)
+                    ?: throw IllegalArgumentException(
+                        "Previous session references unknown exercise ${sourceExercise.exerciseId}",
+                    )
                 val sessionExercise = saveSessionExercise(
                     SessionExercise(
                         sessionExerciseId = "",
@@ -451,10 +510,34 @@ class RoomSessionRepository(
                             sessionExerciseId = sessionExercise.sessionExerciseId,
                             setNumber = setIndex + 1,
                             // Suggestions only: load and plan carry over, results do not.
-                            weightKg = sourceSet.weightKg,
+                            weightKg = if (exercise.loadMode.allowsExternalWeight) {
+                                sourceSet.weightKg
+                            } else {
+                                null
+                            },
                             actualReps = null,
-                            targetRepMin = sourceSet.targetRepMin,
-                            targetRepMax = sourceSet.targetRepMax,
+                            targetRepMin = if (exercise.measurementMode.showsReps) {
+                                sourceSet.targetRepMin
+                            } else {
+                                null
+                            },
+                            targetRepMax = if (exercise.measurementMode.showsReps) {
+                                sourceSet.targetRepMax
+                            } else {
+                                null
+                            },
+                            targetDurationMinSeconds =
+                                if (exercise.measurementMode.showsDuration) {
+                                    sourceSet.targetDurationMinSeconds
+                                } else {
+                                    null
+                                },
+                            targetDurationMaxSeconds =
+                                if (exercise.measurementMode.showsDuration) {
+                                    sourceSet.targetDurationMaxSeconds
+                                } else {
+                                    null
+                                },
                             isWarmup = sourceSet.isWarmup,
                             isCompleted = false,
                             rir = null,
@@ -542,6 +625,9 @@ class RoomSessionRepository(
     }
 
     override suspend fun appendSet(sessionExerciseId: String): SetEntry {
+        val sessionExercise = sessionDao.getSessionExerciseById(sessionExerciseId)
+            ?.toDomain()
+            ?: throw IllegalArgumentException("Session exercise $sessionExerciseId does not exist")
         val existing = getSets(sessionExerciseId).sortedBy { it.setNumber }
         val last = existing.lastOrNull()
         val created = saveSet(
@@ -549,11 +635,33 @@ class RoomSessionRepository(
                 setId = "",
                 sessionExerciseId = sessionExerciseId,
                 setNumber = (existing.maxOfOrNull { it.setNumber } ?: 0) + 1,
-                // The plan carries over so a newly added set is not target-less; the result does not.
+                // The plan carries over so a newly added set is not target-less; the result does
+                // not. Targets are inherited PER CHANNEL — the frozen snapshot decides which
+                // channels this session exercise records (Task 7, plan §24A.5).
                 weightKg = null,
                 actualReps = null,
-                targetRepMin = last?.targetRepMin,
-                targetRepMax = last?.targetRepMax,
+                targetRepMin = if (sessionExercise.measurementMode.showsReps) {
+                    last?.targetRepMin
+                } else {
+                    null
+                },
+                targetRepMax = if (sessionExercise.measurementMode.showsReps) {
+                    last?.targetRepMax
+                } else {
+                    null
+                },
+                targetDurationMinSeconds =
+                    if (sessionExercise.measurementMode.showsDuration) {
+                        last?.targetDurationMinSeconds
+                    } else {
+                        null
+                    },
+                targetDurationMaxSeconds =
+                    if (sessionExercise.measurementMode.showsDuration) {
+                        last?.targetDurationMaxSeconds
+                    } else {
+                        null
+                    },
                 isWarmup = false,
                 isCompleted = false,
                 rir = null,
@@ -580,11 +688,19 @@ class RoomSessionRepository(
         sessionExerciseId: String,
         previous: List<SetEntry>,
     ): List<SetEntry> {
+        val sessionExercise = sessionDao.getSessionExerciseById(sessionExerciseId)
+            ?.toDomain()
+            ?: throw IllegalArgumentException("Session exercise $sessionExerciseId does not exist")
         val existing = getSets(sessionExerciseId).sortedBy { it.setNumber }
         val merged = prefillSets(
             sessionExerciseId = sessionExerciseId,
             existing = existing,
             previous = previous.sortedBy { it.setNumber },
+            // Task 7: prefill copies duration PLAN data (targets) under the frozen snapshot
+            // modes and never actual durations — the existing plan-vs-results rule extended
+            // verbatim (plan §24A.6).
+            measurementMode = sessionExercise.measurementMode,
+            allowsExternalWeight = sessionExercise.loadMode.allowsExternalWeight,
         )
         replaceSets(sessionExerciseId, merged)
         return getSets(sessionExerciseId)
@@ -708,6 +824,9 @@ internal fun SessionExerciseEntity.toDomain(): SessionExercise = SessionExercise
     exerciseId = exerciseId,
     exerciseOrder = exerciseOrder,
     notes = notes,
+    measurementMode = measurementMode,
+    loadMode = loadMode,
+    weightConvention = weightConvention,
 )
 
 internal fun SessionExercise.toEntity(): SessionExerciseEntity = SessionExerciseEntity(
@@ -716,6 +835,9 @@ internal fun SessionExercise.toEntity(): SessionExerciseEntity = SessionExercise
     exerciseId = exerciseId,
     exerciseOrder = exerciseOrder,
     notes = notes,
+    measurementMode = measurementMode,
+    loadMode = loadMode,
+    weightConvention = weightConvention,
 )
 
 internal fun SetEntryEntity.toDomain(): SetEntry = SetEntry(
@@ -726,6 +848,9 @@ internal fun SetEntryEntity.toDomain(): SetEntry = SetEntry(
     actualReps = actualReps,
     targetRepMin = targetRepMin,
     targetRepMax = targetRepMax,
+    actualDurationSeconds = actualDurationSeconds,
+    targetDurationMinSeconds = targetDurationMinSeconds,
+    targetDurationMaxSeconds = targetDurationMaxSeconds,
     isWarmup = isWarmup,
     isCompleted = isCompleted,
     rir = rir,
@@ -745,6 +870,9 @@ internal fun SetEntry.toEntity(
     actualReps = actualReps,
     targetRepMin = targetRepMin,
     targetRepMax = targetRepMax,
+    actualDurationSeconds = actualDurationSeconds,
+    targetDurationMinSeconds = targetDurationMinSeconds,
+    targetDurationMaxSeconds = targetDurationMaxSeconds,
     isWarmup = isWarmup,
     isCompleted = isCompleted,
     rir = rir,

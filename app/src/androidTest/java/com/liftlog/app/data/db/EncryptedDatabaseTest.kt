@@ -1,4 +1,6 @@
 package com.liftlog.app.data.db
+import com.liftlog.app.domain.model.LoadMode
+import com.liftlog.app.domain.model.MeasurementMode
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.liftlog.app.data.repo.RoomExerciseRepository
@@ -124,6 +126,8 @@ class EncryptedDatabaseTest {
         category = ExerciseCategory.CHEST,
         equipment = null,
         exerciseType = ExerciseType.WEIGHTED,
+        loadMode = LoadMode.EXTERNAL_WEIGHT,
+        measurementMode = MeasurementMode.REPS,
         weightConvention = WeightConvention.COMBINED_TOTAL,
         defaultRepMin = null,
         defaultRepMax = null,

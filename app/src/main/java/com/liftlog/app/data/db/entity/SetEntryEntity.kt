@@ -58,6 +58,20 @@ data class SetEntryEntity(
     @ColumnInfo(name = "target_rep_max")
     val targetRepMax: Int?,
 
+    /**
+     * Actual duration in seconds — first-class measurement (Task 7, plan §24A.4). Null for
+     * repetition sets; never stores seconds inside `actual_reps`.
+     */
+    @ColumnInfo(name = "actual_duration_seconds")
+    val actualDurationSeconds: Int? = null,
+
+    /** Copied at set creation (manual override > routine > exercise default), like rep targets. */
+    @ColumnInfo(name = "target_duration_min_seconds")
+    val targetDurationMinSeconds: Int? = null,
+
+    @ColumnInfo(name = "target_duration_max_seconds")
+    val targetDurationMaxSeconds: Int? = null,
+
     @ColumnInfo(name = "is_warmup")
     val isWarmup: Boolean,
 

@@ -1,4 +1,6 @@
 package com.liftlog.app.data.db
+import com.liftlog.app.domain.model.LoadMode
+import com.liftlog.app.domain.model.MeasurementMode
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.liftlog.app.data.repo.RoomAnalyticsRepository
@@ -81,6 +83,8 @@ class AnalyticsPerformanceTest {
                 category = ExerciseCategory.CHEST,
                 equipment = null,
                 exerciseType = ExerciseType.WEIGHTED,
+                loadMode = LoadMode.EXTERNAL_WEIGHT,
+                measurementMode = MeasurementMode.REPS,
                 weightConvention = WeightConvention.COMBINED_TOTAL,
                 defaultRepMin = null,
                 defaultRepMax = null,
@@ -123,6 +127,9 @@ class AnalyticsPerformanceTest {
                     exerciseId = exercise.exerciseId,
                     exerciseOrder = 1,
                     notes = null,
+                    measurementMode = MeasurementMode.REPS,
+                    loadMode = LoadMode.EXTERNAL_WEIGHT,
+                    weightConvention = WeightConvention.COMBINED_TOTAL,
                 ),
             )
             repeat(setsPerSession) { setIndex ->

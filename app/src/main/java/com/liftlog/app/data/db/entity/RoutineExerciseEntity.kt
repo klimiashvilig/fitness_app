@@ -58,6 +58,13 @@ data class RoutineExerciseEntity(
     @ColumnInfo(name = "default_rep_max")
     val defaultRepMax: Int?,
 
+    /** Routine-slot target duration defaults (seconds; Task 7, plan §24A.4). */
+    @ColumnInfo(name = "default_duration_min_seconds")
+    val defaultDurationMinSeconds: Int? = null,
+
+    @ColumnInfo(name = "default_duration_max_seconds")
+    val defaultDurationMaxSeconds: Int? = null,
+
     @ColumnInfo(name = "default_rest_seconds")
     val defaultRestSeconds: Int?,
 )

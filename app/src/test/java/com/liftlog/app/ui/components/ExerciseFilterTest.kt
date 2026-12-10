@@ -21,6 +21,8 @@ class ExerciseFilterTest {
         category = category,
         equipment = null,
         exerciseType = ExerciseType.WEIGHTED,
+        loadMode = com.liftlog.app.domain.model.LoadMode.EXTERNAL_WEIGHT,
+        measurementMode = com.liftlog.app.domain.model.MeasurementMode.REPS,
         weightConvention = WeightConvention.COMBINED_TOTAL,
         defaultRepMin = null,
         defaultRepMax = null,

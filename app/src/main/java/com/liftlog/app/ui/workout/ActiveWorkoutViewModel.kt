@@ -6,17 +6,20 @@ import androidx.lifecycle.viewModelScope
 import com.liftlog.app.LiftLogApp
 import com.liftlog.app.data.repo.SessionRepository
 import com.liftlog.app.domain.model.Exercise
+import com.liftlog.app.domain.model.LoadMode
+import com.liftlog.app.domain.model.MeasurementMode
 import com.liftlog.app.domain.model.PreviousPerformance
 import com.liftlog.app.domain.model.SessionExercise
 import com.liftlog.app.domain.model.SetEntry
+import com.liftlog.app.domain.model.WeightConvention
 import com.liftlog.app.domain.model.WeightUnit
 import com.liftlog.app.domain.model.WorkoutSession
 import com.liftlog.app.domain.model.WorkoutSummary
+import com.liftlog.app.domain.model.allowsExternalWeight
 import com.liftlog.app.domain.model.canonicalWeightValue
-import com.liftlog.app.ui.components.allowsWeightInput
-import com.liftlog.app.ui.components.isTimedExercise
-import com.liftlog.app.ui.components.showsRepsInput
-import com.liftlog.app.ui.components.weightInputLabel
+import com.liftlog.app.domain.model.showsDuration
+import com.liftlog.app.domain.model.showsReps
+import com.liftlog.app.ui.components.weightInputLabelFor
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
@@ -44,19 +47,29 @@ data class WorkoutSetUi(
     val setNumber: Int,
     val weightText: String,
     val repsText: String,
+    /** Duration entry buffer — plain integer seconds (Task 7; canonical value, never m:ss). */
+    val durationText: String,
     val targetMinText: String,
     val targetMaxText: String,
+    /** Target DURATION range buffers (seconds; all-or-nothing, Task 7). */
+    val targetDurationMinText: String,
+    val targetDurationMaxText: String,
     val rirText: String,
     /** Committed values — what the database currently holds. */
     val weightKg: Double?,
     val actualReps: Int?,
     val targetRepMin: Int?,
     val targetRepMax: Int?,
+    val actualDurationSeconds: Int?,
+    val targetDurationMinSeconds: Int?,
+    val targetDurationMaxSeconds: Int?,
     val rir: Int?,
     val isWarmup: Boolean,
     val isCompleted: Boolean,
     val allowsWeight: Boolean,
     val showsReps: Boolean,
+    /** Task 7: whether this set records a duration channel (measurement snapshot). */
+    val showsDuration: Boolean,
     /** Explicit load label so the dumbbell convention is never ambiguous (plan §6.2). */
     val weightLabel: String,
     /** Non-null while a text buffer holds a value that cannot be persisted. */
@@ -73,9 +86,18 @@ data class WorkoutExerciseUi(
     val sets: List<WorkoutSetUi>,
     /** Most recent completed performance of this exercise, excluding this session (plan §7.3). */
     val previous: PreviousPerformance?,
+    /**
+     * The governing configuration of this block comes from the session exercise's IMMUTABLE
+     * SNAPSHOTS (Task 7, plan §24A.5) — never from the current library exercise, so a later
+     * exercise-library edit can never change what this session records or how its weights are
+     * labelled and interpreted.
+     */
+    val measurementMode: MeasurementMode,
+    val loadMode: LoadMode,
+    val weightConvention: WeightConvention,
     val allowsWeight: Boolean,
     val showsReps: Boolean,
-    val isTimed: Boolean,
+    val showsDuration: Boolean,
     val weightLabel: String,
 )
 
@@ -257,8 +279,6 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
      */
     private suspend fun applyWeightUnit(unit: WeightUnit) {
         if (_state.value.weightUnit == unit) return
-        val exercisesById = exerciseRepository.getExercises(includeArchived = true)
-            .associateBy { it.exerciseId }
         writeMutex.withLock {
             _state.update { current ->
                 // Re-checked inside the mutex: the transition is a pure state merge, so rapid
@@ -269,8 +289,12 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
                 current.copy(
                     weightUnit = unit,
                     exercises = current.exercises.map { exercise ->
-                        val exerciseLabel =
-                            exercisesById[exercise.exerciseId]?.weightInputLabel(unit).orEmpty()
+                        // Label from the session snapshots (Task 7) — never the library row.
+                        val exerciseLabel = weightInputLabelFor(
+                            exercise.loadMode,
+                            exercise.weightConvention,
+                            unit,
+                        )
                         exercise.copy(
                             weightLabel = exerciseLabel,
                             sets = exercise.sets.map { set ->
@@ -385,11 +409,19 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
                     val previousSessionId = _state.value.sessionId
                     val preservedSessionNotes = _state.value.sessionNotesText
                     val weightUnit = _state.value.weightUnit
+                    // Task 7 (plan §24A.5): the per-block input/label configuration comes from
+                    // the session exercise's IMMUTABLE SNAPSHOTS — never from the current library
+                    // exercise row, so a library edit can never change what this session records.
                     val blocks = sessionExercises.map { sessionExercise ->
                         val exercise = exercisesById[sessionExercise.exerciseId]
-                        val allowsWeight = exercise?.exerciseType?.allowsWeightInput() == true
-                        val showsReps = exercise?.exerciseType?.showsRepsInput() == true
-                        val weightLabel = exercise?.weightInputLabel(weightUnit).orEmpty()
+                        val allowsWeight = sessionExercise.loadMode.allowsExternalWeight
+                        val showsReps = sessionExercise.measurementMode.showsReps
+                        val showsDuration = sessionExercise.measurementMode.showsDuration
+                        val weightLabel = weightInputLabelFor(
+                            sessionExercise.loadMode,
+                            sessionExercise.weightConvention,
+                            weightUnit,
+                        )
                         WorkoutExerciseUi(
                             sessionExerciseId = sessionExercise.sessionExerciseId,
                             exerciseId = sessionExercise.exerciseId,
@@ -402,15 +434,19 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
                                     row.toSetUi(
                                         allowsWeight = allowsWeight,
                                         showsReps = showsReps,
+                                        showsDuration = showsDuration,
                                         weightLabel = weightLabel,
                                         weightUnit = weightUnit,
                                         preserved = preservedText[row.setId],
                                     )
                                 },
                             previous = previousPerformances[sessionExercise.sessionExerciseId],
+                            measurementMode = sessionExercise.measurementMode,
+                            loadMode = sessionExercise.loadMode,
+                            weightConvention = sessionExercise.weightConvention,
                             allowsWeight = allowsWeight,
                             showsReps = showsReps,
-                            isTimed = exercise?.isTimedExercise() == true,
+                            showsDuration = showsDuration,
                             weightLabel = weightLabel,
                         )
                     }
@@ -503,6 +539,12 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
                         exerciseId = exercise.exerciseId,
                         exerciseOrder = position + 1,
                         notes = exercise.notesText.trim().ifBlank { null },
+                        // Task 7: the snapshots travel with the row for reordering; the
+                        // repository's snapshot boundary keeps the STORED values authoritative
+                        // for retained rows, so a reorder can never re-snapshot.
+                        measurementMode = exercise.measurementMode,
+                        loadMode = exercise.loadMode,
+                        weightConvention = exercise.weightConvention,
                     )
                 },
             )
@@ -618,6 +660,81 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
         if (isEditorLocked) return
         val set = setAt(exerciseIndex, setIndex) ?: return
         commitNow(repsKey(set.setId)) { persistReps(exerciseIndex, setIndex) }
+    }
+
+    /**
+     * Duration (seconds) entry (Task 7, plan §24A.6): plain integer seconds through the same
+     * debounced/serialized autosave machinery as the other numeric fields — no stopwatch,
+     * no unit conversion (seconds are canonical; `m:ss` is display formatting only).
+     */
+    fun onDurationTextChange(exerciseIndex: Int, setIndex: Int, value: String) {
+        if (isEditorLocked) return
+        updateSetText(exerciseIndex, setIndex) { it.copy(durationText = value, inputError = null) }
+        val set = setAt(exerciseIndex, setIndex) ?: return
+        scheduleCommit(durationKey(set.setId)) { persistDuration(exerciseIndex, setIndex) }
+    }
+
+    fun commitDuration(exerciseIndex: Int, setIndex: Int) {
+        if (isEditorLocked) return
+        val set = setAt(exerciseIndex, setIndex) ?: return
+        commitNow(durationKey(set.setId)) { persistDuration(exerciseIndex, setIndex) }
+    }
+
+    /**
+     * Duration stepper (±[DURATION_STEP] seconds): steps the stored value, or the entered text
+     * when it parses. Same buffer-consuming stepper contract as [adjustWeight] — the entered
+     * text is the stepper's base, the stepped value is persisted at once, the pending debounce
+     * job for this field is cancelled, and the buffer is re-rendered from the persisted value
+     * on success.
+     */
+    fun adjustDuration(exerciseIndex: Int, setIndex: Int, delta: Int) {
+        if (isEditorLocked) return
+        val set = setAt(exerciseIndex, setIndex) ?: return
+        commitJobs.remove(durationKey(set.setId))?.cancel()
+        mutateSet(
+            set.setId,
+            "duration",
+            onWritten = { saved ->
+                updateSetText(exerciseIndex, setIndex) {
+                    it.copy(
+                        durationText = saved.actualDurationSeconds?.toString().orEmpty(),
+                        inputError = null,
+                    )
+                }
+            },
+        ) { row ->
+            val stored = row.actualDurationSeconds
+            val typed = parseDurationText(set.durationText)
+            val base = when {
+                stored != null -> stored
+                typed is DurationParse.Valid -> typed.value
+                else -> 0
+            }
+            row.copy(
+                actualDurationSeconds =
+                    (base + delta).coerceIn(MIN_DURATION_SECONDS, MAX_DURATION_SECONDS),
+            )
+        }
+    }
+
+    /** Target DURATION range buffers (seconds) — the details sheet's channel, Task 7. */
+    fun onTargetDurationTextChange(exerciseIndex: Int, setIndex: Int, min: String, max: String) {
+        if (isEditorLocked) return
+        updateSetText(exerciseIndex, setIndex) {
+            it.copy(targetDurationMinText = min, targetDurationMaxText = max, inputError = null)
+        }
+        val set = setAt(exerciseIndex, setIndex) ?: return
+        scheduleCommit(targetDurationKey(set.setId)) {
+            persistTargetDuration(exerciseIndex, setIndex)
+        }
+    }
+
+    fun commitTargetDuration(exerciseIndex: Int, setIndex: Int) {
+        if (isEditorLocked) return
+        val set = setAt(exerciseIndex, setIndex) ?: return
+        commitNow(targetDurationKey(set.setId)) {
+            persistTargetDuration(exerciseIndex, setIndex)
+        }
     }
 
     fun onTargetTextChange(exerciseIndex: Int, setIndex: Int, min: String, max: String) {
@@ -1056,6 +1173,11 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
             IntParse.Empty -> row = row.copy(actualReps = null)
             is IntParse.Invalid -> throw IllegalStateException(parsed.message)
         }
+        when (val parsed = parseDurationText(set.durationText)) {
+            is DurationParse.Valid -> row = row.copy(actualDurationSeconds = parsed.value)
+            DurationParse.Empty -> row = row.copy(actualDurationSeconds = null)
+            is DurationParse.Invalid -> throw IllegalStateException(parsed.message)
+        }
         val minText = set.targetMinText.trim()
         val maxText = set.targetMaxText.trim()
         if (minText.isEmpty() && maxText.isEmpty()) {
@@ -1068,6 +1190,15 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
             if (min < 0 || max < 0) throw IllegalStateException("Target reps must be 0 or more")
             if (min > max) throw IllegalStateException("Target minimum must not exceed maximum")
             row = row.copy(targetRepMin = min, targetRepMax = max)
+        }
+        val durMinText = set.targetDurationMinText.trim()
+        val durMaxText = set.targetDurationMaxText.trim()
+        if (durMinText.isEmpty() && durMaxText.isEmpty()) {
+            row = row.copy(targetDurationMinSeconds = null, targetDurationMaxSeconds = null)
+        } else {
+            val (min, max) = parseDurationTarget(durMinText, durMaxText)
+            throwIfNullOrEmptyDurationTarget(min, max)
+            row = row.copy(targetDurationMinSeconds = min, targetDurationMaxSeconds = max)
         }
         val rirText = set.rirText.trim()
         if (rirText.isEmpty()) {
@@ -1174,6 +1305,47 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
             IntParse.Empty -> persistRow(row.copy(actualReps = null), "reps")
             is IntParse.Valid -> persistRow(row.copy(actualReps = parsed.value), "reps")
         }
+    }
+
+    /** Duration commit (Task 7): plain seconds within the 1..86 400 s band or cleared to null. */
+    private suspend fun persistDuration(exerciseIndex: Int, setIndex: Int) {
+        val set = setAt(exerciseIndex, setIndex) ?: return
+        val row = rowFor(set.setId) ?: return
+        when (val parsed = parseDurationText(set.durationText)) {
+            is DurationParse.Invalid -> markInputError(exerciseIndex, setIndex, parsed.message)
+            DurationParse.Empty -> persistRow(row.copy(actualDurationSeconds = null), "duration")
+            is DurationParse.Valid ->
+                persistRow(row.copy(actualDurationSeconds = parsed.value), "duration")
+        }
+    }
+
+    /**
+     * Target DURATION range commit (Task 7): all-or-nothing like the rep range — both bounds
+     * or neither, whole seconds within the same band, min ≤ max (§24A.5).
+     */
+    private suspend fun persistTargetDuration(exerciseIndex: Int, setIndex: Int) {
+        val set = setAt(exerciseIndex, setIndex) ?: return
+        val row = rowFor(set.setId) ?: return
+        val minText = set.targetDurationMinText.trim()
+        val maxText = set.targetDurationMaxText.trim()
+        if (minText.isEmpty() && maxText.isEmpty()) {
+            persistRow(
+                row.copy(targetDurationMinSeconds = null, targetDurationMaxSeconds = null),
+                "target duration range",
+            )
+            return
+        }
+        val (min, max) = parseDurationTarget(minText, maxText)
+        if (min == null || max == null) {
+            markInputError(
+                exerciseIndex,
+                setIndex,
+                "Target duration needs a whole number of seconds in both boxes, " +
+                    "within $MIN_DURATION_SECONDS..$MAX_DURATION_SECONDS, minimum not above maximum",
+            )
+            return
+        }
+        persistRow(row.copy(targetDurationMinSeconds = min, targetDurationMaxSeconds = max), "target duration range")
     }
 
     /** The target range is all-or-nothing: both bounds or neither (§5.3 validation boundary). */
@@ -1297,7 +1469,11 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
 
     private fun repsKey(setId: String) = "reps-$setId"
 
+    private fun durationKey(setId: String) = "duration-$setId"
+
     private fun targetKey(setId: String) = "target-$setId"
+
+    private fun targetDurationKey(setId: String) = "target-duration-$setId"
 
     private fun rirKey(setId: String) = "rir-$setId"
 
@@ -1333,6 +1509,21 @@ internal data class InvalidBuffer(
 )
 
 /**
+ * Shared duration-target parse used by the commit path ([ActiveWorkoutViewModel]) and the
+ * finish/exit validation gate ([collectInvalidBuffers]): null when the range is malformed
+ * (mirrors the repository all-or-nothing rule — both bounds, whole seconds within the
+ * 1..86 400 s band, min ≤ max). Pure function → JVM-unit-testable (Task 7).
+ */
+internal fun parseDurationTarget(minText: String, maxText: String): Pair<Int?, Int?> {
+    val min = minText.toIntOrNull() ?: return null to null
+    val max = maxText.toIntOrNull() ?: return null to null
+    if (min !in MIN_DURATION_SECONDS..MAX_DURATION_SECONDS) return null to null
+    if (max !in MIN_DURATION_SECONDS..MAX_DURATION_SECONDS) return null to null
+    if (min > max) return null to null
+    return min to max
+}
+
+/**
  * Validates every current text buffer with the same rules the debounced commit path uses, so
  * [ActiveWorkoutViewModel.finish] can refuse completion and [ActiveWorkoutViewModel.requestExit]
  * can refuse navigation while uncommittable text is on screen. Empty buffers are valid (they
@@ -1354,6 +1545,13 @@ internal fun collectInvalidBuffers(state: ActiveWorkoutUiState): List<InvalidBuf
                     invalid += InvalidBuffer(exerciseIndex, setIndex, "$label: ${repsProblem.message}")
                 else -> Unit
             }
+            // Duration buffer (Task 7): whole seconds in the 1..86 400 s band (mirrors
+            // persistDuration).
+            when (val durationProblem = parseDurationText(set.durationText)) {
+                is DurationParse.Invalid ->
+                    invalid += InvalidBuffer(exerciseIndex, setIndex, "$label: ${durationProblem.message}")
+                else -> Unit
+            }
             // Target range: all-or-nothing, whole numbers ≥ 0, min ≤ max (mirrors persistTarget).
             val minText = set.targetMinText.trim()
             val maxText = set.targetMaxText.trim()
@@ -1368,6 +1566,22 @@ internal fun collectInvalidBuffers(state: ActiveWorkoutUiState): List<InvalidBuf
                 }
                 if (targetProblem != null) {
                     invalid += InvalidBuffer(exerciseIndex, setIndex, "$label: $targetProblem")
+                }
+            }
+            // Target DURATION range (Task 7): all-or-nothing, whole seconds within the band,
+            // min ≤ max (mirrors persistTargetDuration).
+            val durMinText = set.targetDurationMinText.trim()
+            val durMaxText = set.targetDurationMaxText.trim()
+            if (durMinText.isNotEmpty() || durMaxText.isNotEmpty()) {
+                val (min, max) = parseDurationTarget(durMinText, durMaxText)
+                if (min == null || max == null) {
+                    invalid += InvalidBuffer(
+                        exerciseIndex,
+                        setIndex,
+                        "$label: Target duration needs a whole number of seconds in both " +
+                            "boxes, within $MIN_DURATION_SECONDS..$MAX_DURATION_SECONDS, " +
+                            "minimum not above maximum",
+                    )
                 }
             }
             // RIR: whole number 0..MAX_RIR (mirrors persistRir).
@@ -1397,6 +1611,15 @@ internal fun collectInvalidBuffers(state: ActiveWorkoutUiState): List<InvalidBuf
  */
 private class PendingWeightEdit(val version: Long, val canonicalKg: Double)
 
+/** Shared throw for the flush path when a duration target buffer is malformed mid-flight. */
+private fun throwIfNullOrEmptyDurationTarget(min: Int?, max: Int?) {
+    if (min == null || max == null) {
+        throw IllegalStateException(
+            "Target duration needs a whole number of seconds in both boxes",
+        )
+    }
+}
+
 /**
  * Maps a stored set row onto its view model, seeding the text buffers from the stored values.
  * [preserved] keeps buffers the user is still typing in so a structural reload cannot swallow
@@ -1405,6 +1628,7 @@ private class PendingWeightEdit(val version: Long, val canonicalKg: Double)
 private fun SetEntry.toSetUi(
     allowsWeight: Boolean,
     showsReps: Boolean,
+    showsDuration: Boolean,
     weightLabel: String,
     weightUnit: WeightUnit,
     preserved: WorkoutSetUi?,
@@ -1413,18 +1637,27 @@ private fun SetEntry.toSetUi(
     setNumber = setNumber,
     weightText = preserved?.weightText ?: formatWeightForInput(weightKg, weightUnit),
     repsText = preserved?.repsText ?: actualReps?.toString().orEmpty(),
+    durationText = preserved?.durationText ?: actualDurationSeconds?.toString().orEmpty(),
     targetMinText = preserved?.targetMinText ?: targetRepMin?.toString().orEmpty(),
     targetMaxText = preserved?.targetMaxText ?: targetRepMax?.toString().orEmpty(),
+    targetDurationMinText =
+        preserved?.targetDurationMinText ?: targetDurationMinSeconds?.toString().orEmpty(),
+    targetDurationMaxText =
+        preserved?.targetDurationMaxText ?: targetDurationMaxSeconds?.toString().orEmpty(),
     rirText = preserved?.rirText ?: rir?.toString().orEmpty(),
     weightKg = weightKg,
     actualReps = actualReps,
     targetRepMin = targetRepMin,
     targetRepMax = targetRepMax,
+    actualDurationSeconds = actualDurationSeconds,
+    targetDurationMinSeconds = targetDurationMinSeconds,
+    targetDurationMaxSeconds = targetDurationMaxSeconds,
     rir = rir,
     isWarmup = isWarmup,
     isCompleted = isCompleted,
     allowsWeight = allowsWeight,
     showsReps = showsReps,
+    showsDuration = showsDuration,
     weightLabel = weightLabel,
     inputError = null,
 )

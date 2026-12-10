@@ -78,3 +78,20 @@ fun resolveTargetRepRange(
     }
     return exerciseDefaultMin to exerciseDefaultMax
 }
+
+/**
+ * Resolves a set's target DURATION range with the same precedence (manual/session value wins,
+ * then the exercise default) — Task 7 (plan §24A.3): the rep-range rule extended verbatim to
+ * seconds; target resolution never mixes channels.
+ */
+fun resolveTargetDurationRange(
+    overrideMin: Int?,
+    overrideMax: Int?,
+    exerciseDefaultMin: Int?,
+    exerciseDefaultMax: Int?,
+): Pair<Int?, Int?> {
+    if (overrideMin != null || overrideMax != null) {
+        return overrideMin to overrideMax
+    }
+    return exerciseDefaultMin to exerciseDefaultMax
+}

@@ -21,7 +21,8 @@ data class PreviousPerformance(
     val exerciseId: String,
     val sets: List<SetEntry>,
 ) {
-    /** Per-set history summaries in the selected display unit, e.g. "6 reps · 70 kg · target 6–8". Sets with no value at all are skipped. */
+    /** Per-set history summaries in the selected display unit, e.g. "6 reps · 70 kg · target 6–8"
+     *  or "45 s · target 30–45" for duration sets. Sets with no value at all are skipped. */
     fun setSummaries(unit: WeightUnit = WeightUnit.KG): List<String> =
         sets.mapNotNull { it.historySummary(unit) }
 }
@@ -31,18 +32,44 @@ data class PreviousPerformance(
  * (tabular numerals are applied by the UI). Returns null when the set carries no
  * displayable value at all. [unit] is the display preference (Task 6, KI-8); the stored
  * kilograms are converted for display only through the shared formatting implementation.
+ *
+ * Task 7: the record is rendered by its STORED CHANNEL — a duration set shows seconds and its
+ * duration target, never a rep count; a reps-and-duration set shows both channels that are
+ * populated. Channels are never mixed into one reading.
  */
 internal fun SetEntry.historySummary(unit: WeightUnit = WeightUnit.KG): String? {
     val weight = weightKg?.let { formatWeight(it, unit) }
+    val duration = actualDurationSeconds?.let { formatSeconds(it) }
     val reps = actualReps?.toString()
-    if (weight == null && reps == null) return null
+    if (weight == null && reps == null && duration == null) return null
     return buildString {
-        append(reps ?: "–")
-        append(" reps")
+        if (duration != null) {
+            append(duration)
+        } else {
+            append(reps ?: "–")
+            append(" reps")
+        }
         if (weight != null) append(" · $weight")
         val min = targetRepMin
         val max = targetRepMax
         if (min != null && max != null) append(" · target $min–$max")
+        val durMin = targetDurationMinSeconds
+        val durMax = targetDurationMaxSeconds
+        if (durMin != null && durMax != null) append(" · target ${formatSeconds(durMin)}–${formatSeconds(durMax)}")
         if (isWarmup) append(" · warm-up")
     }
 }
+
+/**
+ * Seconds rendered compactly: "38 s" below a minute, "1:05" at or above it (m:ss) —
+ * display formatting only; the stored and entered canonical value is always plain seconds
+ * (Task 7, plan §24A.6).
+ */
+internal fun formatSeconds(seconds: Int): String =
+    if (seconds < 60) {
+        "$seconds s"
+    } else {
+        val minutes = seconds / 60
+        val rest = seconds % 60
+        "$minutes:${rest.toString().padStart(2, '0')}"
+    }

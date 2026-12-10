@@ -27,5 +27,8 @@ data class RoutineExercise(
     val targetSets: Int,
     val defaultRepMin: Int?,
     val defaultRepMax: Int?,
+    /** Routine-slot target duration defaults (seconds; Task 7, plan §24A.3). */
+    val defaultDurationMinSeconds: Int? = null,
+    val defaultDurationMaxSeconds: Int? = null,
     val defaultRestSeconds: Int?,
 )

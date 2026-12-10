@@ -7,8 +7,13 @@ import com.liftlog.app.LiftLogApp
 import com.liftlog.app.domain.model.Exercise
 import com.liftlog.app.domain.model.ExerciseCategory
 import com.liftlog.app.domain.model.ExerciseType
+import com.liftlog.app.domain.model.LoadMode
+import com.liftlog.app.domain.model.MeasurementMode
 import com.liftlog.app.domain.model.WeightConvention
-import com.liftlog.app.ui.components.allowsExternalLoad
+import com.liftlog.app.domain.model.legacyExerciseTypeAlias
+import com.liftlog.app.domain.model.tracksWeightConvention
+import com.liftlog.app.ui.workout.MAX_DURATION_SECONDS
+import com.liftlog.app.ui.workout.MIN_DURATION_SECONDS
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -24,13 +29,24 @@ data class ExerciseEditorUiState(
     val name: String = "",
     val category: ExerciseCategory = ExerciseCategory.OTHER,
     val equipment: String = "",
+    /**
+     * DEPRECATED legacy classification — shown read-only. For exercises saved through the new
+     * model it is the deterministic frozen alias derived from [loadMode] (Task 7, plan §24A.3).
+     */
     val exerciseType: ExerciseType = ExerciseType.WEIGHTED,
+    /** Authoritative load handling (Task 7). */
+    val loadMode: LoadMode = LoadMode.EXTERNAL_WEIGHT,
+    /** What the exercise measures per set (Task 7). */
+    val measurementMode: MeasurementMode = MeasurementMode.REPS,
     val weightConvention: WeightConvention = WeightConvention.COMBINED_TOTAL,
     val defaultRepMinText: String = "",
     val defaultRepMaxText: String = "",
+    val defaultDurationMinText: String = "",
+    val defaultDurationMaxText: String = "",
     val isArchived: Boolean = false,
     val nameError: String? = null,
     val repRangeError: String? = null,
+    val durationRangeError: String? = null,
     val isSaving: Boolean = false,
     /** Persistent load failure (ErrorState + retry). */
     val errorMessage: String? = null,
@@ -41,11 +57,16 @@ data class ExerciseEditorUiState(
 )
 
 /**
- * Exercise editor ViewModel (plan §6.2): custom exercises are fully editable; built-in
- * exercises allow rename + archive only (their type/category/convention are catalog-owned
- * and frozen — ARCHITECTURE.md §5.5). Exercises are archive-only; there is no delete.
- * Type/convention consistency is validated here for the UI and re-checked by the
- * repository validation boundary on every save.
+ * Exercise editor ViewModel (plan §6.2, Task 7 §24A): custom exercises are fully editable;
+ * built-in exercises allow rename + archive only (their configuration is catalog-owned and
+ * frozen — ARCHITECTURE.md §5.5, D-T7-4). Exercises are archive-only; there is no delete.
+ *
+ * Task 7: the authoritative configuration is the three independent dimensions — [LoadMode],
+ * [MeasurementMode], and [WeightConvention] — chosen independently (a weighted TIMED exercise
+ * is therefore representable as a custom exercise). `exerciseType` is the deprecated legacy
+ * classification: read-only, and written as the deterministic frozen alias of the load mode
+ * so legacy readers stay populated. Load-mode/convention consistency is validated here for the
+ * UI and re-checked by the repository validation boundary on every save.
  */
 class ExerciseEditorViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -75,9 +96,15 @@ class ExerciseEditorViewModel(application: Application) : AndroidViewModel(appli
                             category = exercise.category,
                             equipment = exercise.equipment.orEmpty(),
                             exerciseType = exercise.exerciseType,
+                            loadMode = exercise.loadMode,
+                            measurementMode = exercise.measurementMode,
                             weightConvention = exercise.weightConvention,
                             defaultRepMinText = exercise.defaultRepMin?.toString().orEmpty(),
                             defaultRepMaxText = exercise.defaultRepMax?.toString().orEmpty(),
+                            defaultDurationMinText =
+                                exercise.defaultDurationMinSeconds?.toString().orEmpty(),
+                            defaultDurationMaxText =
+                                exercise.defaultDurationMaxSeconds?.toString().orEmpty(),
                             isArchived = exercise.isArchived,
                         )
                     }
@@ -103,12 +130,15 @@ class ExerciseEditorViewModel(application: Application) : AndroidViewModel(appli
     }
 
     /**
-     * Switching type keeps the convention consistent: loaded types default to COMBINED_TOTAL
-     * when the previous convention was NONE; non-loaded types force NONE (validation rule).
+     * Task 7: switching the LOAD mode keeps the convention consistent: loaded modes default to
+     * COMBINED_TOTAL when the previous convention was NONE; BODYWEIGHT_ONLY/NO_EXTERNAL_LOAD
+     * force NONE (validation rule, plan §24A.3). The measurement mode is an INDEPENDENT choice
+     * — changing load never changes it and vice versa (a weighted timed exercise is
+     * representable).
      */
-    fun onExerciseTypeChange(value: ExerciseType) {
+    fun onLoadModeChange(value: LoadMode) {
         _state.update { state ->
-            val convention = if (value.allowsExternalLoad()) {
+            val convention = if (value.tracksWeightConvention) {
                 if (state.weightConvention == WeightConvention.NONE) {
                     WeightConvention.COMBINED_TOTAL
                 } else {
@@ -117,8 +147,12 @@ class ExerciseEditorViewModel(application: Application) : AndroidViewModel(appli
             } else {
                 WeightConvention.NONE
             }
-            state.copy(exerciseType = value, weightConvention = convention)
+            state.copy(loadMode = value, weightConvention = convention)
         }
+    }
+
+    fun onMeasurementModeChange(value: MeasurementMode) {
+        _state.update { it.copy(measurementMode = value) }
     }
 
     fun onWeightConventionChange(value: WeightConvention) {
@@ -131,6 +165,14 @@ class ExerciseEditorViewModel(application: Application) : AndroidViewModel(appli
 
     fun onRepMaxChange(value: String) {
         _state.update { it.copy(defaultRepMaxText = value, repRangeError = null) }
+    }
+
+    fun onDurationMinChange(value: String) {
+        _state.update { it.copy(defaultDurationMinText = value, durationRangeError = null) }
+    }
+
+    fun onDurationMaxChange(value: String) {
+        _state.update { it.copy(defaultDurationMaxText = value, durationRangeError = null) }
     }
 
     fun onArchivedChange(value: Boolean) {
@@ -167,6 +209,27 @@ class ExerciseEditorViewModel(application: Application) : AndroidViewModel(appli
                 _state.update { it.copy(repRangeError = error) }
                 return
             }
+            // Duration-range rules (Task 7): same all-or-nothing shape, with the
+            // 1..86 400 s engineering band (repository validation boundary).
+            val durMinText = snapshot.defaultDurationMinText.trim()
+            val durMaxText = snapshot.defaultDurationMaxText.trim()
+            val durMin = durMinText.toIntOrNull()
+            val durMax = durMaxText.toIntOrNull()
+            val durationError = when {
+                durMinText.isEmpty() && durMaxText.isEmpty() -> null
+                durMinText.isEmpty() || durMaxText.isEmpty() ->
+                    "Enter both bounds or leave both empty"
+                durMin == null || durMax == null -> "Whole seconds only"
+                durMin !in MIN_DURATION_SECONDS..MAX_DURATION_SECONDS ||
+                    durMax !in MIN_DURATION_SECONDS..MAX_DURATION_SECONDS ->
+                    "Duration must be within $MIN_DURATION_SECONDS..$MAX_DURATION_SECONDS seconds"
+                durMin > durMax -> "Minimum must not exceed maximum"
+                else -> null
+            }
+            if (durationError != null) {
+                _state.update { it.copy(durationRangeError = durationError) }
+                return
+            }
         }
         viewModelScope.launch {
             _state.update { it.copy(isSaving = true, errorMessage = null, message = null) }
@@ -179,10 +242,16 @@ class ExerciseEditorViewModel(application: Application) : AndroidViewModel(appli
                         name = snapshot.name.trim(),
                         category = snapshot.category,
                         equipment = snapshot.equipment.trim().ifBlank { null },
-                        exerciseType = snapshot.exerciseType,
+                        // Deprecated legacy classification: the deterministic frozen alias of
+                        // the load mode — never authoritative (plan §24A.3).
+                        exerciseType = snapshot.loadMode.legacyExerciseTypeAlias,
+                        loadMode = snapshot.loadMode,
+                        measurementMode = snapshot.measurementMode,
                         weightConvention = snapshot.weightConvention,
                         defaultRepMin = parseRep(snapshot.defaultRepMinText),
                         defaultRepMax = parseRep(snapshot.defaultRepMaxText),
+                        defaultDurationMinSeconds = parseRep(snapshot.defaultDurationMinText),
+                        defaultDurationMaxSeconds = parseRep(snapshot.defaultDurationMaxText),
                         isCustom = true,
                         isArchived = snapshot.isArchived,
                         createdAt = 0L,
@@ -190,7 +259,7 @@ class ExerciseEditorViewModel(application: Application) : AndroidViewModel(appli
                     )
 
                     snapshot.isBuiltIn -> existing.copy(
-                        // Built-in management rules: rename + archive only.
+                        // Built-in management rules: rename + archive only (D-T7-4).
                         name = snapshot.name.trim(),
                         isArchived = snapshot.isArchived,
                     )
@@ -199,10 +268,14 @@ class ExerciseEditorViewModel(application: Application) : AndroidViewModel(appli
                         name = snapshot.name.trim(),
                         category = snapshot.category,
                         equipment = snapshot.equipment.trim().ifBlank { null },
-                        exerciseType = snapshot.exerciseType,
+                        exerciseType = snapshot.loadMode.legacyExerciseTypeAlias,
+                        loadMode = snapshot.loadMode,
+                        measurementMode = snapshot.measurementMode,
                         weightConvention = snapshot.weightConvention,
                         defaultRepMin = parseRep(snapshot.defaultRepMinText),
                         defaultRepMax = parseRep(snapshot.defaultRepMaxText),
+                        defaultDurationMinSeconds = parseRep(snapshot.defaultDurationMinText),
+                        defaultDurationMaxSeconds = parseRep(snapshot.defaultDurationMaxText),
                         isArchived = snapshot.isArchived,
                     )
                 }

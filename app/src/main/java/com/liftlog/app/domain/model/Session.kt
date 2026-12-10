@@ -24,6 +24,13 @@ data class WorkoutSession(
  * One exercise inside a [WorkoutSession]. Copied from the routine (or added ad hoc) at
  * session start; runtime changes touch session rows only, never the source routine
  * (plan §7.1, ARCHITECTURE.md §5.2).
+ *
+ * The three configuration fields are IMMUTABLE SNAPSHOTS copied from the library exercise when
+ * the session exercise is created and never updated afterwards (Task 7, plan §24A.5 — approved
+ * D-T7-1): together they govern every set of this session exercise for the row's lifetime —
+ * set validation (new and historical), external-weight permission, weight interpretation,
+ * resumed sessions, and historical configuration display. Later exercise-library edits apply
+ * only to newly created session exercises.
  */
 data class SessionExercise(
     val sessionExerciseId: String,
@@ -31,6 +38,12 @@ data class SessionExercise(
     val exerciseId: String,
     val exerciseOrder: Int,
     val notes: String?,
+    /** Frozen measurement snapshot (governs per-set channel rules). */
+    val measurementMode: MeasurementMode = MeasurementMode.REPS,
+    /** Frozen load snapshot (governs external-weight permission). */
+    val loadMode: LoadMode = LoadMode.NO_EXTERNAL_LOAD,
+    /** Frozen weight-convention snapshot (governs weight interpretation). */
+    val weightConvention: WeightConvention = WeightConvention.NONE,
 )
 
 /**
@@ -49,6 +62,14 @@ data class SetEntry(
     val actualReps: Int?,
     val targetRepMin: Int?,
     val targetRepMax: Int?,
+    /**
+     * Actual duration in seconds — a first-class measurement, never a rep count in disguise
+     * (Task 7, plan §24A.3). Null for repetition sets; 1..86 400 s when present.
+     */
+    val actualDurationSeconds: Int? = null,
+    /** Copied at set creation like the rep targets (Task 7, plan §24A.3). */
+    val targetDurationMinSeconds: Int? = null,
+    val targetDurationMaxSeconds: Int? = null,
     val isWarmup: Boolean,
     val isCompleted: Boolean,
     val rir: Int?,

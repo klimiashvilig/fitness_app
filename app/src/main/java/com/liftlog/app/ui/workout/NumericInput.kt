@@ -40,6 +40,47 @@ internal sealed interface IntParse {
 }
 
 /**
+ * Duration field result (Task 7). Entry is always PLAIN INTEGER SECONDS — the canonical
+ * stored value is never ambiguous; `m:ss` is display formatting only (plan §24A.6).
+ * Valid values are inside the 1..86 400 s engineering band ([MIN_DURATION_SECONDS]..
+ * [MAX_DURATION_SECONDS]) — 0 and absurd values are rejected at the write boundary.
+ */
+internal sealed interface DurationParse {
+    data class Valid(val value: Int) : DurationParse
+
+    /** The field was cleared on purpose — the stored duration becomes null. */
+    data object Empty : DurationParse
+
+    /** Unparseable or out of band so far; the stored value stays untouched. */
+    data class Invalid(val message: String) : DurationParse
+}
+
+/** Duration target-range bounds live in the same 1..86 400 s band as actual durations. */
+internal const val MIN_DURATION_SECONDS = 1
+internal const val MAX_DURATION_SECONDS = 86_400
+
+/** Duration stepper increment (plan §24A.6 proposes ±5 s; D-T7-3: no stopwatch). */
+internal const val DURATION_STEP = 5
+
+/**
+ * Duration (seconds) field: whole numbers within the sanity band. Empty is valid (commits
+ * null); anything else that does not parse to a whole number inside the band blocks the
+ * write exactly like the other numeric fields (Task 7, plan §24A.5).
+ */
+internal fun parseDurationText(text: String): DurationParse {
+    val trimmed = text.trim()
+    if (trimmed.isEmpty()) return DurationParse.Empty
+    val value = trimmed.toIntOrNull()
+        ?: return DurationParse.Invalid("Duration must be a whole number of seconds")
+    if (value !in MIN_DURATION_SECONDS..MAX_DURATION_SECONDS) {
+        return DurationParse.Invalid(
+            "Duration must be within $MIN_DURATION_SECONDS..$MAX_DURATION_SECONDS seconds",
+        )
+    }
+    return DurationParse.Valid(value)
+}
+
+/**
  * Weight field in the user's display unit (Task 6, KI-8): decimals allowed, non-negative
  * (§5.1). [WeightParse.Valid.value] is a DISPLAY-unit value; persistence converts it with
  * [canonicalWeightValue]. Validation messages carry the selected unit's label.

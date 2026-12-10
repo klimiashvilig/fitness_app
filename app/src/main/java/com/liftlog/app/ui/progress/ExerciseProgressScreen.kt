@@ -31,7 +31,7 @@ import com.liftlog.app.domain.analytics.ChartPoint
 import com.liftlog.app.domain.analytics.ExerciseChart
 import com.liftlog.app.domain.analytics.RepRangeBucket
 import com.liftlog.app.domain.model.Exercise
-import com.liftlog.app.domain.model.ExerciseType
+import com.liftlog.app.domain.model.LoadMode
 import com.liftlog.app.domain.model.WeightConvention
 import com.liftlog.app.domain.model.WeightUnit
 import com.liftlog.app.domain.model.displayWeightValue
@@ -391,9 +391,13 @@ internal fun tooltipForPoint(
     }
 }
 
-/** Honest note on what the plotted value means for the exercise's type/convention (§8.1). */
+/**
+ * Honest note on what the plotted value means for the exercise's load handling/convention
+ * (§8.1). Task 7: keyed on the AUTHORITATIVE `loadMode`, never on the deprecated legacy
+ * `exerciseType` classification.
+ */
 internal fun plottedValueNote(exercise: Exercise): String = when {
-    exercise.exerciseType == ExerciseType.BODYWEIGHT_PLUS_LOAD ->
+    exercise.loadMode == LoadMode.BODYWEIGHT_PLUS_LOAD ->
         "Plotted value = the ADDED external load you logged (bodyweight is not added)."
     exercise.weightConvention == WeightConvention.PER_ITEM ->
         "Plotted value = weight per item (one dumbbell), as logged."

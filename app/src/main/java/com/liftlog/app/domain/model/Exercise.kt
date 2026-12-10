@@ -15,10 +15,23 @@ data class Exercise(
     val name: String,
     val category: ExerciseCategory,
     val equipment: String?,
+    /**
+     * DEPRECATED legacy classification (Task 7, plan §24A.3): retained for legacy readers and
+     * never rewritten. For exercises saved through the new model it is the deterministic
+     * frozen legacy alias derived from [loadMode]; validation, UI behavior, and analytics use
+     * [measurementMode] + [loadMode] + [weightConvention] only.
+     */
     val exerciseType: ExerciseType,
+    /** Authoritative load handling (Task 7, plan §24A.3). */
+    val loadMode: LoadMode,
+    /** What the exercise measures per set (Task 7, plan §24A.3). */
+    val measurementMode: MeasurementMode,
     val weightConvention: WeightConvention,
     val defaultRepMin: Int?,
     val defaultRepMax: Int?,
+    /** Exercise-level target duration defaults (seconds; Task 7, plan §24A.3), nullable. */
+    val defaultDurationMinSeconds: Int? = null,
+    val defaultDurationMaxSeconds: Int? = null,
     val isCustom: Boolean,
     val isArchived: Boolean,
     val createdAt: Long,

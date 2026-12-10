@@ -5,6 +5,9 @@ import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import com.liftlog.app.domain.model.LoadMode
+import com.liftlog.app.domain.model.MeasurementMode
+import com.liftlog.app.domain.model.WeightConvention
 
 /**
  * Room entity for the `session_exercises` table (ARCHITECTURE.md §5.2/§5.3).
@@ -50,4 +53,19 @@ data class SessionExerciseEntity(
 
     @ColumnInfo(name = "notes")
     val notes: String?,
+
+    /**
+     * IMMUTABLE configuration snapshots (Task 7, plan §24A.5): copied from the library
+     * exercise when this row is created and NEVER updated by later exercise-library edits.
+     * They govern validation of new and historical sets, external-weight permission, weight
+     * interpretation, resumed sessions, and historical configuration display.
+     */
+    @ColumnInfo(name = "measurement_mode")
+    val measurementMode: MeasurementMode,
+
+    @ColumnInfo(name = "load_mode")
+    val loadMode: LoadMode,
+
+    @ColumnInfo(name = "weight_convention")
+    val weightConvention: WeightConvention,
 )

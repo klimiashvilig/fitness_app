@@ -3,8 +3,11 @@ package com.liftlog.app.ui.components
 import com.liftlog.app.domain.model.Exercise
 import com.liftlog.app.domain.model.ExerciseCategory
 import com.liftlog.app.domain.model.ExerciseType
+import com.liftlog.app.domain.model.LoadMode
+import com.liftlog.app.domain.model.MeasurementMode
 import com.liftlog.app.domain.model.WeightConvention
 import com.liftlog.app.domain.model.WeightUnit
+import com.liftlog.app.domain.model.allowsExternalWeight
 import com.liftlog.app.domain.model.weightUnitLabel
 
 /**
@@ -49,32 +52,57 @@ internal fun WeightConvention.displayLabel(): String = when (this) {
 internal fun ExerciseType.allowsExternalLoad(): Boolean =
     this == ExerciseType.WEIGHTED || this == ExerciseType.BODYWEIGHT_PLUS_LOAD
 
-// ---- set-logging semantics (Task 4, plan §7.2) ----
+// ---- Task 7 dimensions (plan §24A.3): the authoritative configuration ----
+
+internal fun LoadMode.displayLabel(): String = when (this) {
+    LoadMode.EXTERNAL_WEIGHT -> "External weight"
+    LoadMode.BODYWEIGHT_PLUS_LOAD -> "Bodyweight + load"
+    LoadMode.BODYWEIGHT_ONLY -> "Bodyweight only"
+    LoadMode.NO_EXTERNAL_LOAD -> "No external load"
+}
+
+internal fun LoadMode.descriptionLabel(): String = when (this) {
+    LoadMode.EXTERNAL_WEIGHT -> "Logged load is the primary metric (barbell, machine, cable, dumbbell)."
+    LoadMode.BODYWEIGHT_PLUS_LOAD ->
+        "Bodyweight movement plus optional external load, e.g. weighted pull-ups."
+    LoadMode.BODYWEIGHT_ONLY -> "Bodyweight movement; no external load is logged."
+    LoadMode.NO_EXTERNAL_LOAD -> "No external load is recorded for this exercise."
+}
+
+internal fun MeasurementMode.displayLabel(): String = when (this) {
+    MeasurementMode.REPS -> "Repetitions"
+    MeasurementMode.DURATION -> "Duration (seconds)"
+    MeasurementMode.REPS_AND_DURATION -> "Reps and duration"
+}
+
+internal fun MeasurementMode.descriptionLabel(): String = when (this) {
+    MeasurementMode.REPS -> "Sets are counted in repetitions."
+    MeasurementMode.DURATION -> "Sets are timed — actual duration in seconds per set."
+    MeasurementMode.REPS_AND_DURATION ->
+        "Each set records reps, duration, or both."
+}
+
+/** Whether a load mode's sets may record an external weight (mirrors the validation boundary). */
+internal fun LoadMode.allowsWeightInput(): Boolean = allowsExternalWeight
 
 /**
- * Whether the active-workout set row shows a weight input. Only loaded types do: a
- * bodyweight-only, reps-only, or timed exercise has no external load to record, so no irrelevant
- * weight field is shown.
+ * Explicit weight label for the set row, derived from the SESSION-EXERCISE SNAPSHOTS (Task 7,
+ * plan §24A.5), so the dumbbell convention is never ambiguous while training and a later
+ * exercise-library edit can never change how an existing session's weights are labelled.
+ * Bodyweight-plus-load means *additional* external load on top of bodyweight, not total system
+ * load. The unit label reflects the user's kg/lb preference (Task 6, KI-8) — the stored value
+ * stays canonical kilograms.
  */
-internal fun ExerciseType.allowsWeightInput(): Boolean = allowsExternalLoad()
-
-/** Whether the set row shows a repetition input. Timed exercises log duration, not reps. */
-internal fun ExerciseType.showsRepsInput(): Boolean = this != ExerciseType.TIMED
-
-internal fun Exercise.isTimedExercise(): Boolean = exerciseType == ExerciseType.TIMED
-
-/**
- * Explicit weight label for the set row, so the dumbbell convention is never ambiguous while
- * training (plan §6.2: "do not mix conventions"). Bodyweight-plus-load means *additional*
- * external load on top of bodyweight, not total system load. The unit label reflects the
- * user's kg/lb preference (Task 6, KI-8) — the stored value stays canonical kilograms.
- */
-internal fun Exercise.weightInputLabel(unit: WeightUnit = WeightUnit.KG): String {
+internal fun weightInputLabelFor(
+    loadMode: LoadMode,
+    convention: WeightConvention,
+    unit: WeightUnit = WeightUnit.KG,
+): String {
     val unitLabel = weightUnitLabel(unit)
     return when {
-        exerciseType == ExerciseType.BODYWEIGHT_PLUS_LOAD -> "Added load ($unitLabel)"
-        weightConvention == WeightConvention.PER_ITEM -> "Weight per item ($unitLabel)"
-        weightConvention == WeightConvention.COMBINED_TOTAL -> "Total load ($unitLabel)"
+        loadMode == LoadMode.BODYWEIGHT_PLUS_LOAD -> "Added load ($unitLabel)"
+        convention == WeightConvention.PER_ITEM -> "Weight per item ($unitLabel)"
+        convention == WeightConvention.COMBINED_TOTAL -> "Total load ($unitLabel)"
         else -> "Weight ($unitLabel)"
     }
 }

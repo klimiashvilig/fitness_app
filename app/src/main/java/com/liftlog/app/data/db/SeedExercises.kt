@@ -4,6 +4,8 @@ import com.liftlog.app.data.db.entity.ExerciseEntity
 import com.liftlog.app.domain.model.ExerciseCategory
 import com.liftlog.app.domain.model.ExerciseType
 import com.liftlog.app.domain.model.WeightConvention
+import com.liftlog.app.domain.model.legacyLoadMode
+import com.liftlog.app.domain.model.legacyMeasurementMode
 
 /**
  * The frozen predefined exercise catalog (plan §6.1, ARCHITECTURE.md §5.5 — "final list
@@ -29,11 +31,13 @@ import com.liftlog.app.domain.model.WeightConvention
  *   metadata on every device (deterministic backups/merges).
  *
  * Type/convention rules (enforced by [com.liftlog.app.data.repo.Validation] and asserted by
- * SeedCatalogTest): WEIGHTED and BODYWEIGHT_PLUS_LOAD use PER_ITEM or COMBINED_TOTAL;
- * BODYWEIGHT_ONLY, REP_ONLY, and TIMED use NONE. TIMED rows exist only as catalog data
- * (duration-based exercises such as planks and cardio machines); Task 3 does not offer TIMED
- * as a selectable type for custom exercises — timed-exercise support is a later enhancement
- * (plan §6.2 item 4).
+ * SeedCatalogTest): load modes EXTERNAL_WEIGHT and BODYWEIGHT_PLUS_LOAD use PER_ITEM or
+ * COMBINED_TOTAL; BODYWEIGHT_ONLY and NO_EXTERNAL_LOAD use NONE. TIMED rows exist only as
+ * catalog data (duration-based exercises such as planks and cardio machines) — since Task 7
+ * they are value-loggable as `DURATION` measurement mode through the same legacy mapping the
+ * v1 → v2 migration applies; a seeded row's [ExerciseEntity.measurementMode] / [ExerciseEntity.loadMode]
+ * are derived from its legacy type via the approved plan §24A.3 mapping so a fresh install and
+ * a migrated database agree row-for-row.
  */
 object SeedExercises {
 
@@ -124,6 +128,11 @@ object SeedExercises {
         equipment = equipment,
         exerciseType = exerciseType,
         weightConvention = weightConvention,
+        // Task 7: derive the authoritative configuration from the legacy type with the
+        // approved §24A.3 mapping — identical to the migration backfill, so seeded rows and
+        // migrated rows agree row-for-row.
+        measurementMode = exerciseType.legacyMeasurementMode,
+        loadMode = exerciseType.legacyLoadMode,
         // Exercise-level target ranges stay unspecified in the catalog; routines and sets
         // define targets (plan §6.3/§7.2). Users may set them on custom exercises.
         defaultRepMin = null,

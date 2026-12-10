@@ -1,4 +1,6 @@
 package com.liftlog.app.data.db
+import com.liftlog.app.domain.model.LoadMode
+import com.liftlog.app.domain.model.MeasurementMode
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.liftlog.app.data.repo.RoomBodyweightRepository
@@ -70,6 +72,8 @@ class RoomCrudTest {
                 category = ExerciseCategory.BACK,
                 equipment = "Cable",
                 exerciseType = ExerciseType.WEIGHTED,
+                loadMode = LoadMode.EXTERNAL_WEIGHT,
+                measurementMode = MeasurementMode.REPS,
                 weightConvention = WeightConvention.COMBINED_TOTAL,
                 defaultRepMin = 8,
                 defaultRepMax = 12,
@@ -112,8 +116,8 @@ class RoomCrudTest {
         routineRepository.replaceRoutineExercises(
             routine.routineId,
             listOf(
-                RoutineExercise("", routine.routineId, exercise.exerciseId, 1, 3, 6, 8, 90),
-                RoutineExercise("", routine.routineId, exercise.exerciseId, 2, 3, 8, 10, null),
+                RoutineExercise("", routine.routineId, exercise.exerciseId, 1, 3, 6, 8, null, null, 90),
+                RoutineExercise("", routine.routineId, exercise.exerciseId, 2, 3, 8, 10, null, null, null),
             ),
         )
         var slots = routineRepository.getRoutineExercises(routine.routineId)
@@ -124,7 +128,7 @@ class RoomCrudTest {
         // Replace keeps the transaction atomic (see RoomRelationshipsTest for rollback).
         routineRepository.replaceRoutineExercises(
             routine.routineId,
-            listOf(RoutineExercise("", routine.routineId, exercise.exerciseId, 1, 5, null, null, null)),
+            listOf(RoutineExercise("", routine.routineId, exercise.exerciseId, 1, 5, null, null, null, null, null)),
         )
         assertEquals(1, routineRepository.getRoutineExercises(routine.routineId).size)
 
@@ -228,6 +232,8 @@ class RoomCrudTest {
         val exercise = exerciseRepository.saveExercise(
             sampleExercise("Plank").copy(
                 exerciseType = ExerciseType.TIMED,
+                loadMode = LoadMode.NO_EXTERNAL_LOAD,
+                measurementMode = MeasurementMode.DURATION,
                 weightConvention = WeightConvention.NONE,
                 category = ExerciseCategory.CORE,
             ),
@@ -280,6 +286,8 @@ class RoomCrudTest {
         category = ExerciseCategory.LEGS,
         equipment = null,
         exerciseType = ExerciseType.WEIGHTED,
+        loadMode = LoadMode.EXTERNAL_WEIGHT,
+        measurementMode = MeasurementMode.REPS,
         weightConvention = WeightConvention.COMBINED_TOTAL,
         defaultRepMin = null,
         defaultRepMax = null,

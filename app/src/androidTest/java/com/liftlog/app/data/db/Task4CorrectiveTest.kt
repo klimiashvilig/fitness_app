@@ -1,4 +1,6 @@
 package com.liftlog.app.data.db
+import com.liftlog.app.domain.model.LoadMode
+import com.liftlog.app.domain.model.MeasurementMode
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.liftlog.app.data.repo.ActiveSessionConflictException
@@ -357,6 +359,8 @@ class Task4CorrectiveTest {
             category = ExerciseCategory.CHEST,
             equipment = null,
             exerciseType = ExerciseType.WEIGHTED,
+            loadMode = LoadMode.EXTERNAL_WEIGHT,
+            measurementMode = MeasurementMode.REPS,
             weightConvention = WeightConvention.COMBINED_TOTAL,
             defaultRepMin = null,
             defaultRepMax = null,
@@ -374,6 +378,6 @@ class Task4CorrectiveTest {
         max: Int?,
     ): WorkoutRoutine = routineRepository.createRoutineWithExercises(
         WorkoutRoutine("", "Corrective routine $exerciseId", null, 0L, 0L),
-        listOf(RoutineExercise("", "", exerciseId, 1, targetSets, min, max, null)),
+        listOf(RoutineExercise("", "", exerciseId, 1, targetSets, min, max, null, null, null)),
     )
 }

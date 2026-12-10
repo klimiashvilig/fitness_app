@@ -202,8 +202,11 @@ fun ActiveWorkoutScreen(
                 onWeightCommit = viewModel::commitWeight,
                 onRepsText = viewModel::onRepsTextChange,
                 onRepsCommit = viewModel::commitReps,
+                onDurationText = viewModel::onDurationTextChange,
+                onDurationCommit = viewModel::commitDuration,
                 onAdjustWeight = viewModel::adjustWeight,
                 onAdjustReps = viewModel::adjustReps,
+                onAdjustDuration = viewModel::adjustDuration,
                 onToggleWarmup = viewModel::toggleWarmup,
                 onToggleComplete = viewModel::toggleComplete,
                 onPrefill = viewModel::prefillFromPrevious,
@@ -242,6 +245,10 @@ fun ActiveWorkoutScreen(
                 onTargetChange = { min, max ->
                     viewModel.onTargetTextChange(exerciseIndex, setIndex, min, max)
                     viewModel.commitTarget(exerciseIndex, setIndex)
+                },
+                onTargetDurationChange = { min, max ->
+                    viewModel.onTargetDurationTextChange(exerciseIndex, setIndex, min, max)
+                    viewModel.commitTargetDuration(exerciseIndex, setIndex)
                 },
                 onRirChange = { rir ->
                     viewModel.onRirTextChange(exerciseIndex, setIndex, rir)
@@ -290,7 +297,8 @@ fun ActiveWorkoutScreen(
         val set = state.exercises.getOrNull(exerciseIndex)?.sets?.getOrNull(setIndex)
         if (set != null) {
             val hasData = set.weightKg != null || set.actualReps != null ||
-                set.rir != null || set.isCompleted || set.isWarmup
+                set.actualDurationSeconds != null || set.rir != null ||
+                set.isCompleted || set.isWarmup
             AlertDialog(
                 onDismissRequest = { removeSetIndex = null },
                 title = { Text("Remove set ${set.setNumber}?") },
@@ -337,8 +345,11 @@ private fun ActiveWorkoutList(
     onWeightCommit: (Int, Int) -> Unit,
     onRepsText: (Int, Int, String) -> Unit,
     onRepsCommit: (Int, Int) -> Unit,
+    onDurationText: (Int, Int, String) -> Unit,
+    onDurationCommit: (Int, Int) -> Unit,
     onAdjustWeight: (Int, Int, Double) -> Unit,
     onAdjustReps: (Int, Int, Int) -> Unit,
+    onAdjustDuration: (Int, Int, Int) -> Unit,
     onToggleWarmup: (Int, Int, Boolean) -> Unit,
     onToggleComplete: (Int, Int, Boolean) -> Unit,
     onPrefill: (Int) -> Unit,
@@ -410,8 +421,11 @@ private fun ActiveWorkoutList(
                     onWeightCommit = { setIndex -> onWeightCommit(index, setIndex) },
                     onRepsText = { setIndex, value -> onRepsText(index, setIndex, value) },
                     onRepsCommit = { setIndex -> onRepsCommit(index, setIndex) },
+                    onDurationText = { setIndex, value -> onDurationText(index, setIndex, value) },
+                    onDurationCommit = { setIndex -> onDurationCommit(index, setIndex) },
                     onAdjustWeight = { setIndex, delta -> onAdjustWeight(index, setIndex, delta) },
                     onAdjustReps = { setIndex, delta -> onAdjustReps(index, setIndex, delta) },
+                    onAdjustDuration = { setIndex, delta -> onAdjustDuration(index, setIndex, delta) },
                     onToggleWarmup = { setIndex, value -> onToggleWarmup(index, setIndex, value) },
                     onToggleComplete = { setIndex, value -> onToggleComplete(index, setIndex, value) },
                     onPrefill = { onPrefill(index) },
@@ -513,8 +527,11 @@ private fun ExerciseBlock(
     onWeightCommit: (Int) -> Unit,
     onRepsText: (Int, String) -> Unit,
     onRepsCommit: (Int) -> Unit,
+    onDurationText: (Int, String) -> Unit,
+    onDurationCommit: (Int) -> Unit,
     onAdjustWeight: (Int, Double) -> Unit,
     onAdjustReps: (Int, Int) -> Unit,
+    onAdjustDuration: (Int, Int) -> Unit,
     onToggleWarmup: (Int, Boolean) -> Unit,
     onToggleComplete: (Int, Boolean) -> Unit,
     onPrefill: () -> Unit,
@@ -614,14 +631,8 @@ private fun ExerciseBlock(
             }
         }
 
-        if (exercise.isTimed) {
-            Text(
-                text = "Timed exercises are not logged with reps yet (plan §6.2) — mark the set " +
-                    "complete once you have held it.",
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.textSecondary,
-            )
-        }
+        // Task 7: timed sets log their actual duration in seconds — the KI-9 "not logged with
+        // reps yet" note is gone; the duration input below is the logging surface.
 
         if (expanded) {
             exercise.sets.forEachIndexed { setIndex, set ->
@@ -638,8 +649,11 @@ private fun ExerciseBlock(
                     onWeightCommit = { onWeightCommit(setIndex) },
                     onRepsText = { value -> onRepsText(setIndex, value) },
                     onRepsCommit = { onRepsCommit(setIndex) },
+                    onDurationText = { value -> onDurationText(setIndex, value) },
+                    onDurationCommit = { onDurationCommit(setIndex) },
                     onAdjustWeight = { delta -> onAdjustWeight(setIndex, delta) },
                     onAdjustReps = { delta -> onAdjustReps(setIndex, delta) },
+                    onAdjustDuration = { delta -> onAdjustDuration(setIndex, delta) },
                     onToggleWarmup = { value -> onToggleWarmup(setIndex, value) },
                     onToggleComplete = { value -> onToggleComplete(setIndex, value) },
                     focusManager = focusManager,
@@ -676,10 +690,14 @@ private fun ExerciseBlock(
 
 /**
  * One independent set (plan §7.2). Row 1: explicit completion control, set number, warm-up flag,
- * reordering, and the details sheet. Row 2: weight and reps with ± steppers plus direct entry —
- * target range and RIR live in the details sheet to keep this row scannable between sets.
+ * reordering, and the details sheet. Row 2: weight, reps, and — for duration-capable sets
+ * (Task 7) — duration in seconds, each with ± steppers plus direct entry; target ranges and
+ * RIR live in the details sheet to keep this row scannable between sets.
  *
  * Entering values never completes a set: only [onToggleComplete] changes completion state.
+ * For REPS_AND_DURATION sets both channels are offered and each may be left empty — a set
+ * records reps, duration, or both (the channels are inferred from what is populated; the
+ * caption says so explicitly so no field is misleading).
  */
 @Composable
 private fun SetRow(
@@ -695,8 +713,11 @@ private fun SetRow(
     onWeightCommit: () -> Unit,
     onRepsText: (String) -> Unit,
     onRepsCommit: () -> Unit,
+    onDurationText: (String) -> Unit,
+    onDurationCommit: () -> Unit,
     onAdjustWeight: (Double) -> Unit,
     onAdjustReps: (Int) -> Unit,
+    onAdjustDuration: (Int) -> Unit,
     onToggleWarmup: (Boolean) -> Unit,
     onToggleComplete: (Boolean) -> Unit,
     focusManager: FocusManager,
@@ -805,6 +826,38 @@ private fun SetRow(
                     focusManager = focusManager,
                 )
             }
+            if (set.showsDuration) {
+                // Task 7 (plan §24A.6): numeric seconds entry + ± steppers; NO stopwatch
+                // (D-T7-3 DEFER). Entry and storage are always plain integer seconds — the
+                // canonical value is never ambiguous; m:ss is display formatting only.
+                ValueStepper(
+                    modifier = Modifier.weight(1f),
+                    enabled = editable,
+                    value = set.durationText,
+                    label = "Duration (s)",
+                    onValueChange = onDurationText,
+                    onCommit = onDurationCommit,
+                    onDecrease = { onAdjustDuration(-DURATION_STEP) },
+                    onIncrease = { onAdjustDuration(DURATION_STEP) },
+                    keyboardType = KeyboardType.Number,
+                    fieldTag = "duration_field_${exerciseIndex}_$setIndex",
+                    decreaseTag = "duration_dec_${exerciseIndex}_$setIndex",
+                    increaseTag = "duration_inc_${exerciseIndex}_$setIndex",
+                    descriptionLabel = "Actual duration in seconds for set ${set.setNumber}",
+                    focusManager = focusManager,
+                )
+            }
+        }
+
+        if (set.showsReps && set.showsDuration) {
+            // Honest channel communication for REPS_AND_DURATION sets (D-T7-2): each channel
+            // is optional per set — leave either empty; a completed set needs at least one.
+            Text(
+                text = "This set records reps, duration, or both — leave either empty.",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.textSecondary,
+                modifier = Modifier.testTag("channel_hint_${exerciseIndex}_$setIndex"),
+            )
         }
 
         val inputError = set.inputError
@@ -885,7 +938,7 @@ private fun ValueStepper(
     }
 }
 
-/** Per-set plan fields: target rep range (all-or-nothing) and optional RIR, plus removal. */
+/** Per-set plan fields: target rep range, target duration range (Task 7), and RIR, plus removal. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SetDetailsSheet(
@@ -895,6 +948,7 @@ private fun SetDetailsSheet(
     editable: Boolean,
     onDismiss: () -> Unit,
     onTargetChange: (String, String) -> Unit,
+    onTargetDurationChange: (String, String) -> Unit,
     onRirChange: (String) -> Unit,
     onRemove: () -> Unit,
 ) {
@@ -902,6 +956,12 @@ private fun SetDetailsSheet(
     val colors = LocalLiftLogColors.current
     var minText by remember(set.setId) { mutableStateOf(set.targetMinText) }
     var maxText by remember(set.setId) { mutableStateOf(set.targetMaxText) }
+    var durationMinText by remember(set.setId) {
+        mutableStateOf(set.targetDurationMinText)
+    }
+    var durationMaxText by remember(set.setId) {
+        mutableStateOf(set.targetDurationMaxText)
+    }
     var rirText by remember(set.setId) { mutableStateOf(set.rirText) }
 
     val targetError = when {
@@ -909,6 +969,15 @@ private fun SetDetailsSheet(
         minText.isBlank() || maxText.isBlank() -> "Enter both bounds or leave both empty"
         minText.trim().toIntOrNull() == null || maxText.trim().toIntOrNull() == null -> "Numbers only"
         minText.trim().toInt() > maxText.trim().toInt() -> "Minimum must not exceed maximum"
+        else -> null
+    }
+    // Target duration range (Task 7): same all-or-nothing shape, plus the 1..86 400 s band.
+    val durationTargetError = when {
+        durationMinText.isBlank() && durationMaxText.isBlank() -> null
+        durationMinText.isBlank() || durationMaxText.isBlank() ->
+            "Enter both bounds or leave both empty"
+        parseDurationTarget(durationMinText.trim(), durationMaxText.trim()) == (null to null) ->
+            "Whole seconds within $MIN_DURATION_SECONDS..$MAX_DURATION_SECONDS, minimum not above maximum"
         else -> null
     }
     val rirValue = rirText.trim().toIntOrNull()
@@ -944,31 +1013,64 @@ private fun SetDetailsSheet(
                 color = colors.textSecondary,
             )
 
-            Row(horizontalArrangement = Arrangement.spacedBy(LiftLogSpacing.sm)) {
-                OutlinedTextField(
-                    value = minText,
-                    onValueChange = { minText = it },
-                    enabled = editable,
-                    label = { Text("Target reps min") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("set_target_min_${exerciseIndex}_$setIndex"),
-                )
-                OutlinedTextField(
-                    value = maxText,
-                    onValueChange = { maxText = it },
-                    enabled = editable,
-                    label = { Text("Target reps max") },
-                    singleLine = true,
-                    isError = targetError != null,
-                    supportingText = targetError?.let { error -> { Text(error) } },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("set_target_max_${exerciseIndex}_$setIndex"),
-                )
+            if (set.showsReps) {
+                Row(horizontalArrangement = Arrangement.spacedBy(LiftLogSpacing.sm)) {
+                    OutlinedTextField(
+                        value = minText,
+                        onValueChange = { minText = it },
+                        enabled = editable,
+                        label = { Text("Target reps min") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("set_target_min_${exerciseIndex}_$setIndex"),
+                    )
+                    OutlinedTextField(
+                        value = maxText,
+                        onValueChange = { maxText = it },
+                        enabled = editable,
+                        label = { Text("Target reps max") },
+                        singleLine = true,
+                        isError = targetError != null,
+                        supportingText = targetError?.let { error -> { Text(error) } },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("set_target_max_${exerciseIndex}_$setIndex"),
+                    )
+                }
+            }
+
+            if (set.showsDuration) {
+                // Task 7: target DURATION range override (seconds) — same all-or-nothing rule
+                // as the rep range; copied into the set record, never inferred later.
+                Row(horizontalArrangement = Arrangement.spacedBy(LiftLogSpacing.sm)) {
+                    OutlinedTextField(
+                        value = durationMinText,
+                        onValueChange = { durationMinText = it },
+                        enabled = editable,
+                        label = { Text("Target duration min (s)") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("set_target_duration_min_${exerciseIndex}_$setIndex"),
+                    )
+                    OutlinedTextField(
+                        value = durationMaxText,
+                        onValueChange = { durationMaxText = it },
+                        enabled = editable,
+                        label = { Text("Target duration max (s)") },
+                        singleLine = true,
+                        isError = durationTargetError != null,
+                        supportingText = durationTargetError?.let { error -> { Text(error) } },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("set_target_duration_max_${exerciseIndex}_$setIndex"),
+                    )
+                }
             }
 
             OutlinedTextField(
@@ -987,11 +1089,14 @@ private fun SetDetailsSheet(
 
             Button(
                 onClick = {
-                    onTargetChange(minText, maxText)
+                    if (set.showsReps) onTargetChange(minText, maxText)
+                    if (set.showsDuration) onTargetDurationChange(durationMinText, durationMaxText)
                     onRirChange(rirText)
                     onDismiss()
                 },
-                enabled = editable && targetError == null && rirError == null,
+                enabled =
+                    editable && targetError == null && durationTargetError == null &&
+                        rirError == null,
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = LiftLogSpacing.touchTargetMin)

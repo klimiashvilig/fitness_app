@@ -4,6 +4,8 @@ import com.liftlog.app.domain.model.BodyweightMeasurement
 import com.liftlog.app.domain.model.Exercise
 import com.liftlog.app.domain.model.ExerciseCategory
 import com.liftlog.app.domain.model.ExerciseType
+import com.liftlog.app.domain.model.LoadMode
+import com.liftlog.app.domain.model.MeasurementMode
 import com.liftlog.app.domain.model.RoutineExercise
 import com.liftlog.app.domain.model.SessionExercise
 import com.liftlog.app.domain.model.SetEntry
@@ -55,21 +57,23 @@ class RepositoryValidationTest {
         }
     }
 
-    // ---- Exercise type vs weight-convention consistency (Task 3, plan §6.2) ----
+    // ---- Load mode vs weight-convention consistency (Task 7, plan §24A.3/§24A.5) ----
 
     @Test
-    fun exerciseRejectsLoadedTypesWithoutConvention() {
-        // WEIGHTED / BODYWEIGHT_PLUS_LOAD must state PER_ITEM or COMBINED_TOTAL — the
+    fun exerciseRejectsLoadedLoadModesWithoutConvention() {
+        // EXTERNAL_WEIGHT / BODYWEIGHT_PLUS_LOAD must state PER_ITEM or COMBINED_TOTAL — the
         // dumbbell convention may never be implicit (analytics must not mix conventions).
+        // This REPLACES the v1 exercise_type coupling (Task 7): load handling is its own
+        // dimension, independent of what the exercise measures.
         assertThrows(IllegalArgumentException::class.java) {
             Validation.requireExercise(
-                exercise().copy(exerciseType = ExerciseType.WEIGHTED, weightConvention = WeightConvention.NONE),
+                exercise().copy(loadMode = LoadMode.EXTERNAL_WEIGHT, weightConvention = WeightConvention.NONE),
             )
         }
         assertThrows(IllegalArgumentException::class.java) {
             Validation.requireExercise(
                 exercise().copy(
-                    exerciseType = ExerciseType.BODYWEIGHT_PLUS_LOAD,
+                    loadMode = LoadMode.BODYWEIGHT_PLUS_LOAD,
                     weightConvention = WeightConvention.NONE,
                 ),
             )
@@ -77,53 +81,58 @@ class RepositoryValidationTest {
     }
 
     @Test
-    fun exerciseRejectsConventionForNonLoadedTypes() {
+    fun exerciseRejectsConventionForNonLoadedLoadModes() {
         assertThrows(IllegalArgumentException::class.java) {
             Validation.requireExercise(
                 exercise().copy(
-                    exerciseType = ExerciseType.BODYWEIGHT_ONLY,
+                    loadMode = LoadMode.BODYWEIGHT_ONLY,
                     weightConvention = WeightConvention.COMBINED_TOTAL,
                 ),
             )
         }
         assertThrows(IllegalArgumentException::class.java) {
             Validation.requireExercise(
-                exercise().copy(exerciseType = ExerciseType.REP_ONLY, weightConvention = WeightConvention.PER_ITEM),
+                exercise().copy(
+                    loadMode = LoadMode.NO_EXTERNAL_LOAD,
+                    weightConvention = WeightConvention.PER_ITEM,
+                ),
             )
         }
-        assertThrows(IllegalArgumentException::class.java) {
-            Validation.requireExercise(
-                exercise().copy(exerciseType = ExerciseType.TIMED, weightConvention = WeightConvention.PER_ITEM),
-            )
-        }
-    }
-
-    @Test
-    fun exerciseAcceptsConsistentTypeConventionPairs() {
-        Validation.requireExercise(
-            exercise().copy(exerciseType = ExerciseType.WEIGHTED, weightConvention = WeightConvention.PER_ITEM),
-        )
+        // A TIMED exercise is representable WITH external weight — measurement and load are
+        // independent (plan §24A.1): DURATION + EXTERNAL_WEIGHT + PER_ITEM is valid.
         Validation.requireExercise(
             exercise().copy(
-                exerciseType = ExerciseType.BODYWEIGHT_PLUS_LOAD,
+                measurementMode = MeasurementMode.DURATION,
+                loadMode = LoadMode.EXTERNAL_WEIGHT,
                 weightConvention = WeightConvention.PER_ITEM,
             ),
         )
+    }
+
+    @Test
+    fun exerciseAcceptsConsistentLoadModeConventionPairs() {
+        Validation.requireExercise(
+            exercise().copy(loadMode = LoadMode.EXTERNAL_WEIGHT, weightConvention = WeightConvention.PER_ITEM),
+        )
         Validation.requireExercise(
             exercise().copy(
-                exerciseType = ExerciseType.BODYWEIGHT_PLUS_LOAD,
+                loadMode = LoadMode.BODYWEIGHT_PLUS_LOAD,
                 weightConvention = WeightConvention.COMBINED_TOTAL,
             ),
         )
         Validation.requireExercise(
-            exercise().copy(exerciseType = ExerciseType.BODYWEIGHT_ONLY, weightConvention = WeightConvention.NONE),
+            exercise().copy(loadMode = LoadMode.BODYWEIGHT_ONLY, weightConvention = WeightConvention.NONE),
         )
         Validation.requireExercise(
-            exercise().copy(exerciseType = ExerciseType.REP_ONLY, weightConvention = WeightConvention.NONE),
+            exercise().copy(loadMode = LoadMode.NO_EXTERNAL_LOAD, weightConvention = WeightConvention.NONE),
         )
-        Validation.requireExercise(
-            exercise().copy(exerciseType = ExerciseType.TIMED, weightConvention = WeightConvention.NONE),
-        )
+        // All three measurement modes are valid under any consistent load pairing — the
+        // dimensions are independent.
+        MeasurementMode.entries.forEach { mode ->
+            Validation.requireExercise(
+                exercise().copy(loadMode = LoadMode.EXTERNAL_WEIGHT, measurementMode = mode),
+            )
+        }
     }
 
     // ---- Routine ----
@@ -274,6 +283,180 @@ class RepositoryValidationTest {
         Validation.requireSetEntry(setEntry(setNumber = 1))
     }
 
+    // ---- Task 7: duration values and the snapshot-keyed set rules ----
+
+    @Test
+    fun setDurationMustBeWithinTheEngineeringBand() {
+        // 1..86 400 s or null; 0, negatives, and absurd values are rejected (§24A.5).
+        Validation.requireSetEntry(setEntry(actualDurationSeconds = null))
+        Validation.requireSetEntry(setEntry(actualDurationSeconds = 1))
+        Validation.requireSetEntry(setEntry(actualDurationSeconds = 86_400))
+        assertThrows(IllegalArgumentException::class.java) {
+            Validation.requireSetEntry(setEntry(actualDurationSeconds = 0))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            Validation.requireSetEntry(setEntry(actualDurationSeconds = -5))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            Validation.requireSetEntry(setEntry(actualDurationSeconds = 86_401))
+        }
+    }
+
+    @Test
+    fun setDurationTargetRangeFollowsTheRepAllOrNothingRule() {
+        Validation.requireSetEntry(
+            setEntry(targetDurationMinSeconds = null, targetDurationMaxSeconds = null),
+        )
+        Validation.requireSetEntry(setEntry(targetDurationMinSeconds = 30, targetDurationMaxSeconds = 45))
+        assertThrows(IllegalArgumentException::class.java) {
+            Validation.requireSetEntry(setEntry(targetDurationMinSeconds = 30, targetDurationMaxSeconds = null))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            Validation.requireSetEntry(setEntry(targetDurationMinSeconds = 45, targetDurationMaxSeconds = 30))
+        }
+        // A target outside the sanity band is nonsensical and rejected.
+        assertThrows(IllegalArgumentException::class.java) {
+            Validation.requireSetEntry(setEntry(targetDurationMinSeconds = 0, targetDurationMaxSeconds = 45))
+        }
+    }
+
+    @Test
+    fun repsModeSetsMustNotRecordDuration() {
+        val snapshot = sessionExercise(
+            measurementMode = MeasurementMode.REPS,
+            loadMode = LoadMode.EXTERNAL_WEIGHT,
+        )
+        Validation.requireSetEntryForSnapshot(
+            setEntry(actualReps = 8, weightKg = 60.0),
+            snapshot,
+        )
+        assertThrows(IllegalArgumentException::class.java) {
+            Validation.requireSetEntryForSnapshot(
+                setEntry(actualDurationSeconds = 30),
+                snapshot,
+            )
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            Validation.requireSetEntryForSnapshot(
+                setEntry(targetDurationMinSeconds = 30, targetDurationMaxSeconds = 45),
+                snapshot,
+            )
+        }
+    }
+
+    @Test
+    fun durationModeSetsMustNotRecordReps() {
+        val snapshot = sessionExercise(
+            measurementMode = MeasurementMode.DURATION,
+            loadMode = LoadMode.NO_EXTERNAL_LOAD,
+            weightConvention = WeightConvention.NONE,
+        )
+        Validation.requireSetEntryForSnapshot(
+            setEntry(weightKg = null, actualReps = null, targetRepMin = null, targetRepMax = null,
+                actualDurationSeconds = 38),
+            snapshot,
+        )
+        assertThrows(IllegalArgumentException::class.java) {
+            Validation.requireSetEntryForSnapshot(
+                setEntry(weightKg = null, actualDurationSeconds = 38).copy(actualReps = 10),
+                snapshot,
+            )
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            Validation.requireSetEntryForSnapshot(
+                setEntry(
+                    weightKg = null, actualReps = null, actualDurationSeconds = 38,
+                    targetRepMin = 4, targetRepMax = 6,
+                ),
+                snapshot,
+            )
+        }
+    }
+
+    @Test
+    fun repsAndDurationCompletedSetsRecordAtLeastOneChannel() {
+        val snapshot = sessionExercise(measurementMode = MeasurementMode.REPS_AND_DURATION)
+        // Completed with reps, duration, or both — all valid.
+        Validation.requireSetEntryForSnapshot(
+            setEntry(isCompleted = true, actualReps = 8),
+            snapshot,
+        )
+        Validation.requireSetEntryForSnapshot(
+            setEntry(isCompleted = true, actualReps = null, actualDurationSeconds = 40),
+            snapshot,
+        )
+        Validation.requireSetEntryForSnapshot(
+            setEntry(isCompleted = true, actualReps = 8, actualDurationSeconds = 40),
+            snapshot,
+        )
+        // Completed with NEITHER channel — rejected.
+        assertThrows(IllegalArgumentException::class.java) {
+            Validation.requireSetEntryForSnapshot(
+                setEntry(isCompleted = true, actualReps = null),
+                snapshot,
+            )
+        }
+        // Incomplete sets may leave channels empty in EVERY mode.
+        Validation.requireSetEntryForSnapshot(
+            setEntry(isCompleted = false, actualReps = null),
+            snapshot,
+        )
+    }
+
+    @Test
+    fun externalWeightIsOnlyPermittedUnderLoadedLoadSnapshots() {
+        // A BODYWEIGHT_ONLY / NO_EXTERNAL_LOAD session exercise never accepts a weight value —
+        // keyed on the SNAPSHOT, never on the current library exercise (§24A.5).
+        val noLoad = sessionExercise(
+            measurementMode = MeasurementMode.REPS,
+            loadMode = LoadMode.NO_EXTERNAL_LOAD,
+            weightConvention = WeightConvention.NONE,
+        )
+        assertThrows(IllegalArgumentException::class.java) {
+            Validation.requireSetEntryForSnapshot(setEntry(weightKg = 10.0), noLoad)
+        }
+        Validation.requireSetEntryForSnapshot(
+            setEntry(weightKg = null, actualReps = 12),
+            noLoad,
+        )
+        // The same set IS valid under a loaded snapshot — the library row is irrelevant here.
+        Validation.requireSetEntryForSnapshot(
+            setEntry(weightKg = 10.0),
+            sessionExercise(loadMode = LoadMode.BODYWEIGHT_PLUS_LOAD),
+        )
+    }
+
+    @Test
+    fun sessionScopeRechecksTheLoadConventionPair() {
+        // Belt-and-braces: an inconsistent snapshot pair is rejected at session scope too.
+        assertThrows(IllegalArgumentException::class.java) {
+            Validation.requireSetEntryForSnapshot(
+                setEntry(weightKg = null, actualReps = 5),
+                sessionExercise(loadMode = LoadMode.EXTERNAL_WEIGHT, weightConvention = WeightConvention.NONE),
+            )
+        }
+    }
+
+    @Test
+    fun snapshotRulesNeverLookAtTheCurrentLibraryConfiguration() {
+        // The rules are pure functions over (set, snapshots): the same stored set validates
+        // identically no matter what the exercise row says today — the acceptance property
+        // behind "a later exercise edit can never reinterpret history" (§24A.5).
+        val frozenDurationSnapshot = sessionExercise(
+            measurementMode = MeasurementMode.DURATION,
+            loadMode = LoadMode.BODYWEIGHT_PLUS_LOAD,
+            weightConvention = WeightConvention.COMBINED_TOTAL,
+        )
+        val weightedHistoricalSet = setEntry(
+            weightKg = 10.0,
+            actualReps = null,
+            targetRepMin = null,
+            targetRepMax = null,
+            actualDurationSeconds = 42,
+        )
+        Validation.requireSetEntryForSnapshot(weightedHistoricalSet, frozenDurationSnapshot)
+    }
+
     // ---- Bodyweight ----
 
     @Test
@@ -327,6 +510,8 @@ class RepositoryValidationTest {
         category = ExerciseCategory.CHEST,
         equipment = "Barbell",
         exerciseType = ExerciseType.WEIGHTED,
+        loadMode = LoadMode.EXTERNAL_WEIGHT,
+        measurementMode = MeasurementMode.REPS,
         weightConvention = WeightConvention.COMBINED_TOTAL,
         defaultRepMin = defaultRepMin,
         defaultRepMax = defaultRepMax,
@@ -373,12 +558,20 @@ class RepositoryValidationTest {
         updatedAt = startedAt,
     )
 
-    private fun sessionExercise(exerciseOrder: Int = 1) = SessionExercise(
+    private fun sessionExercise(
+        exerciseOrder: Int = 1,
+        measurementMode: MeasurementMode = MeasurementMode.REPS,
+        loadMode: LoadMode = LoadMode.EXTERNAL_WEIGHT,
+        weightConvention: WeightConvention = WeightConvention.COMBINED_TOTAL,
+    ) = SessionExercise(
         sessionExerciseId = "se-$exerciseOrder",
         sessionId = "s-1",
         exerciseId = "ex-1",
         exerciseOrder = exerciseOrder,
         notes = null,
+        measurementMode = measurementMode,
+        loadMode = loadMode,
+        weightConvention = weightConvention,
     )
 
     private fun setEntry(
@@ -388,6 +581,10 @@ class RepositoryValidationTest {
         targetRepMin: Int? = null,
         targetRepMax: Int? = null,
         rir: Int? = null,
+        isCompleted: Boolean = false,
+        actualDurationSeconds: Int? = null,
+        targetDurationMinSeconds: Int? = null,
+        targetDurationMaxSeconds: Int? = null,
     ) = SetEntry(
         setId = "set-1",
         sessionExerciseId = "se-1",
@@ -396,8 +593,11 @@ class RepositoryValidationTest {
         actualReps = actualReps,
         targetRepMin = targetRepMin,
         targetRepMax = targetRepMax,
+        actualDurationSeconds = actualDurationSeconds,
+        targetDurationMinSeconds = targetDurationMinSeconds,
+        targetDurationMaxSeconds = targetDurationMaxSeconds,
         isWarmup = false,
-        isCompleted = false,
+        isCompleted = isCompleted,
         rir = rir,
         createdAt = 1L,
         updatedAt = 1L,

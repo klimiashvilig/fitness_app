@@ -1,4 +1,6 @@
 package com.liftlog.app.data.db
+import com.liftlog.app.domain.model.LoadMode
+import com.liftlog.app.domain.model.MeasurementMode
 
 import android.database.SQLException
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -84,7 +86,7 @@ class RoomRelationshipsTest {
         routineRepository.replaceRoutineExercises(
             routine.routineId,
             listOf(
-                RoutineExercise("", routine.routineId, exercise.exerciseId, 1, 3, null, null, null),
+                RoutineExercise("", routine.routineId, exercise.exerciseId, 1, 3, null, null, null, null, null),
             ),
         )
         val session = sessionRepository.saveSession(
@@ -156,15 +158,15 @@ class RoomRelationshipsTest {
         routineRepository.replaceRoutineExercises(
             routine.routineId,
             listOf(
-                RoutineExercise("", routine.routineId, squat.exerciseId, 1, 5, null, null, null),
+                RoutineExercise("", routine.routineId, squat.exerciseId, 1, 5, null, null, null, null, null),
             ),
         )
 
         // A replacement whose second slot references a missing exercise must fail the whole
         // transaction — the original slot set has to survive untouched.
         val broken = listOf(
-            RoutineExercise("", routine.routineId, press.exerciseId, 1, 3, null, null, null),
-            RoutineExercise("", routine.routineId, "missing-exercise", 2, 3, null, null, null),
+            RoutineExercise("", routine.routineId, press.exerciseId, 1, 3, null, null, null, null, null),
+            RoutineExercise("", routine.routineId, "missing-exercise", 2, 3, null, null, null, null, null),
         )
         assertNotNull(captureFailure<SQLException> {
             routineRepository.replaceRoutineExercises(routine.routineId, broken)
@@ -267,6 +269,8 @@ class RoomRelationshipsTest {
         category = ExerciseCategory.CHEST,
         equipment = null,
         exerciseType = ExerciseType.WEIGHTED,
+        loadMode = LoadMode.EXTERNAL_WEIGHT,
+        measurementMode = MeasurementMode.REPS,
         weightConvention = WeightConvention.COMBINED_TOTAL,
         defaultRepMin = null,
         defaultRepMax = null,

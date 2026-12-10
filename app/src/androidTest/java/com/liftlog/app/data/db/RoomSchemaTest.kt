@@ -12,12 +12,10 @@ import org.junit.runner.RunWith
 import org.json.JSONObject
 
 /**
- * Schema-contract test for the first schema version (Task 2 acceptance criterion "Migration
- * tests cover schema changes introduced so far").
- *
- * At version 1 there is no migration chain yet — the contract is that the database Room
- * creates at runtime matches the committed exported schema (`app/schemas/.../1.json`, bundled
- * into the test APK as an asset) and the approved design of ARCHITECTURE.md §5.2/§5.3:
+ * Schema-contract test (Task 2, extended for Task 7's schema version 2). The contract is that
+ * the database Room creates at runtime matches the committed exported schema
+ * (`app/schemas/.../2.json`, bundled into the test APK as an asset) and the approved design of
+ * ARCHITECTURE.md §5.2/§5.3 (plus the §20.3 Task 7 columns):
  *
  * - all seven core tables exist,
  * - every approved index exists,
@@ -148,6 +146,27 @@ class RoomSchemaTest {
         assertTrue(columns.contains("routine_name_snapshot"))
     }
 
+    @Test
+    fun task7ColumnsExistOnAllFourTables() {
+        // Task 7 (plan §24A.4 / ARCHITECTURE.md §20.3): the 12 additive v2 columns.
+        val exercises = queryColumns("exercises")
+        assertTrue(exercises.containsAll(
+            listOf("measurement_mode", "load_mode", "default_duration_min_seconds", "default_duration_max_seconds"),
+        ))
+        val routineExercises = queryColumns("routine_exercises")
+        assertTrue(routineExercises.containsAll(
+            listOf("default_duration_min_seconds", "default_duration_max_seconds"),
+        ))
+        val setEntries = queryColumns("set_entries")
+        assertTrue(setEntries.containsAll(
+            listOf("actual_duration_seconds", "target_duration_min_seconds", "target_duration_max_seconds"),
+        ))
+        val sessionExercises = queryColumns("session_exercises")
+        assertTrue(sessionExercises.containsAll(
+            listOf("measurement_mode", "load_mode", "weight_convention"),
+        ))
+    }
+
     private fun readExportedSchema(): JSONObject {
         // The committed schemas are bundled into the TEST APK as assets (app/build.gradle.kts
         // sourceSets config), so read them from the instrumentation context — not the app
@@ -195,6 +214,6 @@ class RoomSchemaTest {
 
     companion object {
         private const val LIFTLOG_DATABASE_SCHEMA = "com.liftlog.app.data.db.LiftLogDatabase"
-        private const val CURRENT_SCHEMA_VERSION = "1"
+        private const val CURRENT_SCHEMA_VERSION = "2"
     }
 }

@@ -4,7 +4,11 @@ import com.liftlog.app.data.repo.Validation
 import com.liftlog.app.domain.model.Exercise
 import com.liftlog.app.domain.model.ExerciseCategory
 import com.liftlog.app.domain.model.ExerciseType
+import com.liftlog.app.domain.model.LoadMode
+import com.liftlog.app.domain.model.MeasurementMode
 import com.liftlog.app.domain.model.WeightConvention
+import com.liftlog.app.domain.model.legacyLoadMode
+import com.liftlog.app.domain.model.legacyMeasurementMode
 import java.util.UUID
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -90,6 +94,8 @@ class SeedCatalogTest {
                     category = entity.category,
                     equipment = entity.equipment,
                     exerciseType = entity.exerciseType,
+                    loadMode = entity.loadMode,
+                    measurementMode = entity.measurementMode,
                     weightConvention = entity.weightConvention,
                     defaultRepMin = entity.defaultRepMin,
                     defaultRepMax = entity.defaultRepMax,
@@ -99,6 +105,30 @@ class SeedCatalogTest {
                     updatedAt = entity.updatedAt,
                 ),
             )
+        }
+    }
+
+    @Test
+    fun catalogMeasurementAndLoadConfigurationMatchTheLegacyMapping() {
+        // Task 7: seeded rows derive measurement_mode/load_mode from their legacy type with the
+        // approved §24A.3 mapping — identical to the v1 → v2 migration backfill, so a fresh
+        // install and a migrated database agree row-for-row.
+        SeedExercises.catalog.forEach { entity ->
+            assertEquals(
+                "${entity.name}: legacy mapping mismatch",
+                entity.exerciseType.legacyMeasurementMode,
+                entity.measurementMode,
+            )
+            assertEquals(
+                "${entity.name}: legacy mapping mismatch",
+                entity.exerciseType.legacyLoadMode,
+                entity.loadMode,
+            )
+            // Every TIMED catalog row is DURATION and value-loggable as such (D-T7-4).
+            if (entity.exerciseType == ExerciseType.TIMED) {
+                assertEquals(MeasurementMode.DURATION, entity.measurementMode)
+                assertEquals(LoadMode.NO_EXTERNAL_LOAD, entity.loadMode)
+            }
         }
     }
 

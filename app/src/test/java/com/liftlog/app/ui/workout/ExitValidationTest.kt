@@ -1,5 +1,8 @@
 package com.liftlog.app.ui.workout
 
+import com.liftlog.app.domain.model.LoadMode
+import com.liftlog.app.domain.model.MeasurementMode
+import com.liftlog.app.domain.model.WeightConvention
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -104,6 +107,31 @@ class ExitValidationTest {
         assertEquals(emptyList<InvalidBuffer>(), collectInvalidBuffers(state))
     }
 
+    @Test
+    fun durationBuffersFollowTheSameAllOrNothingBand() {
+        // Task 7: the duration buffer and target duration range go through the same gate rules
+        // as the rep fields — empty is valid, malformed/out-of-band text blocks.
+        assertEquals(
+            emptyList<InvalidBuffer>(),
+            collectInvalidBuffers(stateWith(setUi(durationText = "45", targetDurationMinText = "30", targetDurationMaxText = "45"))),
+        )
+        assertEquals(1, collectInvalidBuffers(stateWith(setUi(durationText = "abc"))).size)
+        assertEquals(1, collectInvalidBuffers(stateWith(setUi(durationText = "0"))).size)
+        assertEquals(
+            1,
+            collectInvalidBuffers(stateWith(setUi(durationText = "86401"))).size,
+        )
+        // Target duration range: one bound alone, malformed, or inverted all block.
+        assertEquals(
+            1,
+            collectInvalidBuffers(stateWith(setUi(targetDurationMinText = "30", targetDurationMaxText = ""))).size,
+        )
+        assertEquals(
+            1,
+            collectInvalidBuffers(stateWith(setUi(targetDurationMinText = "45", targetDurationMaxText = "30"))).size,
+        )
+    }
+
     // ---- helpers ----
 
     private fun stateWith(vararg sets: WorkoutSetUi, secondExercise: List<WorkoutSetUi> = emptyList()) =
@@ -121,23 +149,33 @@ class ExitValidationTest {
         targetMinText: String = "",
         targetMaxText: String = "",
         rirText: String = "",
+        durationText: String = "",
+        targetDurationMinText: String = "",
+        targetDurationMaxText: String = "",
     ) = WorkoutSetUi(
-        setId = "set-$weightText-$repsText-$targetMinText-$targetMaxText-$rirText",
+        setId = "set-$weightText-$repsText-$targetMinText-$targetMaxText-$rirText-$durationText",
         setNumber = 1,
         weightText = weightText,
         repsText = repsText,
+        durationText = durationText,
         targetMinText = targetMinText,
         targetMaxText = targetMaxText,
+        targetDurationMinText = targetDurationMinText,
+        targetDurationMaxText = targetDurationMaxText,
         rirText = rirText,
         weightKg = null,
         actualReps = null,
         targetRepMin = null,
         targetRepMax = null,
+        actualDurationSeconds = null,
+        targetDurationMinSeconds = null,
+        targetDurationMaxSeconds = null,
         rir = null,
         isWarmup = false,
         isCompleted = false,
         allowsWeight = true,
         showsReps = true,
+        showsDuration = true,
         weightLabel = "Total weight",
         inputError = null,
     )
@@ -150,9 +188,12 @@ class ExitValidationTest {
         notesText = "",
         sets = sets,
         previous = null,
+        measurementMode = MeasurementMode.REPS_AND_DURATION,
+        loadMode = LoadMode.EXTERNAL_WEIGHT,
+        weightConvention = WeightConvention.COMBINED_TOTAL,
         allowsWeight = true,
         showsReps = true,
-        isTimed = false,
+        showsDuration = true,
         weightLabel = "Total weight",
     )
 }

@@ -1,4 +1,6 @@
 package com.liftlog.app.ui
+import com.liftlog.app.domain.model.LoadMode
+import com.liftlog.app.domain.model.MeasurementMode
 
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
@@ -326,6 +328,8 @@ class Task5SnackbarUiTest {
                 category = ExerciseCategory.CHEST,
                 equipment = null,
                 exerciseType = ExerciseType.WEIGHTED,
+                loadMode = LoadMode.EXTERNAL_WEIGHT,
+                measurementMode = MeasurementMode.REPS,
                 weightConvention = WeightConvention.COMBINED_TOTAL,
                 defaultRepMin = null,
                 defaultRepMax = null,

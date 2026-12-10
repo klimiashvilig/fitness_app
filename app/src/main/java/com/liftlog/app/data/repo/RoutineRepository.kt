@@ -203,6 +203,8 @@ internal fun RoutineExerciseEntity.toDomain(): RoutineExercise = RoutineExercise
     targetSets = targetSets,
     defaultRepMin = defaultRepMin,
     defaultRepMax = defaultRepMax,
+    defaultDurationMinSeconds = defaultDurationMinSeconds,
+    defaultDurationMaxSeconds = defaultDurationMaxSeconds,
     defaultRestSeconds = defaultRestSeconds,
 )
 
@@ -215,5 +217,7 @@ internal fun RoutineExercise.toEntity(routineId: String = this.routineId): Routi
         targetSets = targetSets,
         defaultRepMin = defaultRepMin,
         defaultRepMax = defaultRepMax,
+        defaultDurationMinSeconds = defaultDurationMinSeconds,
+        defaultDurationMaxSeconds = defaultDurationMaxSeconds,
         defaultRestSeconds = defaultRestSeconds,
     )

@@ -1,4 +1,6 @@
 package com.liftlog.app.data.db
+import com.liftlog.app.domain.model.LoadMode
+import com.liftlog.app.domain.model.MeasurementMode
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.liftlog.app.data.repo.RoomBodyweightRepository
@@ -145,7 +147,7 @@ class HistoryTask5Test {
         val exercise = saveExercise("Bench Press")
         val routine = routineRepository.createRoutineWithExercises(
             WorkoutRoutine("", "Push Day", null, 0L, 0L),
-            listOf(RoutineExercise("", "", exercise.exerciseId, 1, 2, 6, 8, null)),
+            listOf(RoutineExercise("", "", exercise.exerciseId, 1, 2, 6, 8, null, null, null)),
         )
         val routineSlotsBefore = routineRepository.getRoutineExercises(routine.routineId)
         val session = startCompletedFromRoutine(routine.routineId, startedAt = 10_000L, completedAt = 16_000L)
@@ -309,7 +311,7 @@ class HistoryTask5Test {
         val exercise = saveExercise("Delete Scope")
         val routine = routineRepository.createRoutineWithExercises(
             WorkoutRoutine("", "Shared Routine", null, 0L, 0L),
-            listOf(RoutineExercise("", "", exercise.exerciseId, 1, 1, null, null, null)),
+            listOf(RoutineExercise("", "", exercise.exerciseId, 1, 1, null, null, null, null, null)),
         )
         val routineSlotsBefore = routineRepository.getRoutineExercises(routine.routineId)
         val doomed = startCompletedFromRoutine(routine.routineId, startedAt = 1_000L, completedAt = 2_000L)
@@ -394,6 +396,8 @@ class HistoryTask5Test {
                 category = ExerciseCategory.CHEST,
                 equipment = null,
                 exerciseType = ExerciseType.WEIGHTED,
+                loadMode = LoadMode.EXTERNAL_WEIGHT,
+                measurementMode = MeasurementMode.REPS,
                 weightConvention = WeightConvention.COMBINED_TOTAL,
                 defaultRepMin = null,
                 defaultRepMax = null,

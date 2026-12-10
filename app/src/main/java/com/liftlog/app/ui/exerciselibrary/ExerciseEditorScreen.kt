@@ -36,34 +36,33 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.liftlog.app.domain.model.ExerciseCategory
-import com.liftlog.app.domain.model.ExerciseType
+import com.liftlog.app.domain.model.LoadMode
+import com.liftlog.app.domain.model.MeasurementMode
 import com.liftlog.app.domain.model.WeightConvention
+import com.liftlog.app.domain.model.tracksWeightConvention
 import com.liftlog.app.ui.components.BackTopBar
 import com.liftlog.app.ui.components.ErrorState
 import com.liftlog.app.ui.components.LoadingState
-import com.liftlog.app.ui.components.allowsExternalLoad
 import com.liftlog.app.ui.components.descriptionLabel
 import com.liftlog.app.ui.components.displayLabel
+import com.liftlog.app.domain.model.showsDuration
+import com.liftlog.app.domain.model.showsReps
 import com.liftlog.app.ui.theme.LiftLogSpacing
 import com.liftlog.app.ui.theme.LocalLiftLogColors
 import kotlinx.coroutines.launch
 
-/** Types offered when creating/editing a CUSTOM exercise. TIMED is a later enhancement
- * (plan §6.2 item 4) and is deliberately not selectable here; seeded TIMED rows (planks,
- * cardio machines) display read-only when opened. */
-private val CUSTOM_SELECTABLE_TYPES = listOf(
-    ExerciseType.WEIGHTED,
-    ExerciseType.BODYWEIGHT_PLUS_LOAD,
-    ExerciseType.BODYWEIGHT_ONLY,
-    ExerciseType.REP_ONLY,
-)
+/** Task 7 (plan §24A.3): load handling and measurement mode are INDEPENDENT choices for
+ * custom exercises — every combination is selectable (a weighted timed exercise is
+ * representable). Built-in exercises stay frozen (D-T7-4) and never reach these pickers. */
 
 /**
- * Exercise editor (plan §6.2). Custom exercises: full edit (name, category, equipment,
- * type, weight convention, optional exercise-level target range, archive). Built-in
- * exercises: rename + archive only — type/category/convention are catalog-owned and shown
- * read-only (ARCHITECTURE.md §5.5). The dumbbell convention is always explicit
- * (PER_ITEM = one dumbbell vs COMBINED_TOTAL = total load); non-loaded types are NONE.
+ * Exercise editor (plan §6.2, Task 7 §24A). Custom exercises: full edit (name, category,
+ * equipment, load mode, measurement mode, weight convention, optional exercise-level target
+ * ranges — reps and/or seconds, archive). Built-in exercises: rename + archive only —
+ * configuration is catalog-owned and shown read-only (ARCHITECTURE.md §5.5, D-T7-4).
+ * The dumbbell convention is always explicit (PER_ITEM = one dumbbell vs COMBINED_TOTAL =
+ * total load); BODYWEIGHT_ONLY / NO_EXTERNAL_LOAD are NONE.
+ * `exerciseType` is the deprecated legacy classification: not editable, shown read-only.
  * There is no delete — archiving preserves historical references.
  */
 @Composable
@@ -173,27 +172,46 @@ fun ExerciseEditorScreen(
 
                     item {
                         Column(verticalArrangement = Arrangement.spacedBy(LiftLogSpacing.xxs)) {
-                            SectionLabel("Exercise type")
+                            SectionLabel("Load handling")
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(LiftLogSpacing.xs)) {
-                                items(CUSTOM_SELECTABLE_TYPES) { exerciseType ->
+                                items(LoadMode.entries.toList()) { loadMode ->
                                     FilterChip(
-                                        selected = state.exerciseType == exerciseType,
-                                        onClick = { viewModel.onExerciseTypeChange(exerciseType) },
-                                        label = { Text(exerciseType.displayLabel()) },
-                                        modifier = Modifier.heightIn(min = LiftLogSpacing.touchTargetMin),
+                                        selected = state.loadMode == loadMode,
+                                        onClick = { viewModel.onLoadModeChange(loadMode) },
+                                        label = { Text(loadMode.displayLabel()) },
+                                        modifier = Modifier
+                                            .heightIn(min = LiftLogSpacing.touchTargetMin)
+                                            .testTag("load_mode_chip_${loadMode.name}"),
                                     )
                                 }
                             }
-                            Caption(state.exerciseType.descriptionLabel())
-                            // Timed exercises are a later enhancement (plan §6.2); seeded
-                            // timed rows exist in the catalog but are not user-creatable yet.
+                            Caption(state.loadMode.descriptionLabel())
+                        }
+                    }
+
+                    item {
+                        Column(verticalArrangement = Arrangement.spacedBy(LiftLogSpacing.xxs)) {
+                            SectionLabel("Measures")
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(LiftLogSpacing.xs)) {
+                                items(MeasurementMode.entries.toList()) { measurementMode ->
+                                    FilterChip(
+                                        selected = state.measurementMode == measurementMode,
+                                        onClick = { viewModel.onMeasurementModeChange(measurementMode) },
+                                        label = { Text(measurementMode.displayLabel()) },
+                                        modifier = Modifier
+                                            .heightIn(min = LiftLogSpacing.touchTargetMin)
+                                            .testTag("measurement_mode_chip_${measurementMode.name}"),
+                                    )
+                                }
+                            }
+                            Caption(state.measurementMode.descriptionLabel())
                         }
                     }
 
                     item {
                         Column(verticalArrangement = Arrangement.spacedBy(LiftLogSpacing.xxs)) {
                             SectionLabel("Weight tracking")
-                            if (state.exerciseType.allowsExternalLoad()) {
+                            if (state.loadMode.tracksWeightConvention) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(LiftLogSpacing.xs)) {
                                     FilterChip(
                                         selected = state.weightConvention == WeightConvention.PER_ITEM,
@@ -215,35 +233,71 @@ fun ExerciseEditorScreen(
                         }
                     }
 
-                    item {
-                        Column(verticalArrangement = Arrangement.spacedBy(LiftLogSpacing.xxs)) {
-                            SectionLabel("Default target reps (optional)")
-                            Row(horizontalArrangement = Arrangement.spacedBy(LiftLogSpacing.sm)) {
-                                OutlinedTextField(
-                                    value = state.defaultRepMinText,
-                                    onValueChange = viewModel::onRepMinChange,
-                                    label = { Text("Min") },
-                                    isError = state.repRangeError != null,
-                                    singleLine = true,
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("exercise_rep_min"),
-                                )
-                                OutlinedTextField(
-                                    value = state.defaultRepMaxText,
-                                    onValueChange = viewModel::onRepMaxChange,
-                                    label = { Text("Max") },
-                                    isError = state.repRangeError != null,
-                                    supportingText = state.repRangeError?.let { error -> { Text(error) } },
-                                    singleLine = true,
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("exercise_rep_max"),
-                                )
+                    if (state.measurementMode.showsReps) {
+                        item {
+                            Column(verticalArrangement = Arrangement.spacedBy(LiftLogSpacing.xxs)) {
+                                SectionLabel("Default target reps (optional)")
+                                Row(horizontalArrangement = Arrangement.spacedBy(LiftLogSpacing.sm)) {
+                                    OutlinedTextField(
+                                        value = state.defaultRepMinText,
+                                        onValueChange = viewModel::onRepMinChange,
+                                        label = { Text("Min") },
+                                        isError = state.repRangeError != null,
+                                        singleLine = true,
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("exercise_rep_min"),
+                                    )
+                                    OutlinedTextField(
+                                        value = state.defaultRepMaxText,
+                                        onValueChange = viewModel::onRepMaxChange,
+                                        label = { Text("Max") },
+                                        isError = state.repRangeError != null,
+                                        supportingText = state.repRangeError?.let { error -> { Text(error) } },
+                                        singleLine = true,
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("exercise_rep_max"),
+                                    )
+                                }
+                                Caption("Leave both empty for an unspecified target range.")
                             }
-                            Caption("Leave both empty for an unspecified target range.")
+                        }
+                    }
+
+                    if (state.measurementMode.showsDuration) {
+                        item {
+                            Column(verticalArrangement = Arrangement.spacedBy(LiftLogSpacing.xxs)) {
+                                SectionLabel("Default target duration, seconds (optional)")
+                                Row(horizontalArrangement = Arrangement.spacedBy(LiftLogSpacing.sm)) {
+                                    OutlinedTextField(
+                                        value = state.defaultDurationMinText,
+                                        onValueChange = viewModel::onDurationMinChange,
+                                        label = { Text("Min") },
+                                        isError = state.durationRangeError != null,
+                                        singleLine = true,
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("exercise_duration_min"),
+                                    )
+                                    OutlinedTextField(
+                                        value = state.defaultDurationMaxText,
+                                        onValueChange = viewModel::onDurationMaxChange,
+                                        label = { Text("Max") },
+                                        isError = state.durationRangeError != null,
+                                        supportingText = state.durationRangeError?.let { error -> { Text(error) } },
+                                        singleLine = true,
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("exercise_duration_max"),
+                                    )
+                                }
+                                Caption("Leave both empty for an unspecified target range.")
+                            }
                         }
                     }
                 }
@@ -306,17 +360,27 @@ private fun BuiltInInfoCard(state: ExerciseEditorUiState) {
         verticalArrangement = Arrangement.spacedBy(LiftLogSpacing.xxs),
     ) {
         Caption(
-            "Built-in exercise — category, type, and weight convention are fixed by the " +
-                "catalog. You can rename it or archive it; renaming propagates to history.",
+            "Built-in exercise — category, load handling, measurement mode, and weight " +
+                "convention are fixed by the catalog. You can rename it or archive it; " +
+                "renaming propagates to history.",
         )
         InfoRow("Category", state.category.displayLabel())
         HorizontalDivider(color = colors.divider)
-        InfoRow("Type", state.exerciseType.displayLabel())
+        InfoRow("Load handling", state.loadMode.displayLabel())
+        HorizontalDivider(color = colors.divider)
+        InfoRow("Measures", state.measurementMode.displayLabel())
         HorizontalDivider(color = colors.divider)
         InfoRow("Weight tracking", state.weightConvention.displayLabel())
         if (state.defaultRepMinText.isNotBlank() && state.defaultRepMaxText.isNotBlank()) {
             HorizontalDivider(color = colors.divider)
             InfoRow("Default target reps", "${state.defaultRepMinText}–${state.defaultRepMaxText}")
+        }
+        if (state.defaultDurationMinText.isNotBlank() && state.defaultDurationMaxText.isNotBlank()) {
+            HorizontalDivider(color = colors.divider)
+            InfoRow(
+                "Default target duration",
+                "${state.defaultDurationMinText}–${state.defaultDurationMaxText} s",
+            )
         }
     }
 }
