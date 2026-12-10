@@ -918,6 +918,8 @@ Implemented in pure Kotlin (`ChartAggregator`) over rows loaded by an indexed SQ
 
 ## 10. App lock / biometrics (optional feature)
 
+> SUPERSEDED by BACKUP.md (simplified Task 8, 2026-12-10). Retained for history only; not authorized.
+
 - Preference `appLockEnabled` (DataStore). When enabled, the UI is gated by an opaque lock screen on cold start and on resume-after-background-beyond-threshold.
 - **Library choice — RESOLVED (D1 = Stack A; D5 approved 2026-12-05):** `androidx.biometric:biometric:1.4.0` (minSdk 24 ✅ = Stack A's minimum; AAR-verified). Device-credential fallback via platform `KeyguardManager.confirmDeviceCredential` remains the universal non-biometric path. (The Stack B pinned alternative `biometric:1.1.0` is rejected with Stack B.)
 - **Authentication policy (approved D5 — device-authentication-only, no LiftLog PIN; API 24 → current):**
@@ -945,6 +947,8 @@ Task 8 implements exactly the D5-approved policy:
 ---
 
 ## 11. Portable `.fitlog` backup format — specification (container v1; payload schema v1 → v2 proposed)
+
+> SUPERSEDED by BACKUP.md (simplified Task 8, 2026-12-10). Retained for history only; not authorized.
 
 Design goals (plan §11.2): device-independent (passphrase-only), cross-platform implementable **without** reading our source, versioned, authenticated, validated before use.
 
@@ -2006,6 +2010,8 @@ The format above (magic, fixed offsets, KDF params, GCM AAD convention, JSON sch
 
 ## 12. JSON / CSV export design (plan §11.4; finalized for Task 8 — 2026-12-10 planning pass)
 
+> SUPERSEDED by BACKUP.md (simplified Task 8, 2026-12-10). Retained for history only; not authorized.
+
 - **JSON export**: the same payload **schema** as the encrypted backup — **v2** after D-T7-5
   approval (§11.2.3, including all Task 7 fields and the frozen session-exercise snapshots) —
   emitted WITHOUT the container and WITHOUT encryption (the bare JSON document a backup would
@@ -2064,6 +2070,8 @@ The format above (magic, fixed offsets, KDF params, GCM AAD convention, JSON sch
 
 ## 13. Android backup / data-extraction policy (plan §12.3)
 
+> SUPERSEDED by BACKUP.md (simplified Task 8, 2026-12-10). Retained for history only; not authorized.
+
 **Decision: `android:allowBackup="false"`** plus explicit `dataExtractionRules`/`backupRules` XML that exclude everything (belt-and-braces for OEM tools that honor D2D rules even when auto-backup is off).
 
 Rationale: the DB is encrypted with a **device-bound** Keystore-wrapped key. Copying it via cloud backup or device-to-device transfer to a new phone produces an unusable file (key never travels) — exactly the trap the plan warns about. Excluding everything makes behavior deterministic: **the only supported migration path is a verified `.fitlog` restore.**
@@ -2082,6 +2090,8 @@ Documented behavior gaps (unchanged policy, recorded for the owner):
 
 ## 14. Storage Access Framework flows
 
+> SUPERSEDED by BACKUP.md (simplified Task 8, 2026-12-10). Retained for history only; not authorized.
+
 - **Create backup / export**: `ACTION_CREATE_DOCUMENT` with mime `application/octet-stream` (`.fitlog`) / `text/csv` / `application/json`; user picks location (local folder, USB via system provider). Stream writes; no `MANAGE_EXTERNAL_STORAGE`, no broad permissions.
 - **Open backup / import**: `ACTION_OPEN_DOCUMENT` + `takePersistableUriPermission` only if re-opening is needed (it isn't — each import re-prompts; simpler and safer).
 - Persisted URIs: none required. No file is written outside the user-chosen document or app-private storage.
@@ -2090,6 +2100,8 @@ Documented behavior gaps (unchanged policy, recorded for the owner):
 ---
 
 ## 15. Error handling, logging, privacy, component security
+
+> SUPERSEDED by BACKUP.md (simplified Task 8, 2026-12-10). Retained for history only; not authorized.
 
 - **Logging**: release builds use a logging wrapper that redacts/omits anything DB-, workout-, key-, or passphrase-related; no `Log.*` of sensitive content anywhere (plan §12.6). Debug builds still avoid keys/passphrases.
 - **Exceptions**: user-facing operations surface typed, actionable errors ("Backup corrupted", "Wrong passphrase", "Storage unavailable"); crash loops never auto-delete data.
@@ -2337,6 +2349,8 @@ The earlier draft validated sets against the exercise's **current** library mode
 - **Workout UI:** numeric-seconds entry (plain integer seconds stored/parsed; `m:ss` is display formatting only) + ± steppers (±5 s — shipped in Task 7) reusing the existing debounced/serialized autosave, write-mutex, exit-flush, and editor-lock machinery; completion/warm-up semantics unchanged; prefill/previous-session copies duration **plan data** (targets, weight, warm-up) and never actuals/completion. A running stopwatch is an **optional enhancement, not a prerequisite** (D-T7-3 **APPROVED: DEFER** 2026-12-10 — no stopwatch in Task 7; numeric entry + steppers only; a future milestone may reconsider). The repetition workflow is unchanged.
 
 ### 20.6 Backup / export implications (Task 8 owns implementation)
+
+> SUPERSEDED by BACKUP.md (simplified Task 8, 2026-12-10). Retained for history only; not authorized.
 
 - **Container and crypto unchanged** (§11.1): magic, `formatVersion = 0x01`, KDF/cipher ids and parameters, AAD convention, and reader ceilings are untouched — approved decision D4 is not affected.
 - **Payload schema evolves to `liftlog-backup-v2`** (§11.2 proposed revision): optional fields for `measurementMode` and the duration columns on `exercises` / `routineExercises` / `sets`, the `measurementMode`/`loadMode`/`weightConvention` snapshots on `sessionExercises`, plus the `MeasurementMode` and `LoadMode` enum values.

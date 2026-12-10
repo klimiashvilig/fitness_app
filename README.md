@@ -3,6 +3,8 @@
 Local-first, offline Android strength-training tracker: Kotlin + Jetpack Compose (Material 3),
 single-activity MVVM. No account, no cloud, no analytics — you own your data.
 
+**Status:** Task 8 revised: simple JSON backup/restore — see [BACKUP.md](BACKUP.md).
+
 **Current state:** Task 7 complete, corrective passes complete, verified (2026-12-10), and
 **formally accepted by the product owner**. A **Task 8 design proposal (documentation-only)
 was prepared 2026-12-10, corrected by a design-correction pass the same day, corrected again by
@@ -185,6 +187,14 @@ prompts you to resume or finish it instead of silently creating a second active 
 Exercise-progression charts, bodyweight charts, backup/restore, and the retro style remained
 later tasks at that point (charts arrived in Task 6; backup/restore and the retro style are later
 tasks).
+
+## Backup and restore
+
+LiftLog can export your complete data — workouts, exercises, routines, bodyweight
+measurements, and preferences — to a user-chosen JSON file, and restore from such a file by
+replacing all data on the device. **Backup files are not encrypted**: anyone with the file
+can read your workouts, so store it somewhere you trust. Format, sequences, and validation
+rules: [BACKUP.md](BACKUP.md).
 
 ## Documentation (source of truth)
 
