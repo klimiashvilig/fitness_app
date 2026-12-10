@@ -723,6 +723,70 @@ flaked an unrelated `ExerciseLibraryUiTest` Compose timeout on the loaded emulat
 isolated rerun and in every subsequent full run). Schema remains version 1, no migration,
 `app/schemas` untouched.
 
+### 7.15 Task 7 corrective pass — duration stepper data loss (typed-input base + stale-callback guard)
+
+The source review of the Task 7 implementation found two data-loss paths in
+`ActiveWorkoutViewModel.adjustDuration` — the same defect class §7.13/§7.14 fixed for the weight
+stepper, plus one duration-specific ordering defect:
+
+1. **Pending typed input was ignored as the stepper base.** The transform preferred the persisted
+   value (`stored != null -> stored`) over the entered text, so with a stored 30 s and a typed
+   45 s whose 450 ms debounce had not fired, `+5` saved **35** instead of 50. The base order is
+   now: the valid typed duration buffer first, then the stored value, then the same safe zero
+   fallback — with the existing 1…86 400 s bounds unchanged and invalid/empty typed text never
+   silently accepted as a valid duration (it falls through to the stored value exactly as before).
+2. **A stale stepper write could overwrite a newer edit.** `onWritten` unconditionally re-rendered
+   `durationText` with the value the stepper saved, so a newer duration typed while the write was
+   suspended was destroyed by the older callback — and the subsequent debounce could then persist
+   the stale value (the §7.13/§7.14 defect-2 class, verbatim).
+
+**The implementation follows the Task 6 solution with one duration-specific strengthening.**
+`onDurationTextChange` now tracks a per-set `pendingDurationSeconds` entry with a monotonic edit
+identity (`PendingDurationEdit`, the duration analogue of `PendingWeightEdit`; removed on
+empty/invalid text, retired by a successful commit or stepper write **only while it is still that
+same edit**, cleared by a successful finish/exit flush, pruned by `load`, kept by a failed write).
+`adjustDuration` captures the consumed identity **and the typed base synchronously before any
+suspension**; on success `onWritten` retires the entry and re-renders the buffer only when no
+newer identity arrived (`current <= captured`, sentinel `NO_PENDING_DURATION_EDIT = -1`). The
+**strengthening**: unlike the weight stepper (whose base re-reads the live buffer inside the
+transform because it prefers the STORED value), the duration stepper's typed base is captured at
+operation start and NOT re-read in the transform — otherwise a newer edit entered mid-flight would
+be double-counted by a stepper that never consumed it (its write would persist `newer + step`
+while leaving the newer edit pending). The row itself is still re-read under `writeMutex`, so the
+read-modify-write invariant of `mutateSet` is unchanged. No new synchronization mechanism: the
+existing `writeMutex` and monotonic identity do all the work. Finish/exit guarantees are
+unchanged in structure — the exit-flush lock, the debounced-job cancellation, and the
+`flushAllBuffers` gate are untouched; the flush now also clears `pendingDurationSeconds`, and an
+older in-flight stepper write cannot overwrite a newer edit after the flush because `onWritten`
+runs under the same mutex the flush serializes behind (§7.14's ordering argument applies
+verbatim).
+
+New `Task7DurationStepperRaceTest` (10 instrumentation tests, the §7.14 determinism model — real
+ViewModel + harness database, the stepper held at a controlled suspension point via
+`lockWriteMutexForTesting`, bounded polls onto convergence points, never sleep-sampled races):
+(A) the stepper uses the pending typed input as its base on increment AND decrement (typed 45 over
+stored 30 → 50/40) and falls back to the stored value when the typed buffer is invalid; (B) a
+newer edit typed during an in-flight stepper write survives it and is eventually persisted (both
+the no-pending-at-start and replaced-identity variants, resolved through finish); (C) a failed
+stepper write (row deleted mid-queue) keeps the pending edit and buffer, and a retry persists the
+intended value; (D) finish and safe-exit flush the latest pending duration edit, including with
+an older in-flight stepper write (the late callback can never replace the flushed value).
+
+Verification (final sources): **148/148 JVM** + **196/196 instrumentation on EACH of API 24 (7.0)
+and API 31 (12)** (186 pre-existing + the 10 new; every Task 2–7 suite unchanged) + lint 0 errors
+(2 pre-existing dependency-version warnings) + adb-driven production smoke on each emulator
+(stored 30 s → typed 45 s → immediate `+5` shows and persists **50**; a newer typed edit entered
+during the stepper's persistence window survives and is what exit/finish persists — never the
+stepper's intermediate value; exit and finish each flush the latest pending duration edit and
+History shows it; 0 fatal exceptions). The failed-write path is not reproducible through the
+production UI (it needs DB-level fault injection) and is covered deterministically by the
+instrumentation test only. Remaining limitations: the production smoke races the real 450 ms
+debounce with adb-latency timing (best-effort by nature — the deterministic guarantee lives in the
+instrumentation suite); REPS_AND_DURATION sets share the same code path but were smoke-tested
+only through DURATION sets. Schema untouched (still version 2); no migration; `app/schemas`
+unchanged; the Task 7 architectural decisions (measurement/load-mode model, v1→v2 migration
+policy) are unchanged and D-T7-5 remains OPEN.
+
 ## 8. Chart aggregation and analytics rules (exact)
 
 ### 8.1 Exercise progression chart — primary algorithm
@@ -1041,6 +1105,7 @@ Everything else in this document is an engineering decision recorded here with r
 | 2026-12-10 | **Timed-exercise architecture (§20) APPROVED by the product owner — documentation-only decision recording; still NOT implemented; schema remains version 1.** D-T7-1 approves the corrected §20 design exactly as specified: independent `measurement_mode` / `load_mode` / `weight_convention` dimensions (§20.2); `exercise_type` deprecated as a legacy classification, retained without rewriting; first-class duration fields instead of seconds in `actual_reps`; immutable `session_exercises` snapshots of all three configuration dimensions, copied at session-exercise creation (§20.4); the existing-session migration/backfill strategy and the additive Room v1 → v2 migration (12 new columns + 5 backfill UPDATEs, §20.3); historical validation and interpretation via the session snapshots; existing stored set values never rewritten or reinterpreted. D-T7-2: all three measurement modes ship in Task 7, including the `REPS_AND_DURATION` per-set channel-selection UI — not reduced to reps-only + duration-only. D-T7-3: DEFER — no running stopwatch in Task 7; numeric duration entry + steppers only. D-T7-4: built-in exercises stay frozen with respect to measurement/load configuration (rename + archive only under the existing rules); existing built-in `TIMED` exercises become duration-loggable through the migration mapping; weighted timed exercises are custom exercises. D-T7-6: milestone sequence 7 → 8 → 9 approved (sequence only — Tasks 8/9 NOT authorized). **D-T7-5 remains OPEN** — the `.fitlog` v2 payload policy (§20.6) is not approved or implemented here; it will be reviewed when Task 8 is considered for authorization. KI-9's proposed resolution is approved for implementation, but KI-9 remains OPEN until Task 7 is implemented and verified. Task 7 implementation remains unauthorized. No application code, entity, DAO, repository, schema export, test, Gradle, or UI file was changed. |
 
 | 2026-12-10 | **Task 7 IMPLEMENTED AND VERIFIED — timed exercise support shipped exactly as approved in §20 (baseline `79fb737`; commits `891154a`/`eb6c8aa`/`1f8b661`/`3797998` + docs).** Findings that refine this document: (1) **the schema is now version 2** — `MIGRATION_1_2` implements §20.3 verbatim (12 `ALTER TABLE` + 5 backfill `UPDATE`s; the legacy `CASE` deliberately has **no `ELSE`** so an unexpected legacy value fails the migration loudly with a NOT NULL violation instead of guessing — `SchemaMigrationTest.unexpectedLegacyExerciseTypeAbortsTheMigrationInsteadOfGuessing` proves it); `app/schemas/.../2.json` committed and asserted by `RoomSchemaTest`; wired via `addMigrations` in `LiftLogDatabaseFactory`; `fallbackToDestructiveMigration` remains forbidden. (2) **the snapshots are real** — every session-exercise creation path (routine start, empty start, copy-from-previous, runtime add) copies the exercise's current `measurement_mode`/`load_mode`/`weight_convention` into the `session_exercises` row; retained rows during reorder/bulk updates keep their stored snapshots; `Validation.requireSetEntryForSnapshot` + the `load_mode ↔ weight_convention` pair rule enforce §20.4 at the repository boundary, keyed exclusively on the snapshots. (3) **duration is first-class** — integer seconds end to end (`m:ss` is display-only), 1…86 400 s band, all-or-nothing target ranges, duration buffers reuse the Task 4/5 debounce/flush/exit-gate machinery, and the finish/exit validation now includes duration buffers; no v1 row ever receives a synthesized duration. (4) **analytics are channel-separated by construction** — a separate `AnalyticsDao.getDurationChartRows` projection (`actual_duration_seconds IS NOT NULL`, no weight requirement), pure `DurationChartAggregator`/`DurationRecordsAnalyzer` (§20.5 rules incl. the tie representative), duration chart + record cards on the progression screen; no 1RM is computed from durations and rep analytics never read duration columns. (5) **Task 6 behavior preserved** — every Task 2–6 suite passes (fixture-construction updates only; no assertion changes). Verification: **148/148 JVM** + **186/186 instrumentation on EACH of API 24/API 31** (incl. `SchemaMigrationTest` on a representative all-five-legacy-types v1 fixture, `Task7WorkoutTest` 11, `Task7UiTest` 3) + lint 0 errors + adb production smokes 11/11 checks on each emulator (typed 38 s + stepper 43 s on catalog Plank, DURATION set shows no reps field, duration progression + longest-duration records, History detail shows 43 s, editor exposes the independent pickers; 0 fatal exceptions). **KI-9 resolved.** D-T7-5 stays OPEN; §20.6's payload policy remains a documented proposal — the Task 8 serialization handoff is recorded in plan §24A.8 (documentation only). |
+| 2026-12-10 | **Task 7 CORRECTIVE PASS implemented and verified — duration stepper data loss prevented** (baseline `7a28b40`; Task 7 corrective scope only — Tasks 8/9 NOT started). Full record in **§7.15**; findings that refine this document: (1) **the duration stepper's base is the user's valid typed buffer first** — the pre-fix transform preferred the persisted value over the entered text, so stepping a typed 45 s over a stored 30 s saved 35 instead of 50; the base order is now typed buffer → stored value → zero fallback with the unchanged 1…86 400 s bounds, and invalid/empty typed text is never silently accepted as a duration. (2) **a stale stepper write can no longer overwrite a newer edit** (the §7.14 defect-2 class, duration edition) — `onDurationTextChange` tracks a per-set pending duration edit with a monotonic identity (`pendingDurationSeconds`/`PendingDurationEdit`), `adjustDuration` captures the consumed identity AND the typed base synchronously before any suspension, and `onWritten` retires/re-renders only when no newer identity arrived; the typed base is deliberately captured at operation start rather than re-read in the transform (the weight stepper's live re-read would double-count a newer edit the stepper never consumed). Successful commits and the finish/exit flush retire their entries with the same identity rule; failed writes never discard a pending edit. No new synchronization mechanism; `writeMutex` + monotonic identity as in §7.13/§7.14. (3) **finish/exit guarantees unchanged in structure** — the exit-flush lock, job cancellation, and `collectInvalidBuffers` gate are untouched; the flush now also clears the pending duration map, and an older in-flight stepper write cannot replace a newer edit after the flush (same-mutex ordering as §7.14). New `Task7DurationStepperRaceTest` (10 instrumentation tests: typed-base increment/decrement, invalid-buffer fallback, newer-edit survival in both race variants, failed-write preservation + retry, finish/exit flush with and without an in-flight stepper write). Verification: **148/148 JVM** + **196/196 instrumentation on EACH of API 24/API 31** + lint 0 errors (2 pre-existing dependency-version warnings) + adb production smokes on each emulator (typed 45 s + immediate `+5` shows and persists 50; newer edit during the stepper's persistence window survives and is what exit/finish persists; finish/exit flush the latest pending duration and History shows it; 0 fatal exceptions). Schema untouched (still version 2); Task 7 architectural decisions unchanged; KI-9 stays resolved; D-T7-5 stays OPEN. |
 
 ## 20. Timed-exercise architecture — IMPLEMENTED AND VERIFIED (Task 7 shipped 2026-12-10; KI-9 resolved)
 
