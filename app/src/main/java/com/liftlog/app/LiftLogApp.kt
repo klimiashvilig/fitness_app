@@ -2,6 +2,10 @@ package com.liftlog.app
 
 import android.app.Application
 import android.content.Context
+import com.liftlog.app.data.backup.BackupExporter
+import com.liftlog.app.data.backup.BackupRestorer
+import com.liftlog.app.data.backup.BackupSettingsPort
+import com.liftlog.app.data.backup.DataStoreBackupSettings
 import com.liftlog.app.data.crypto.DatabaseKeyProvider
 import com.liftlog.app.data.db.LiftLogDatabase
 import com.liftlog.app.data.db.LiftLogDatabaseFactory
@@ -102,8 +106,21 @@ class AppContainer(
         RoomBodyweightRepository(database.bodyweightDao())
     }
 
-    /** Task 6 — read-only analytics projections for charts/records (ARCHITECTURE.md §6/§8). */
+    /** Analytics projections for charts/records (ARCHITECTURE.md §6/§8). */
     val analyticsRepository: AnalyticsRepository by lazy {
         RoomAnalyticsRepository(database.analyticsDao())
+    }
+
+    /** Backup/restore settings seam (portable preferences + last-backup timestamp; BACKUP.md). */
+    val backupSettings: BackupSettingsPort by lazy {
+        DataStoreBackupSettings(context.settingsDataStore)
+    }
+
+    val backupExporter: BackupExporter by lazy {
+        BackupExporter(database, database.backupDao(), backupSettings, BuildConfig.VERSION_NAME)
+    }
+
+    val backupRestorer: BackupRestorer by lazy {
+        BackupRestorer(database, database.backupDao(), backupSettings)
     }
 }

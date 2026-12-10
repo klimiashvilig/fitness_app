@@ -6,6 +6,7 @@ import androidx.room.TypeConverters
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.liftlog.app.data.db.dao.AnalyticsDao
+import com.liftlog.app.data.db.dao.BackupDao
 import com.liftlog.app.data.db.dao.BodyweightDao
 import com.liftlog.app.data.db.dao.ExerciseDao
 import com.liftlog.app.data.db.dao.RoutineDao
@@ -57,6 +58,9 @@ abstract class LiftLogDatabase : RoomDatabase() {
 
     /** Task 6 — read-only analytics projections (charts/records); no schema impact (§8). */
     abstract fun analyticsDao(): AnalyticsDao
+
+    /** Whole-table export/restore access (BACKUP.md); adding a DAO does not change the schema. */
+    abstract fun backupDao(): BackupDao
 
     companion object {
         /**
