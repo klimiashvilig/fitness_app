@@ -28,6 +28,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.liftlog.app.domain.analytics.ChartDateRange
 import com.liftlog.app.domain.analytics.ChartPoint
+import com.liftlog.app.domain.analytics.DurationBucket
+import com.liftlog.app.domain.analytics.DurationChart
+import com.liftlog.app.domain.analytics.DurationChartPoint
 import com.liftlog.app.domain.analytics.ExerciseChart
 import com.liftlog.app.domain.analytics.RepRangeBucket
 import com.liftlog.app.domain.model.Exercise
@@ -148,6 +151,20 @@ fun ExerciseProgressScreen(
                     )
                 }
 
+                // Task 7 (ARCHITECTURE.md §20.5): the DURATION channel gets its own chart,
+                // legend, and point mirror — routed by the stored duration channel, never
+                // mixed with the weight chart above, and shown only when the exercise has
+                // duration data at all.
+                if (state.hasAnyDurationData) {
+                    item {
+                        DurationChartCard(
+                            state = state,
+                            onSelection = { selectedPointText = it },
+                            onToggleDurationSeries = viewModel::toggleDurationSeries,
+                        )
+                    }
+                }
+
                 val selection = selectedPointText
                 if (selection != null) {
                     item {
@@ -167,7 +184,9 @@ fun ExerciseProgressScreen(
                     }
                 }
 
-                if (state.records.isNotEmpty() || state.estimates.isNotEmpty()) {
+                if (state.records.isNotEmpty() || state.estimates.isNotEmpty() ||
+                    state.durationRecords.isNotEmpty()
+                ) {
                     item {
                         RecordsCard(state = state)
                     }
@@ -322,10 +341,45 @@ private fun RecordsCard(state: ExerciseProgressUiState) {
                 modifier = Modifier.testTag("record_per_reps"),
             )
         }
+        if (state.durationRecords.isNotEmpty()) {
+            Text(
+                text = "Longest duration",
+                style = MaterialTheme.typography.titleSmall,
+                color = colors.textPrimary,
+                modifier = Modifier.padding(top = LiftLogSpacing.xs),
+            )
+            state.durationRecords.forEach { record ->
+                Text(
+                    text = "${record.bucket.label()} · ${record.durationSeconds} s" +
+                        " · ${LiftLogChartDates.formatDayLabel(record.startedAt)}",
+                    style = MaterialTheme.typography.bodyMedium.tabular(),
+                    color = colors.textPrimary,
+                    modifier = Modifier.testTag("duration_record_${record.bucket.label()}"),
+                )
+            }
+        }
+        if (state.durationSecondsRecords.isNotEmpty()) {
+            Text(
+                text = "Longest hold per duration",
+                style = MaterialTheme.typography.titleSmall,
+                color = colors.textPrimary,
+                modifier = Modifier.padding(top = LiftLogSpacing.xs),
+            )
+            Text(
+                text = state.durationSecondsRecords.joinToString(" · ") { record ->
+                    "${record.durationSeconds} s"
+                },
+                style = MaterialTheme.typography.bodyMedium.tabular(),
+                color = colors.textPrimary,
+                modifier = Modifier.testTag("duration_record_per_seconds"),
+            )
+        }
         HorizontalDivider(color = colors.divider)
         Text(
             text = "Estimates use 1RM ≈ weight × (1 + reps ÷ 30) on the best eligible set " +
-                "per rep range; warm-up and incomplete sets never count.",
+                "per rep range; warm-up and incomplete sets never count. Duration records are " +
+                "computed only from duration-channel sets — duration and repetition records " +
+                "are never mixed, and no 1RM estimate is derived from durations.",
             style = MaterialTheme.typography.bodySmall,
             color = colors.textSecondary,
         )
@@ -385,6 +439,130 @@ internal fun tooltipForPoint(
         append(bucket.label())
         append(" · ")
         append(point.actualReps?.let { "$it reps" } ?: "– reps")
+        if (point.tiedSetCount > 1) {
+            append(" · (+${point.tiedSetCount - 1} tied sets)")
+        }
+    }
+}
+
+/**
+ * Maps the aggregated duration chart model onto drawable series (Task 7) — the same palette
+ * rules as the weight chart: stable bucket order → palette index, Unspecified → neutral gray,
+ * y = duration in seconds (seconds are canonical; no unit conversion exists for durations).
+ */
+@Composable
+private fun durationChartLinesFor(
+    state: ExerciseProgressUiState,
+    colors: LiftLogColors,
+): List<LiftLogChartSeries> = state.durationChart.series
+    .mapIndexed { index, series ->
+        val color = if (series.bucket.isUnspecified) {
+            colors.textSecondary // neutral gray for Unspecified (§20.5)
+        } else {
+            colors.seriesPalette[index % colors.seriesPalette.size]
+        }
+        LiftLogChartSeries(
+            key = series.bucket,
+            label = series.bucket.label(),
+            color = color,
+            points = series.points.map { point ->
+                LiftLogChartPoint(
+                    x = point.dayStartMillis.toDouble(),
+                    y = point.durationSeconds.toDouble(),
+                )
+            },
+        )
+    }
+
+/**
+ * Duration chart card (Task 7, ARCHITECTURE.md §20.5): mirrors the weight chart's rules per
+ * channel — always-visible legend with visibility toggles surviving the all-hidden state, an
+ * empty-range state, and the tap/selection text mirror (canvas markers have no semantics).
+ */
+@Composable
+private fun DurationChartCard(
+    state: ExerciseProgressUiState,
+    onSelection: (String) -> Unit,
+    onToggleDurationSeries: (DurationBucket) -> Unit,
+) {
+    val colors = LocalLiftLogColors.current
+    SectionCard(title = "Duration progression (seconds)") {
+        val allLines = durationChartLinesFor(state, colors)
+        val drawn = allLines.filter { it.key !in state.hiddenDurationSeries }
+        when {
+            !state.hasAnyDurationData -> Text(
+                text = "No duration data yet.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.textSecondary,
+                modifier = Modifier.testTag("duration_chart_no_data"),
+            )
+
+            allLines.isEmpty() -> Text(
+                text = "No data in the selected period.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.textSecondary,
+                modifier = Modifier.testTag("duration_chart_empty_range"),
+            )
+
+            else -> {
+                if (drawn.isNotEmpty()) {
+                    LiftLogLineChart(
+                        series = drawn,
+                        xAxisLabel = { LiftLogChartDates.formatAxisLabel(it.toLong()) },
+                        yAxisLabel = { value -> "${trimOneDecimal(value)} s" },
+                        tooltipFor = { key, x, _ ->
+                            durationTooltipForPoint(
+                                state.durationChart,
+                                key as DurationBucket,
+                                x.toLong(),
+                            )
+                        },
+                        onSelection = onSelection,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 220.dp)
+                            .testTag("duration_chart"),
+                    )
+                } else {
+                    Text(
+                        text = "All series are hidden — tap a legend chip to show one.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.textSecondary,
+                        modifier = Modifier
+                            .testTag("duration_chart_empty_range")
+                            .padding(vertical = LiftLogSpacing.md),
+                    )
+                }
+                LiftLogChartLegend(
+                    series = allLines,
+                    hiddenKeys = state.hiddenDurationSeries,
+                    onToggle = { key -> onToggleDurationSeries(key as DurationBucket) },
+                    modifier = Modifier.padding(top = LiftLogSpacing.xs),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Tooltip text for one plotted DURATION point (ARCHITECTURE.md §20.5 tooltip mirror): date,
+ * duration, target bucket or Unspecified, and the tied-set count. Pure so it is
+ * JVM-unit-testable, like [tooltipForPoint].
+ */
+internal fun durationTooltipForPoint(
+    chart: DurationChart,
+    bucket: DurationBucket,
+    dayStartMillis: Long,
+): String? {
+    val series = chart.series.firstOrNull { it.bucket == bucket } ?: return null
+    val point: DurationChartPoint =
+        series.points.firstOrNull { it.dayStartMillis == dayStartMillis } ?: return null
+    return buildString {
+        append(LiftLogChartDates.formatDayLabel(point.dayStartMillis))
+        append(" · ")
+        append("${point.durationSeconds} s")
+        append(" · ")
+        append(bucket.label())
         if (point.tiedSetCount > 1) {
             append(" · (+${point.tiedSetCount - 1} tied sets)")
         }

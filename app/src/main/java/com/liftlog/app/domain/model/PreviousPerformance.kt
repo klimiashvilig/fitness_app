@@ -44,6 +44,11 @@ internal fun SetEntry.historySummary(unit: WeightUnit = WeightUnit.KG): String? 
     if (weight == null && reps == null && duration == null) return null
     return buildString {
         if (duration != null) {
+            // Duration channel first; a co-recorded rep count stays visible (REPS_AND_DURATION).
+            if (reps != null) {
+                append(reps)
+                append(" reps · ")
+            }
             append(duration)
         } else {
             append(reps ?: "–")

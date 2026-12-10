@@ -1,6 +1,7 @@
 package com.liftlog.app.domain.model
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -164,6 +165,97 @@ class WorkoutDomainTest {
         assertEquals("12 reps", repsOnly.historySummary())
     }
 
+    // ---- Task 7: duration-channel rendering and plan-vs-results prefill ----
+
+    @Test
+    fun historySummaryRendersDurationSetsByTheirStoredChannel() {
+        // A duration set shows seconds + its duration target — never a rep count (§24A.6).
+        val timed = set(
+            setId = "t1",
+            actualDurationSeconds = 38,
+            targetDurationMin = 30,
+            targetDurationMax = 45,
+        )
+        assertEquals("38 s · target 30 s–45 s", timed.historySummary())
+        val weightedTimed = set(
+            setId = "t2",
+            weightKg = 10.0,
+            actualDurationSeconds = 75,
+        )
+        assertEquals("1:15 · 10 kg", weightedTimed.historySummary())
+        val both = set(setId = "t3", actualReps = 8, actualDurationSeconds = 40)
+        // REPS_AND_DURATION: both populated channels are shown honestly.
+        assertEquals("8 reps · 40 s", both.historySummary())
+        // A duration-only set is NOT null (it carries a displayable value).
+        assertNull(set(setId = "t4").historySummary())
+    }
+
+    @Test
+    fun durationTargetResolutionFollowsTheSamePrecedence() {
+        assertEquals(30 to 45, resolveTargetDurationRange(30, 45, 20, 30))
+        assertEquals(20 to 30, resolveTargetDurationRange(null, null, 20, 30))
+        assertEquals(null to null, resolveTargetDurationRange(null, null, null, null))
+    }
+
+    @Test
+    fun prefillCopiesDurationTargetsAsPlanAndNeverActualDurations() {
+        val existing = listOf(
+            set(setId = "s1", setNumber = 1, actualDurationSeconds = null),
+            set(setId = "s2", setNumber = 2, actualDurationSeconds = 20, targetDurationMin = 5, targetDurationMax = 10),
+        )
+        val previous = listOf(
+            set(setId = "p1", setNumber = 1, weightKg = 10.0, actualDurationSeconds = 38,
+                targetDurationMin = 30, targetDurationMax = 45),
+            set(setId = "p2", setNumber = 2, actualDurationSeconds = 42, isWarmup = true),
+            set(setId = "p3", setNumber = 3, actualDurationSeconds = 35,
+                targetDurationMin = 35, targetDurationMax = 45),
+        )
+        var counter = 0
+        val result = prefillSets(
+            sessionExerciseId = "se-1",
+            existing = existing,
+            previous = previous,
+            newId = { "new-${++counter}" },
+            measurementMode = MeasurementMode.DURATION,
+            allowsExternalWeight = true,
+        )
+        // Set 1: blank duration TARGET filled from the previous plan; the actual 38 s stays out.
+        assertEquals(30, result[0].targetDurationMinSeconds)
+        assertEquals(45, result[0].targetDurationMaxSeconds)
+        assertNull(result[0].actualDurationSeconds)
+        assertEquals(10.0, result[0].weightKg)
+        // Set 2: entered targets are never overwritten by the suggestion.
+        assertEquals(5, result[1].targetDurationMinSeconds)
+        assertEquals(10, result[1].targetDurationMaxSeconds)
+        assertEquals(20, result[1].actualDurationSeconds)
+        // Set 3 appended: duration target plan copied, actual/completion never copied.
+        assertEquals(35, result[2].targetDurationMinSeconds)
+        assertEquals(45, result[2].targetDurationMaxSeconds)
+        assertNull(result[2].actualDurationSeconds)
+        assertFalse(result[2].isCompleted)
+    }
+
+    @Test
+    fun prefillNeverCopiesRepsIntoADurationSessionOrWeightIntoANoLoadSession() {
+        val existing = listOf(set(setId = "s1", setNumber = 1))
+        val previous = listOf(
+            set(setId = "p1", setNumber = 1, weightKg = 20.0, actualReps = 8, targetMin = 5, targetMax = 6),
+        )
+        val durationSession = prefillSets(
+            sessionExerciseId = "se-1",
+            existing = existing,
+            previous = previous,
+            newId = { "x" },
+            measurementMode = MeasurementMode.DURATION,
+            allowsExternalWeight = false,
+        )
+        // The rep target is not duration-channel data and the weight violates the load
+        // snapshot — neither suggestion may land (§24A.5/§24A.6).
+        assertNull(durationSession[0].targetRepMin)
+        assertNull(durationSession[0].targetRepMax)
+        assertNull(durationSession[0].weightKg)
+    }
+
     private fun set(
         setId: String,
         setNumber: Int = 1,
@@ -174,6 +266,9 @@ class WorkoutDomainTest {
         isWarmup: Boolean = false,
         isCompleted: Boolean = false,
         rir: Int? = null,
+        actualDurationSeconds: Int? = null,
+        targetDurationMin: Int? = null,
+        targetDurationMax: Int? = null,
     ) = SetEntry(
         setId = setId,
         sessionExerciseId = "se-1",
@@ -182,6 +277,9 @@ class WorkoutDomainTest {
         actualReps = actualReps,
         targetRepMin = targetMin,
         targetRepMax = targetMax,
+        actualDurationSeconds = actualDurationSeconds,
+        targetDurationMinSeconds = targetDurationMin,
+        targetDurationMaxSeconds = targetDurationMax,
         isWarmup = isWarmup,
         isCompleted = isCompleted,
         rir = rir,

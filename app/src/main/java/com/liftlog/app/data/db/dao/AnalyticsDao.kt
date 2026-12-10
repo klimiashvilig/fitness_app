@@ -24,6 +24,22 @@ data class ChartSetRowPojo(
 )
 
 /**
+ * One eligible historical DURATION set projected for the duration chart/records (Task 7,
+ * ARCHITECTURE.md §20.5). Structurally separate from [ChartSetRowPojo] so the two channels
+ * can never mix in one projection.
+ */
+data class DurationChartRowPojo(
+    @ColumnInfo(name = "set_id") val setId: String,
+    @ColumnInfo(name = "started_at") val startedAt: Long,
+    @ColumnInfo(name = "actual_duration_seconds") val actualDurationSeconds: Int,
+    @ColumnInfo(name = "target_duration_min_seconds") val targetDurationMinSeconds: Int?,
+    @ColumnInfo(name = "target_duration_max_seconds") val targetDurationMaxSeconds: Int?,
+    @ColumnInfo(name = "is_warmup") val isWarmup: Boolean,
+    @ColumnInfo(name = "is_completed") val isCompleted: Boolean,
+    @ColumnInfo(name = "updated_at") val updatedAt: Long,
+)
+
+/**
  * Read-only analytics data access (ARCHITECTURE.md §6 `AnalyticsRepository` / §8).
  *
  * Query-efficiency rules (plan §13, ARCHITECTURE.md §8/§9):
@@ -92,4 +108,38 @@ interface AnalyticsDao {
         exerciseId: String,
         fromMillis: Long?,
     ): List<ChartSetRowPojo>
+
+    /**
+     * Eligible historical DURATION sets of one exercise within an optional time window
+     * (Task 7, ARCHITECTURE.md §20.5): completed sessions only, completed working sets only,
+     * `actual_duration_seconds IS NOT NULL` — the DURATION-channel eligibility. NO weight
+     * requirement (the weight chart's `weight_kg IS NOT NULL` filter belongs to the weight
+     * channel only), and rep values never appear in this projection — channels never mix.
+     */
+    @Query(
+        """
+        SELECT st.set_id AS set_id,
+               s.started_at AS started_at,
+               st.actual_duration_seconds AS actual_duration_seconds,
+               st.target_duration_min_seconds AS target_duration_min_seconds,
+               st.target_duration_max_seconds AS target_duration_max_seconds,
+               st.is_warmup AS is_warmup,
+               st.is_completed AS is_completed,
+               st.updated_at AS updated_at
+        FROM set_entries st
+        JOIN session_exercises se ON se.session_exercise_id = st.session_exercise_id
+        JOIN workout_sessions s ON s.session_id = se.session_id
+        WHERE se.exercise_id = :exerciseId
+          AND s.completed_at IS NOT NULL
+          AND st.is_completed = 1
+          AND st.is_warmup = 0
+          AND st.actual_duration_seconds IS NOT NULL
+          AND (:fromMillis IS NULL OR s.started_at >= :fromMillis)
+        ORDER BY s.started_at ASC, st.set_id ASC
+        """
+    )
+    suspend fun getDurationChartRows(
+        exerciseId: String,
+        fromMillis: Long?,
+    ): List<DurationChartRowPojo>
 }

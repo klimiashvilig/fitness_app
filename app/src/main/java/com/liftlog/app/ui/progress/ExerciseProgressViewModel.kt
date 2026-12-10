@@ -8,6 +8,13 @@ import com.liftlog.app.domain.analytics.BucketRecord
 import com.liftlog.app.domain.analytics.ChartAggregator
 import com.liftlog.app.domain.analytics.ChartDateRange
 import com.liftlog.app.domain.analytics.ChartSetRow
+import com.liftlog.app.domain.analytics.DurationBucket
+import com.liftlog.app.domain.analytics.DurationBucketRecord
+import com.liftlog.app.domain.analytics.DurationChart
+import com.liftlog.app.domain.analytics.DurationChartAggregator
+import com.liftlog.app.domain.analytics.DurationRecordsAnalyzer
+import com.liftlog.app.domain.analytics.DurationSecondsRecord
+import com.liftlog.app.domain.analytics.DurationSetRow
 import com.liftlog.app.domain.analytics.EstimatedOneRepMax
 import com.liftlog.app.domain.analytics.ExerciseChart
 import com.liftlog.app.domain.analytics.RecordsAnalyzer
@@ -49,6 +56,18 @@ data class ExerciseProgressUiState(
     val estimates: List<EstimatedOneRepMax> = emptyList(),
     /** Series hidden via legend taps (keys are [RepRangeBucket]s). */
     val hiddenSeries: Set<RepRangeBucket> = emptySet(),
+    // ---- Task 7 duration channel (plan §8.4/§9.2, ARCHITECTURE.md §20.5) ----
+    // Duration analytics are a SEPARATE per-channel view routed by the stored channel; they
+    // never mix with the weight chart, records, or 1RM estimates above.
+    /** Duration chart for the current date filter; empty when the exercise has no duration rows. */
+    val durationChart: DurationChart = DurationChart(emptyList()),
+    /** True when the exercise has ANY eligible duration row (before the time filter). */
+    val hasAnyDurationData: Boolean = false,
+    /** All-time longest duration per duration bucket / per actual-duration variant. */
+    val durationRecords: List<DurationBucketRecord> = emptyList(),
+    val durationSecondsRecords: List<DurationSecondsRecord> = emptyList(),
+    /** Duration series hidden via legend taps (keys are [DurationBucket]s). */
+    val hiddenDurationSeries: Set<DurationBucket> = emptySet(),
     /** kg/lb display preference (Task 6, KI-8) — display conversion only. */
     val weightUnit: WeightUnit = WeightUnit.KG,
 )
@@ -70,6 +89,9 @@ class ExerciseProgressViewModel(application: Application) : AndroidViewModel(app
 
     /** Eligible rows across ALL time for the current exercise (records source + refetch base). */
     private var allRows: List<ChartSetRow> = emptyList()
+
+    /** Eligible DURATION rows across ALL time (Task 7) — separate channel projection. */
+    private var allDurationRows: List<DurationSetRow> = emptyList()
     private var exerciseId: String? = null
 
     private val timeZone: TimeZone get() = TimeZone.getDefault()
@@ -90,9 +112,17 @@ class ExerciseProgressViewModel(application: Application) : AndroidViewModel(app
             try {
                 val exercise = exerciseRepository.getExercise(id)
                 allRows = analyticsRepository.getChartRows(id, null)
+                // Task 7: the DURATION channel is a separate query/route — never mixed with
+                // the weight rows above (ARCHITECTURE.md §20.5).
+                allDurationRows = analyticsRepository.getDurationChartRows(id, null)
                 val records = RecordsAnalyzer.bestPerBucket(allRows)
                 val repRecords = RecordsAnalyzer.bestPerRepCount(allRows)
                 val estimates = RecordsAnalyzer.estimatedOneRepMaxPerBucket(allRows)
+                // Duration records: longest per bucket / per actual-duration variant. NO Epley
+                // estimate for duration rows — 1RM is repetition-based (§8.2/§20.5).
+                val durationRecords = DurationRecordsAnalyzer.bestPerBucket(allDurationRows)
+                val durationSecondsRecords =
+                    DurationRecordsAnalyzer.bestPerDurationSeconds(allDurationRows)
                 val reference = System.currentTimeMillis()
                 _state.update {
                     it.copy(
@@ -102,8 +132,12 @@ class ExerciseProgressViewModel(application: Application) : AndroidViewModel(app
                         records = records,
                         repRecords = repRecords,
                         estimates = estimates,
+                        hasAnyDurationData = allDurationRows.isNotEmpty(),
+                        durationRecords = durationRecords,
+                        durationSecondsRecords = durationSecondsRecords,
                         referenceMillis = reference,
                         hiddenSeries = emptySet(),
+                        hiddenDurationSeries = emptySet(),
                     )
                 }
                 applyRange(_state.value.dateRange, reference)
@@ -134,7 +168,11 @@ class ExerciseProgressViewModel(application: Application) : AndroidViewModel(app
                 .windowStartMillis(range, reference, timeZone)
             val rows = analyticsRepository.getChartRows(id, from)
             val chart = ChartAggregator.aggregate(rows, timeZone)
-            _state.update { it.copy(chart = chart, errorMessage = null) }
+            // Task 7: the duration channel uses the SAME date filter and reference instant —
+            // its own aggregation over its own rows, never mixed with the weight chart.
+            val durationRows = analyticsRepository.getDurationChartRows(id, from)
+            val durationChart = DurationChartAggregator.aggregate(durationRows, timeZone)
+            _state.update { it.copy(chart = chart, durationChart = durationChart, errorMessage = null) }
         } catch (error: Exception) {
             _state.update {
                 it.copy(errorMessage = error.message ?: "Could not load the chart data")
@@ -148,6 +186,15 @@ class ExerciseProgressViewModel(application: Application) : AndroidViewModel(app
             val hidden = current.hiddenSeries.toMutableSet()
             if (!hidden.remove(bucket)) hidden.add(bucket)
             current.copy(hiddenSeries = hidden)
+        }
+    }
+
+    /** Legend tap for one duration series (Task 7) — independent of the weight legend state. */
+    fun toggleDurationSeries(bucket: DurationBucket) {
+        _state.update { current ->
+            val hidden = current.hiddenDurationSeries.toMutableSet()
+            if (!hidden.remove(bucket)) hidden.add(bucket)
+            current.copy(hiddenDurationSeries = hidden)
         }
     }
 
