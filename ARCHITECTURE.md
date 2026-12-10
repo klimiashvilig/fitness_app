@@ -1312,8 +1312,12 @@ before step 8), one specific user-readable error:
    documented. A file over the limit
    is rejected with "Backup file is too large to import" before anything else is processed.
    **Storage precheck**: before creating any stage file, verify free space in `cacheDir`
-   (`StatFs`); unavailable/insufficient storage fails with the typed "storage unavailable" error
-   before any write.
+   (`StatFs`) against the payload-bound floor `6.2 × P + 16 MiB` (`P` = the byte-counted
+   decrypted payload size); unavailable/insufficient storage fails with the typed "storage
+   unavailable" error before any write. The local-state baseline size `B` is NOT known — and NOT
+   bounded by `P` — until Pass C has read local state, so this static check is extended by
+   dynamic free-space checks during Pass C staging and a known-`B` recheck before Pass D (full
+   scheme and per-phase peaks: §11.4.3 "Temp-storage sizing").
 2. **Magic + container version**: magic must match; container `formatVersion` must be `0x01`
    (§11.2.1 matrix — unknown/newer versions rejected here, before any crypto).
 3. **Algorithm ids + KDF ceilings**: `kdfId`/`cipherId` must be known; `argon2MemoryKiB ≤
@@ -1367,8 +1371,9 @@ before step 8), one specific user-readable error:
 7. **Explicit user confirmation** (full restore names the destructive replacement; merge lists
    resolutions applied).
 8. **Apply in ONE DB transaction** (§11.4.1 / §11.4.2 / §11.4.3 Pass D); the transaction first
-   re-verifies the Pass C local-baseline fingerprints and re-validates the merged graph BEFORE
-   the first write — a stale plan aborts with zero writes and the typed message "Your workout
+   re-verifies the Pass C local-baseline (full-digest row fingerprints, per-group child lists,
+   and the explicit expected-absent preconditions for planned inserts) and re-validates the merged
+   graph BEFORE the first write — a stale plan aborts with zero writes and the typed message "Your workout
    data changed while reviewing this import. Please review the import again." (§11.4.2 local-state
    baseline); commit only if everything succeeded;
    any failure rolls back and the previous dataset is unchanged (SQLite journal guarantees an
@@ -1508,16 +1513,33 @@ user's confirmation dialog**:
    local reads that determine the plan (conflict detection, retained local children per affected
    parent group, local rows referenced by incoming decisions, the local unfinished-session count,
    and the exercise rows an L1/L2 classification depends on) run inside ONE Room read transaction.
-2. **The disk-backed plan records an expected-local-state baseline** (§11.4.3): a per-relevant-row
-   8-byte content fingerprint (SHA-256 over the row's complete canonical serialization), the
-   ordered local-child UUID list per affected parent group, and global counters (per-table row
-   counts; unfinished-session count). `updatedAt` timestamps alone are NOT relied on — in-place
-   upserts and delete-then-reinsert paths can leave values unchanged — so detection is
-   content-based and independent of writer behavior.
+2. **The disk-backed plan records an expected-local-state baseline** (§11.4.3) in three parts:
+   **(a)** a **full 32-byte SHA-256 digest** per relevant local row over the row's COMPLETE
+   canonical serialization (every column — not merely `updatedAt` or selected business fields);
+   the earlier 8-byte truncated fingerprint is REPLACED for correctness: the baseline exists to
+   prove the confirmed conflict report and decisions apply to exactly the reviewed data, and a
+   truncated digest reintroduces an undetected-change probability (a 64-bit fingerprint reaches
+   a 50 % collision chance after only ≈ 2^32 comparisons — the birthday bound) that is NOT
+   equivalent to full
+   SHA-256 collision resistance — the extra 24 bytes per row is accepted and reflected in the
+   revised storage formula (§11.4.3 "Temp-storage sizing"). **(b)** the ordered local-child UUID
+   list per affected parent group. **(c)** **expected-absent preconditions**: an explicit key for
+   EVERY incoming primary key whose Pass C decision relies on local absence — every incoming
+   record planned for INSERTION (exercises, routines, routine exercises, sessions, session
+   exercises, sets, bodyweight measurements, plus any other relied-upon absence). An incoming
+   record planned as an insert has NO local row to fingerprint, and global table row counts do
+   NOT cover it: a concurrent local insert and delete on the same table cancel out and leave the
+   count unchanged. `updatedAt` timestamps alone are still NOT relied on — in-place upserts and
+   delete-then-reinsert paths can leave values unchanged — so detection is content-based and
+   independent of writer behavior.
 3. **After explicit user confirmation, Pass D starts its ONE Room write transaction.**
-4. **Before the first mutation, inside that same transaction**, Pass D verifies that all relevant
-   local rows, parent/dependent (group child-list) state, and global counters still match the
-   Pass C baseline (streamed comparison — heap O(one row + one cursor)).
+4. **Before the first mutation, inside that same transaction**, Pass D verifies, in order:
+   (i) global counters; (ii) existing-row digests — a baseline row that no longer exists is a
+   change; (iii) per-group child-lists; then **(iv) the expected-absent preconditions** — stream
+   them from disk, query the CURRENT database for each relevant primary key, and require that
+   every expected-absent ID is still absent. All streamed — heap O(one row + one cursor). If any
+   expected-absent ID is now present, the transaction aborts BEFORE any write; the stale state is
+   detected before the first mutation, never discovered halfway through the apply transaction.
 5. **It re-validates the final merged graph** (rule 7 above) **against the CURRENT local state
    plus the confirmed incoming decisions** — in the same transaction.
 6. **If anything relevant changed, the transaction aborts before any write** (it rolls back —
@@ -1529,7 +1551,7 @@ user's confirmation dialog**:
    The app never holds a write lock across the confirmation dialog — it stays fully usable during
    review; staleness is DETECTED at apply time, not prevented during review.
 
-#### 11.4.3 Bounded import plan — multi-pass replay with disk-backed index and decision log (added 2026-12-10 follow-up; strict bounds, exact index layouts, and stale-plan detection added 2026-12-10 final pass)
+#### 11.4.3 Bounded import plan — multi-pass replay with disk-backed index and decision log (added 2026-12-10 follow-up; strict bounds, exact index layouts, and stale-plan detection added 2026-12-10 final pass; temp-storage bound recalculated with the local-baseline term `B` and expected-absent preconditions added 2026-12-10 technical-correction pass)
 
 The earlier design contradicted itself: §11.4 step 5 claimed the reader "retains only lightweight
 validation structures" with O(unique IDs + index entries + one record) memory, AND required a
@@ -1601,20 +1623,46 @@ storage per phase:
   (typeTag order — parents before children) — then the base decision log, conflict list, and
   choice log are deleted. Pass D consumes only the final log.
   **The plan file also records the expected-local-state baseline** used by Pass D's stale-plan
-  check (§11.4.2 local-state baseline): for every local row a decision depends on — conflict
-  candidates, rows inside affected parent groups, locally referenced rows, and the exercise rows
-  an L1/L2 classification relies on — a `(tableTag, uuid, 8-byte fingerprint)` entry, where the
-  fingerprint is the first 8 bytes of SHA-256 over the row's COMPLETE canonical serialization
-  (every column, in schema column order); plus the ordered local-child UUID list per affected
-  parent group and the global counters. The baseline file is written during Pass C with heap
-  O(one row + one cursor).
+  check (§11.4.2 local-state baseline). Three parts, all written during Pass C with heap
+  O(one row + one cursor):
+  - **Existing-row digests:** for every local row a decision depends on — conflict candidates,
+    rows inside affected parent groups, locally referenced rows, and the exercise rows an L1/L2
+    classification relies on — a `(tableTag, uuid, 32-byte digest)` entry (49 bytes), where the
+    digest is the FULL SHA-256 (32 bytes) over the row's COMPLETE canonical serialization (every
+    column, in schema column order). **The full digest replaces the earlier 8-byte truncation
+    for correctness:** the baseline's purpose is to prove the confirmed conflict report and
+    decisions apply against exactly the reviewed data; an undetected local change would apply
+    them against different data, and a truncated digest reintroduces a (small but real)
+    collision probability — a 64-bit fingerprint is NOT equivalent to full SHA-256 collision
+    resistance. The additional 24 bytes per relevant row is accepted and reflected in the
+    revised baseline storage formula ("Temp-storage sizing" below). If a measured storage
+    problem ever forces a shorter fingerprint, that is a measured decision with the residual
+    collision risk explicitly documented — never the default.
+  - **Expected-absent preconditions:** for EVERY incoming primary key whose Pass C decision
+    depends on local absence — every incoming record planned for INSERTION — an explicit
+    `(tableTag, uuid)` key (17 bytes). At minimum this covers incoming exercises, routines,
+    routine exercises, sessions, session exercises, sets, and bodyweight measurements planned
+    for insertion, plus any additional local identity or relationship whose absence a decision
+    relies on. There is no existing local row to fingerprint for these, and global row counts
+    are NOT sufficient: a different local row may be inserted AND another deleted concurrently,
+    leaving every count unchanged while the planned-insert UUID has appeared.
+  - **Group child-lists + counters:** the ordered local-child UUID list per affected parent
+    group, and the global counters (per-table row counts; unfinished-session count) — retained
+    as defense-in-depth, no longer the only mechanism guarding insert decisions.
 - **Pass D** applies in **ONE Room transaction** after explicit user confirmation, with
-  **stale-plan detection before the first mutation** (§11.4.2 local-state baseline rules 3–7):
-  inside the transaction, Pass D re-verifies the entire baseline (global counters via aggregate
-  queries; per-row fingerprints by streaming the baseline file and fetching each current row by
-  primary key — O(one row + one cursor) heap) and re-validates the final merged graph against the
-  current local state plus the confirmed decisions; ANY relevant change aborts with zero writes
-  and the typed "data changed while reviewing" message. Only when every check passes does Pass D
+  **stale-plan detection before the first mutation** (§11.4.2 local-state baseline rules 3–7).
+  Inside the transaction, in this order and ALL before any write, Pass D runs: **(1)** global
+  counters via aggregate queries; **(2)** existing-row digest checks — stream the baseline's
+  digest entries and fetch each current row by primary key, comparing the full 32-byte SHA-256
+  (a baseline row whose current fetch finds nothing is a change — deletion detected); **(3)** the
+  ordered per-group child-lists; **(4)** the expected-absent preconditions — stream the
+  expected-absent keys from disk, query the CURRENT database for each relevant primary key, and
+  require that every expected-absent ID is still absent. All checks are streamed
+  (O(one row + one cursor) heap). ANY check failure aborts BEFORE the first mutation with zero
+  writes and the typed "data changed while reviewing" message — the stale state is detected
+  before the first write, not discovered halfway through the apply transaction via a SQLite
+  uniqueness failure at insert time or a count-neutral cancel-out. Only when every check passes
+  does Pass D
   stream the final decision log: insert payloads are re-streamed from the stage file by exact
   offset, so historical snapshot values and every other stored value are applied byte-for-byte
   (exact historical preservation). Any failure, cancellation, or process kill leaves the live
@@ -1666,26 +1714,64 @@ exceed the fd budget) writes the sorted output while the runs still exist. **Pea
 O(4 MiB merge buffer + one entry) — constant in record count.** The two indexes are sorted
 sequentially so only one merge is live at a time.
 
-- **Temp-storage sizing (RECALCULATED 2026-12-10 final design-correction pass — the earlier
-  "≈ 2–3×" estimate is WITHDRAWN; it covered only the stage file, ONE index, and the decision
-  log, and ignored the second index, the external-sort merge duplication, and the disk-backed
-  conflict/choice/finalized structures).** Let `P` = decrypted payload size (≤ the 64 MiB
-  ceiling) and `N` = record count. A conservative per-record serialized lower bound is 40 bytes
-  (even the smallest record shape — a 36-character UUID string field alone — exceeds it), so
-  `N ≤ P/40`. Worst-case file sizes: I1 = 32·N ≤ 0.8·P; I2 = 48·N ≤ 1.2·P; decision log =
-  32 bytes/record ≤ 0.8·P; conflict list = 40 bytes/conflict ≤ 1.0·P (worst case: EVERY record
-  conflicts); batch-choice log ≤ 24 bytes/record ≤ 0.6·P (worst case: per-record choices);
-  plan/baseline file ≤ ~1.2·P (fingerprints + per-group child lists + counters, worst case every
-  row touched); each external sort momentarily holds its runs + merge output (2× index size).
-  Worst-case simultaneous peak: stage `P` + sorted I1 + I2 runs + I2 merge output
-  (`P + 0.8·P + 2.4·P = 4.2·P`) + Pass C's decision log, conflict list, choice log, and baseline
-  file (`+2.4·P + 1.2·P`) ≈ **7.8·P** (finalization replaces the base log + choice log with the
-  final log at equal size — no growth; Pass D holds only stage + baseline + final log ≈ 3·P).
-  **The step-1 `cacheDir` free-space precheck therefore requires headroom of at least
-  `8 × P + 16 MiB`** (the 16 MiB constant covers counters, summary, and plan headers) before any
-  stage file is created; unavailable/insufficient storage fails with the typed "storage
-  unavailable" error. For the 64 MiB ceiling that is ≈ 528 MiB of headroom — genuinely
-  conservative; a device that cannot provide it simply cannot import at that size.
+- **Temp-storage sizing (RECALCULATED 2026-12-10 technical-correction pass — the FINAL pass's
+  `8 × P + 16 MiB` bound is WITHDRAWN as a complete bound: it assumed the local-state baseline
+  is bounded by the incoming payload size, which is NOT established. The earlier "≈ 2–3×"
+  estimate remains withdrawn for the reasons already recorded.)** Two independent size factors:
+  `P` = decrypted payload size (≤ the PROVISIONAL 64 MiB ceiling), `N ≤ P/40` (the conservative
+  40-byte per-record serialized lower bound still holds — even the smallest record shape exceeds
+  it), and — new — **`B` = the ACTUAL serialized size of the local-state baseline file**: 49
+  bytes per relevant existing row (tableTag 1 + uuid 16 + full 32-byte SHA-256), 17 bytes per
+  expected-absent key (tableTag 1 + uuid 16), 16 bytes per local child in each affected
+  parent group's ordered child list, plus the per-table counters and unfinished-session count.
+  **`B` is NOT bounded by `P`.** Pass C captures local rows and ordered child identities for
+  affected parent groups; a small incoming backup that conflicts with a very large existing
+  local session (e.g. one conflicting session UUID carrying > 100 000 local sets absent from the
+  payload) makes the baseline arbitrarily larger than the payload. The incoming file never
+  bounds the local data involved in the merge.
+  Payload-bound file caps (unchanged): stage `P`; I1 ≤ 0.8·P; I2 ≤ 1.2·P; base decision log ≤
+  0.8·P; conflict list ≤ 1.0·P (worst case: EVERY record conflicts); batch-choice log ≤ 0.6·P
+  (worst case: per-record choices); final decision log ≤ 0.8·P; each external sort momentarily
+  holds its runs + merge output (2× index size; the two indexes sort sequentially so only one
+  merge is live at a time).
+  **Worst-case simultaneous disk usage, phase by phase (only files that can actually coexist —
+  files that cannot coexist are NOT summed):**
+  - Pass A external sort (worst index, I2): stage `P` + sorted I1 `0.8·P` + I2 runs + merge
+    output `2.4·P` = **4.2·P**.
+  - Pass B: stage + sorted I1 + sorted I2 = **3.0·P**.
+  - Pass C (files growing while the baseline is written): stage + I1 + I2 + decision log +
+    conflict list + choice log + growing baseline = **5.4·P + B**.
+  - **Finalization — the global worst case:** stage + I1 + I2 + base decision log + conflict
+    list + choice log + final decision log + baseline all coexist while the final log is being
+    written = **6.2·P + B**.
+  - Pass D (indexes and review artifacts deleted before apply): stage `P` + final decision log
+    `0.8·P` + baseline `B` = **1.8·P + B**.
+  The simultaneous bound is therefore **`6.2 × P + B`**, plus a **16 MiB file-system allocation
+  margin** (counters, summary, plan headers, cluster-granularity slack): total staging
+  requirement **`6.2 × P + B + 16 MiB`**.
+  **`B` cannot be reliably predicted before Pass C reads local state, so the design uses a
+  dynamic check strategy — the implementation MUST fail safely before touching the live
+  database if enough staging space is unavailable:**
+  1. **Step-1 pre-staging precheck:** before creating any stage file, require `cacheDir` free
+     ≥ `6.2 × P + 16 MiB` (the payload-bound floor of the eventual peak) — otherwise the typed
+     "storage unavailable" error before any write.
+  2. **Dynamic checks during Pass C:** before EVERY fixed-size append batch (≤ 1 MiB) to any
+     growing staging file (baseline, decision log, conflict list, choice log), re-check `StatFs`
+     free ≥ `2 × batch size + 16 MiB`. If short: stop the operation, delete ALL stage files of
+     this operation, and return a typed "insufficient storage" error. NOTHING needs rolling
+     back — the live database has not been opened for writing at any point up to Pass D, so
+     every storage failure is fail-safe by construction.
+  3. **Known-`B` recheck at confirmation:** once Pass C finishes, `B` is the on-disk baseline
+     file size — known exactly, no estimate. Before Pass D starts (after user confirmation),
+     require free ≥ `1.8 × P + B + 16 MiB` (the Pass D working set); if the disk shrank during
+     the review window, fail with the same typed error, clean up per the §11.3 mutex/sweep
+     policy, and require a fresh Pass C.
+  **The earlier `8 × P + 16 MiB` figure must NOT be claimed to cover arbitrarily large local
+  conflict groups — it does not.** For the 64 MiB PROVISIONAL ceiling with a modest baseline the
+  payload-bound part is genuinely conservative (at `P` = 64 MiB the pre-staging floor alone is
+  `6.2 × P + 16 MiB` ≈ 414 MiB); large `B` is handled by the dynamic checks above, and a device
+  that cannot provide the required staging space for the actual local conflict set simply
+  cannot import — with a typed error and zero writes to live data.
 - **Heap-bound statement:** no phase retains every imported entity, a whole parent group, the
   complete import plan, or an unrestricted ID set in heap; group processing is a streaming state
   machine over disk-backed runs; the external sort adds a fixed 4 MiB merge budget. The 64 MiB
@@ -1729,9 +1815,10 @@ These scenarios are mandatory. They prove the writer and the reader agree on exa
 10. **L2 disclosure honesty:** L2 records import verbatim and are disclosed as legacy-compatible
     anomalies whose origin cannot be verified by the current schema — the disclosure text never
     claims migrated provenance, and counts match exactly.
-11. **Stale-plan detection — conflicting session modified after Pass C:** a session in conflict
-    is edited after Pass C and before confirmation/Pass D → the import performs NO writes and
-    requests a new review (typed stale-plan message); live data unchanged.
+11. **Stale-plan detection — conflicting session modified or deleted after Pass C:** a session
+    in conflict is edited OR DELETED after Pass C and before confirmation/Pass D → the import
+    performs NO writes and requests a new review (typed stale-plan message); live data unchanged
+    (a deleted baseline row fails the digest check — the current fetch finds nothing).
 12. **Stale-plan detection — child modified after Pass C:** a session exercise or set inside an
     affected parent group is added/edited/deleted after Pass C → no stale child decision is
     applied (group child-list/fingerprint mismatch aborts Pass D).
@@ -1754,6 +1841,20 @@ These scenarios are mandatory. They prove the writer and the reader agree on exa
     B/C with heap NOT proportional to the group size — measured by the API 24 near-limit memory
     gate (§11.4 step 1); the indexes, conflict list, choice log, and decision log never grow in
     heap.
+19. **Stale-plan detection — expected-absent ID inserted after Pass C:** an incoming record
+    planned for INSERT (its UUID absent locally during Pass C) acquires a local row with the
+    SAME UUID before Pass D → Pass D's explicit expected-absent precondition (current-DB query
+    by primary key, before the first mutation) detects it: ZERO writes, typed stale-plan
+    message, fresh review required — no reliance on SQLite insert-time uniqueness failures.
+20. **Stale-plan detection — count-neutral disguise:** the same expected-absent scenario, but a
+    different local row is deleted at the same time so the affected table's row count is
+    UNCHANGED → still detected: the explicit per-key precondition fires where global counters
+    alone would have been blind.
+21. **Expected-absent coverage — all seven entity types:** for EACH of exercises, routines,
+    routine exercises, sessions, session exercises, sets, and bodyweight measurements, an
+    incoming record planned for insertion whose UUID appears locally after Pass C aborts Pass D
+    before any write (row-level comparison verifies no partial application when ANY
+    precondition fails).
 
 ### 11.5 Cross-platform implementability
 
@@ -1870,7 +1971,7 @@ AES-GCM alone is NOT a complete security story. The realistic threat surface and
 |---|---|---|---|
 | T1 | Malicious/oversized `.fitlog` forces memory or CPU exhaustion on an API 24 device | Byte-counted limit enforced while reading (SAF sizes untrusted; 64 MiB PROVISIONAL ceiling, §11.4 step 1); KDF ceilings checked BEFORE derivation (step 3); bounded chunked reads + streaming decrypt→stage-file + multi-pass streaming parse with a DISK-BACKED index and decision log — no unrestricted in-memory ID set or import plan (bounded heap, §11.3/§11.4/§11.4.3); BC `max_memory_exp = 18` (256 MiB) defense in depth (§11.6) | A file just under the ceilings still costs a full 64 MiB/3-pass derivation per attempt; repeated imports are user-initiated only — no background re-read of untrusted files; the bounded-heap claim is proven only by the API 24 near-limit instrumentation gate |
 | T2 | Wrong-passphrase or tampered file accepted, or partial state applied | Whole-payload GCM authentication completes before any parse or DB write; single generic error (no oracle); ALL validation precedes the single restore transaction | GCM proves integrity, not provenance — a validly encrypted malicious payload authored by the user's own passphrase is indistinguishable from a legitimate one; record-level validation is the only content defense |
-| T3 | Restore corrupts or half-applies the live dataset | One transaction for delete+insert; SQLite journal rollback on any failure or process kill; wrong passphrase/corruption/invalid records never open the DB for writing; a STALE merge plan is impossible to apply — Pass D re-verifies the Pass C local-baseline fingerprints and re-validates the merged graph inside the write transaction before the first mutation (§11.4.2/§11.4.3); the three portable preferences are applied AFTER the DB commit as ONE atomic DataStore update — all three change together or none do — with honest partial-failure reporting (atomic within DataStore, NOT with the Room transaction; §11.4.1) | A committed restore is atomic for the database but intentionally destructive — the confirmation dialog is the only guard against a user confirming by mistake; a post-commit preference failure leaves the database restored and all three preferences unchanged (no cross-store atomicity exists); a long review window can expire into a typed "data changed" restart, by design — staleness is detected, never prevented with a held lock |
+| T3 | Restore corrupts or half-applies the live dataset | One transaction for delete+insert; SQLite journal rollback on any failure or process kill; wrong passphrase/corruption/invalid records never open the DB for writing; a STALE merge plan is impossible to apply — Pass D re-verifies the Pass C local-baseline (full-digest row fingerprints, group child-lists, and the explicit expected-absent preconditions guarding planned inserts) and re-validates the merged graph inside the write transaction before the first mutation (§11.4.2/§11.4.3); the three portable preferences are applied AFTER the DB commit as ONE atomic DataStore update — all three change together or none do — with honest partial-failure reporting (atomic within DataStore, NOT with the Room transaction; §11.4.1) | A committed restore is atomic for the database but intentionally destructive — the confirmation dialog is the only guard against a user confirming by mistake; a post-commit preference failure leaves the database restored and all three preferences unchanged (no cross-store atomicity exists); a long review window can expire into a typed "data changed" restart, by design — staleness is detected, never prevented with a held lock |
 | T4 | Passphrase/key material leaks via logs, crashes, or diagnostics | No `Log.*` of passphrases, derived keys, DB keys, decrypted payloads, or workout content anywhere (§15); typed non-technical error messages carry no crypto internals; stack traces never include stage-file contents | JVM has no guaranteed memory zeroing — best-effort array wiping only |
 | T5 | Plaintext backup content lingers on device | Stage files live in app-private `cacheDir`, deleted on every normal path (success, failure, cancellation) plus an **application-wide backup/restore operation mutex acquired before the stale-stage sweep at the start of every backup/restore** — the sweep removes orphans from a killed run without ever touching an active operation's files (`finally` alone is not crash-safe and fixed filenames alone are not concurrency-safe, §11.3); no plaintext export is ever written unless the user explicitly performs a JSON export | The OS may retain a killed run's stage file until the next operation's sweep; cacheDir is private and the OS may clear it under storage pressure |
 | T6 | Malicious payload with valid crypto but pathological content (duplicate IDs, dangling FKs, absurd ranges, ordering violations, huge notes) | Full record-level validation (§11.4 step 5) mirrors `Validation.kt` plus duplicate-ID and FK-closure checks and string length caps before any write | Validation rejects invalid data; it cannot detect "valid but unwanted" data — that is the user's pre-apply review |
@@ -1993,6 +2094,7 @@ Everything else in this document is an engineering decision recorded here with r
 | 2026-12-10 | **Task 8 design-correction pass — documentation-only (baseline `f1a61c4`; Task 7 accepted; NO implementation).** Five reviewed findings corrected before owner approval of the Task 8 design. **(1) Legacy v1 payload compatibility (§11.2.2.1, new):** traced the pre-Task-7 code (`5a0956c`) — `requireSetEntry` was numeric-only, the set-row UI hid weight input for non-loaded types and reps input for TIMED, but routine slot defaults offered rep ranges for ANY slot (copied into TIMED sets) and custom exercises were fully re-typeable — proving **two normal-flow anomaly classes (L1: rep targets under a DURATION snapshot; L2: weight under a non-weight load snapshot)** that survive the configuration mapping but fail v2 snapshot validation, and that already exist in live migrated databases via the shipped `MIGRATION_1_2`. Strict lossless Option A is impossible without a schema change; the recommended resolution is **Option A′ — verbatim preservation of L1/L2 with mandatory pre-import disclosure (mirroring migration semantics), strict rejection of every other failure (`actualReps` on DURATION sets, any duration field in a v1 payload, any non-snapshot rule violation); v2 payloads stay strict.** Full per-type table, option comparison (A/B/C), and the owner-facing known limitation recorded in §11.2.2.1 and folded into D-T7-5 (plan §28). **(2) Backup/restore memory made credible (§11.3/§11.4):** streaming the encoder alone does not bound memory if tables are materialized first — the writer now uses keyset-paged reads inside ONE consistent SQLite read transaction (peak heap O(chunk)); the "preferences in the same transaction" claim is corrected (Room and DataStore share no transaction — the preferences snapshot is documented as non-atomic, harmless for three independent UI settings); SQLite snapshot semantics described accurately (no queueing assumption; the app's own write mutex serializes the snapshot phase). The reader counts actual bytes while reading (SAF sizes untrusted) against a **64 MiB initial import ceiling** (reassessed down from 200 MB; raising it is a measured Task 8 gate on API 24); parsing is streaming with a lightweight validation index (O(unique IDs + one record)), not a full object graph; stale-stage-file sweep policy added (`finally` is not crash-safe); `cacheDir` storage precheck specified. **(3) Graph-aware merge (§11.4.2):** per-record UUID resolution rejected as insufficient (FK validity ≠ semantic integrity — same-ID session exercises with different immutable snapshots); resolution is now grouped (routine→slots, session→session-exercises→sets), snapshots preserved exactly, retained/replaced parents validated against the exact governing snapshot, whole-subtree skips, complete merged-graph revalidation, one transaction, non-double-counted reporting, and explicit single-active-workout validation of the UNTRUSTED payload (≤1 unfinished session in file AND in merged result). **(4) Seventh CSV export (§12):** `liftlog_session_exercises.csv` added (the sets CSV could not represent zero-set session exercises and dropped `SessionExercise.notes`); a coverage review now documents that the seven files represent every Room record/field, with preferences documented as a deliberate CSV omission. **(5) Bouncy Castle memory-ceiling exponent corrected (§11.6):** re-verified against the real `bcprov-jdk15to18-1.87-sources.jar` — `withMemoryAsKB` enforces `memory ≤ (1 << exponent)` **KiB**, so the previously specified `max_memory_exp = 21` was a 2 GiB ceiling mislabeled as a guard below the 256 MiB reader ceiling; corrected to **`org.bouncycastle.argon2.max_memory_exp = 18` (262144 KiB = 256 MiB)**, matching LiftLog's own reader ceiling; D4 writer parameters and reader ceilings unchanged. **Format clarification (§11.2.1/§11.2.3):** payload `formatVersion` is a required top-level property; JSON member order is not significant and readers must not rely on field position. D-T7-5, D-T8-1, D-T8-2, D-T8-3 all remain **OPEN — PROPOSED — AWAITING PRODUCT OWNER APPROVAL**; no D1–D5 or Task 7 decision was altered. No application code, entity, DAO, repository, schema, test, Gradle, dependency, manifest, XML, or UI file was changed. |
 | 2026-12-10 | **Task 8 design-correction FOLLOW-UP — documentation-only (baseline `c5d99ea`; Task 7 accepted; NO implementation).** Six reviewed findings resolved in the Task 8 design before owner decisions. **(1) v2 backup round-trip (§11.2.2.1, §11.2.3, §11.4, §20.6):** the earlier pass allowed the L1/L2 legacy anomalies for v1-upgraded payloads but declared v2 payloads strict — contradictory, because the §11.3 writer serializes the LIVE schema-v2 database verbatim (no transformation or filtering is specified) and the shipped `MIGRATION_1_2` already produces L1/L2 rows in live databases (verified: `MIGRATION_1_2` never clears stored rep targets/weights; the current validation boundary never rewrites existing rows). A strict-v2 reader would therefore reject the app's own backups. The design now evaluates **Option A (RECOMMENDED) — the exact enumerated L1/L2 allowance applies to BOTH payload versions, verbatim preservation + disclosure counts, everything else rejects in both (incl. `actualReps` under a DURATION snapshot, which has no legitimate provenance in either version)**, Option B (explicit user-confirmed normalization — rejected as default: contradicts the D-T7-1 never-rewrite principle and makes own-history restore lossy), and Option C (versioned provenance marker / schema v3 — investigated with full migration/payload/compatibility costs; NOT introduced). D-T7-5 updated accordingly and remains **OPEN — PROPOSED**. Seven mandatory round-trip regression scenarios added (§11.4.4; mirrored in plan §25.5/§25.6). **(2) Bounded import plan (§11.4 step 5, new §11.4.3):** the "lightweight in-memory index" AND "complete import plan in memory" statements were mutually contradictory and both unbounded; replaced by a **multi-pass replay of the authenticated stage file with a disk-backed index file and decision log** (heap O(fixed buffers + one record + one parent group + counters); cross-record facts via the sorted on-disk index; graph-aware merge and complete merged-graph validation one parent group at a time; decision log applied in one Room transaction; temp-storage precheck ≥ 3× decrypted size). The 64 MiB ceiling is explicitly **PROVISIONAL** until the API 24 near-limit instrumentation test records actual peak heap. **(3) Stage-file concurrency (§11.3):** fixed stage filenames plus a start-of-operation sweep are NOT concurrency-safe; an **application-wide backup/restore operation mutex** is now acquired BEFORE the stale-stage sweep by every backup/import/restore/verify operation, with fail-fast refusal of concurrent requests, `finally` release, process-death safety, and required concurrency tests. **(4) Writer consistency-lock claim corrected (§11.3 step 1):** codebase inspection 2026-12-10 proved the only mutex is `ActiveWorkoutViewModel.writeMutex` (private, UI-ViewModel-scoped, workout-screen writes only — no repository/DAO path shares it); the backup writer makes NO mutex claim and must not hold it — the single consistent SQLite read transaction across all seven tables is the entire (and sufficient) snapshot guarantee. **(5) Restore preference semantics (§11.4.1, §15.1 T3):** Room and DataStore have no shared transaction; the three portable preferences are applied AFTER the DB commit, failures are reported as an honest partial outcome ("data restored, preferences not applied"), and the DB is never rolled back for a preference failure — no cross-store atomicity is claimed. **(6) Current-status corrections:** §0 addendum and §5.4 now state Task 7 is implemented/accepted and the schema is version 2 (the stale "not implemented / still version 1" wording is gone); §17 dependency map updated; §20.3 SQL marked implemented; plan §24A.4/§24A.9/§24A.10 and README layout corrected in the same pass. D-T7-5, D-T8-1, D-T8-2, D-T8-3 all remain **OPEN — PROPOSED — AWAITING PRODUCT OWNER APPROVAL**; no D1–D5 or Task 7 decision was altered. No application code, entity, DAO, repository, schema, test, Gradle, dependency, manifest, XML, or UI file was changed. |
 | 2026-12-10 | **Task 8 design-correction FINAL pass — documentation-only (baseline `18830a5`; Task 7 accepted; NO implementation).** Six remaining reviewed findings resolved before product-owner decisions. **(1) Merge concurrency (§11.4.2/§11.4.3):** Pass C now computes the merge plan against ONE internally consistent local snapshot (ONE Room read transaction) and the disk-backed plan records an expected-local-state baseline — per-relevant-row 8-byte SHA-256 content fingerprints over complete row serialization, ordered per-group local-child UUID lists, and global counters (an `updatedAt` timestamp alone is explicitly NOT relied on); after confirmation Pass D re-verifies the entire baseline AND re-validates the merged graph INSIDE its one Room write transaction before the first mutation — any relevant local change aborts with zero writes and the typed message "Your workout data changed while reviewing this import. Please review the import again." No write lock is ever held across the confirmation dialog. Six stale-plan test scenarios + the no-change control added (§11.4.4). **(2) Strictly bounded heap (§11.4.3):** the "one parent group in heap" bound was not strict (a single session exercise can carry arbitrarily many sets) — parent groups are now processed as O(1)-heap streaming state machines over disk-backed index runs; two exact index layouts are specified (I1 `(typeTag, uuid)` for duplicate detection/FK lookup/replay; I2 `(typeTag, parentKey, orderOrdinal, uuid)` for parent grouping and child-order validation; parent snapshots resolved by one stage-file seek per group) with a fixed-4 MiB-budget external merge sort; conflict lists, batch choices, and the finalized decision log all live on disk (batch choices fold into an immutable final decision log before Pass D). Temp-storage precheck recomputed: the 3× estimate is WITHDRAWN; worst-case simultaneous use ≈ 7.8 × decrypted size, precheck now requires ≥ 8 × P + 16 MiB. The 64 MiB ceiling stays PROVISIONAL pending the API 24 measurement. **(3) L1 allowlist tightened (§11.2.2.1):** the blanket "rep targets under ANY DURATION snapshot" allowance is replaced by the provenance-scoped L1 — DURATION/`NO_EXTERNAL_LOAD`/`NONE` snapshot triple + frozen built-in TIMED exercise identity (`isCustom = false`, legacy `exerciseType = TIMED`, one of the six fixed catalog UUIDs) + original numeric rep-range rules; `actualReps` under DURATION stays rejected; rep targets on any other DURATION exercise (incl. custom) are rejected; the residual structural-indistinguishability limit is stated. L1 provenance test scenarios added (§11.4.4). **(4) L2 limitation made explicit (§11.2.2.1, §11.4 step 6):** with no migration marker in schema or payload, Option A permits ANY structurally valid L2 record — including external/third-party records whose historical provenance cannot be verified; the user disclosure now describes these as legacy-compatible anomalies whose origin cannot be distinguished by the current schema, and D-T7-5 must explicitly acknowledge the limitation (Option C's provenance marker remains an alternative, not introduced). **(5) DataStore atomicity (§11.4.1/§15.1 T3):** the three portable preferences are applied in ONE DataStore `edit { }` update — all three change together or none do — atomic WITHIN DataStore but explicitly NOT atomic with the preceding Room transaction; five preference tests added (§11.4.4). **(6) Stale migration comment corrected** (plan §24A.4 SQL block now reads IMPLEMENTED AND SHIPPED; leftover "proposed" wording in plan §2 requirement lists fixed; historical planning records preserved). D-T7-5/D-T8-1/D-T8-2/D-T8-3 all remain **OPEN — PROPOSED — AWAITING PRODUCT OWNER APPROVAL**; no D1–D5 or Task 7 decision was altered. No application code, entity, DAO, repository, schema, test, Gradle, dependency, manifest, XML, or UI file was changed. |
+| 2026-12-10 | **Task 8 design-correction TECHNICAL CORRECTION — documentation-only (baseline `a1c7e1c`; Task 7 accepted; NO implementation).** Two remaining reviewed findings resolved in `ARCHITECTURE.md` §11.4/§11.4.2/§11.4.3/§11.4.4/§15.1 before product-owner decisions. **(1) Local-baseline storage bound corrected (§11.4.3 "Temp-storage sizing", §11.4 step 1):** the FINAL pass's `8 × P + 16 MiB` precheck assumed the local-state baseline is bounded by the incoming payload size — NOT established: Pass C captures local rows and ordered child identities for affected parent groups, so a small incoming backup conflicting with a very large existing local session makes the baseline `B` arbitrarily larger than `P`. The bound is now computed phase by phase from separate terms (decrypted stage; I1/I2 indexes; external-sort runs + merge output; base decision log; conflict list; batch-choice log; final decision log; local-state baseline including expected-absent preconditions; 16 MiB file-system margin): Pass A 4.2·P; Pass B 3.0·P; Pass C 5.4·P + B; **finalization 6.2·P + B (global worst case)**; Pass D 1.8·P + B — total staging requirement `6.2 × P + B + 16 MiB`. Because `B` cannot be predicted before Pass C, the check strategy is DYNAMIC: a step-1 payload-bound floor precheck (`6.2 × P + 16 MiB`) before any stage file, free-space rechecks before every ≤ 1 MiB append batch during Pass C (typed "insufficient storage" failure with full stage-file cleanup — fail-safe, the live DB is never opened for writing before Pass D), and a known-`B` recheck (`1.8 × P + B + 16 MiB`) at confirmation before Pass D. The earlier `8 × P + 16 MiB` figure is explicitly NOT claimed to cover arbitrarily large local conflict groups. The 64 MiB ceiling stays PROVISIONAL pending the API 24 measured gate. **(2) Expected-absent preconditions + full digest (§11.4.2/§11.4.3):** the stale-plan baseline now records, in addition to existing-row digests and per-group child-lists, an explicit expected-absent key for EVERY incoming primary key whose decision relies on local absence (all seven entity types planned for insertion, plus any other relied-upon absence) — global row counts are insufficient because a concurrent insert+delete leaves counts unchanged. Pass D streams the expected-absent keys from disk inside its write transaction, queries the current DB for each key, and requires every key still absent BEFORE the first mutation, aborting with the same typed stale-plan message. The per-row fingerprint is upgraded from the first 8 bytes of SHA-256 to the FULL 32-byte digest (correctness over 24 bytes/row; a truncated digest is explicitly NOT equivalent to full SHA-256 collision resistance); canonical serialization remains deterministic over every column in schema order. Three new stale-plan test scenarios added (§11.4.4 scenarios 19–21: expected-absent ID inserted after Pass C; count-neutral disguise still detected; all-seven-entity coverage with no partial writes) and scenario 11 extended to cover deletion of a conflicting session. D-T7-5/D-T8-1/D-T8-2/D-T8-3 all remain **OPEN — PROPOSED — AWAITING PRODUCT OWNER APPROVAL**; no D1–D5 or Task 7 decision was altered. No application code, entity, DAO, repository, schema, test, Gradle, dependency, manifest, XML, or UI file was changed. |
 
 ## 20. Timed-exercise architecture — IMPLEMENTED AND VERIFIED (Task 7 shipped 2026-12-10; KI-9 resolved)
 > **Status of this section:** designed 2026-12-10 in a documentation-only planning session (baseline `5a0956c`; Task 6 accepted), **corrected the same day after architecture review** (baseline `d3acff4`) — load handling and measurement behavior separated into three independent dimensions (§20.2) — and **corrected again the same day after the final load-configuration snapshot review** (baseline `acd5539`): the per-session snapshot now covers all three governing configuration fields (`measurement_mode`, `load_mode`, `weight_convention`; §20.4). The product owner **approved** this design and the gating decisions on 2026-12-10 (D-T7-1…D-T7-4 and D-T7-6 — plan §28; **D-T7-5 remains OPEN**, a Task 8 decision). **IMPLEMENTED AND VERIFIED 2026-12-10** (authorized in-session; baseline `79fb737`; commits `891154a`/`eb6c8aa`/`1f8b661`/`3797998` + docs) exactly as specified: the database is schema **version 2** via the additive §20.3 migration (`2.json` committed; `MigrationTestHelper`-proven incl. loud failure on unexpected legacy values), the §20.4 snapshot semantics are enforced at the repository boundary, §20.5's analytics/records rules ship channel-separated, and KI-9 is resolved. §20.6 remains a **documented proposal awaiting D-T7-5** — the Task 8 serialization handoff is recorded there and in plan §24A.8; nothing in it is implemented.

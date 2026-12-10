@@ -6,8 +6,8 @@ single-activity MVVM. No account, no cloud, no analytics — you own your data.
 **Current state:** Task 7 complete, corrective passes complete, verified (2026-12-10), and
 **formally accepted by the product owner**. A **Task 8 design proposal (documentation-only)
 was prepared 2026-12-10, corrected by a design-correction pass the same day, corrected again by
-a design-correction FOLLOW-UP pass and then a FINAL design-correction pass the same day, and
-awaits owner review** — the full
+a design-correction FOLLOW-UP pass, then a FINAL design-correction pass, and then a TECHNICAL
+CORRECTION pass the same day, and awaits owner review** — the full
 backup/restore/export/app-lock implementation specification is decision-ready
 (plan §25; `ARCHITECTURE.md` §10–§15). The correction pass resolved five reviewed findings: the
 legacy v1 payload compatibility analysis (two normal-flow anomaly classes preserved verbatim with
@@ -31,14 +31,14 @@ commit with honest partial reporting — no cross-store atomicity, §11.4.1); se
 round-trip regression scenarios (§11.4.4); and current-status corrections (Task 7 implemented and
 accepted; schema version 2 throughout). The FINAL design-correction pass the same day resolved the
 six remaining findings: **merge concurrency** (Pass C computes the plan against ONE consistent
-local read-transaction snapshot and records baseline content fingerprints on disk; Pass D
+local read-transaction snapshot and records baseline full-digest fingerprints on disk; Pass D
 re-verifies them and re-validates the merged graph inside the write transaction before the first
 write — any relevant local change aborts with zero writes and a typed "data changed while
 reviewing" message; no lock is held across the confirmation dialog, §11.4.2/§11.4.3);
 **strictly bounded heap** (parent groups — including huge session subtrees and set collections —
 process as O(1)-heap streaming state machines over two exact disk-backed index layouts with a
 fixed-budget external sort; the temp-storage precheck was recomputed: the old 3× estimate is
-withdrawn, now ≥ 8 × decrypted size + 16 MiB, §11.4.3); **L1 allowlist tightened** (rep targets
+withdrawn, §11.4.3); **L1 allowlist tightened** (rep targets
 are allowed ONLY under the frozen built-in TIMED provenance conditions — DURATION/
 NO_EXTERNAL_LOAD/NONE snapshot triple, `isCustom = false`, legacy `exerciseType = TIMED`, fixed
 catalog UUID — rep targets on any other DURATION exercise reject the file); **L2 limitation made
@@ -47,7 +47,19 @@ unverifiable third-party record; the disclosure describes them as legacy-compati
 never definitely-migrated data); **DataStore-atomic preference restore** (the three portable
 settings apply in ONE DataStore update — all three together or none — atomic within DataStore but
 not with the Room transaction, §11.4.1); and the stale §24A.4 migration comment fixed (now reads
-IMPLEMENTED AND SHIPPED). **Task 8 implementation has NOT started and is NOT
+IMPLEMENTED AND SHIPPED). The TECHNICAL CORRECTION pass the same day then resolved two remaining
+findings: **the temp-storage bound no longer assumes the local-state baseline is bounded by the
+incoming payload** — a small backup can conflict with a very large existing local session, so the
+baseline size `B` is a separate term: worst-case staging is `6.2 × P + B + 16 MiB`, enforced by
+dynamic free-space checks (a payload-bound floor before staging, per-batch rechecks during Pass C
+with a typed insufficient-storage failure and full cleanup, and a known-`B` recheck before Pass
+D); the earlier `8 × P + 16 MiB` figure is explicitly not claimed to cover arbitrarily large local
+conflict groups (§11.4.3). And the **stale-plan baseline now records explicit expected-absent
+preconditions** for every incoming key planned as an insert (all seven entity types — table row
+counts alone are blind to a count-neutral concurrent insert+delete) and uses **full 32-byte
+SHA-256 digests** instead of 8-byte truncations; Pass D queries the current database for every
+expected-absent key and aborts before the first mutation if any has appeared (§11.4.2/§11.4.3;
+§11.4.4 scenarios 19–21). **Task 8 implementation has NOT started and is NOT
 authorized**.
 Open owner decisions: **D-T7-5** (the `.fitlog` v2 payload policy — PROPOSED with the dual-version
 anomaly-allowance recommendation, including the corrected v1 upgrade rule: legacy `TIMED`
