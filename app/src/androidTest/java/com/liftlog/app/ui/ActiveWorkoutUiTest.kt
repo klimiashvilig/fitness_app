@@ -175,17 +175,12 @@ class ActiveWorkoutUiTest {
 
         openWorkoutForRoutine()
 
-        // Direct numeric entry committed with the IME action.
+        // Direct numeric weight entry committed with the IME action.
         typeAndCommit("weight_field_0_0", "100")
         composeRule.awaitCondition { committedSets().first().weightKg == 100.0 }
-        typeAndCommit("reps_field_0_0", "6")
+        // Reps are CHOSEN from the dropdown (typed entry no longer exists for this field).
+        composeRule.selectDropdownOption("reps_field_0_0", "6")
         composeRule.awaitCondition { committedSets().first().actualReps == 6 }
-
-        // The stepper adjusts the stored value.
-        composeRule.onNodeWithTag("weight_inc_0_0").performClick()
-        composeRule.awaitCondition { committedSets().first().weightKg == 102.5 }
-        composeRule.onNodeWithTag("weight_dec_0_0").performClick()
-        composeRule.awaitCondition { committedSets().first().weightKg == 100.0 }
 
         // Entering values never completes the set.
         assertFalse("Entering values must not complete a set", committedSets().first().isCompleted)
@@ -387,7 +382,7 @@ class ActiveWorkoutUiTest {
         composeRule.awaitCondition {
             composeRule.onAllNodes(hasTestTag("set_row_0_1")).fetchSemanticsNodes().isNotEmpty()
         }
-        typeAndCommit("reps_field_0_1", "6")
+        composeRule.selectDropdownOption("reps_field_0_1", "6")
         composeRule.awaitCondition { setsOf(sessionId)[1].actualReps == 6 }
         composeRule.onNodeWithContentDescription("Back").performClick()
 

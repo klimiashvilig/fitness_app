@@ -137,7 +137,9 @@ class Task5ExitLockUiTest {
             composeRule.onAllNodes(hasTestTag("weight_field_0_0")).fetchSemanticsNodes().isNotEmpty()
         }
         val weightBefore = composeRule.fieldText("weight_field_0_0")
-        val repsBefore = composeRule.fieldText("reps_field_0_0")
+        // The reps field is a read-only dropdown now — its current value is read from the
+        // ViewModel buffer instead of the field's editable text.
+        val repsBefore = vm.state.value.exercises[0].sets[0].repsText
 
         // Hold the write mutex, then request the exit: the flush suspends on the mutex instead
         // of racing — `isExiting` is set synchronously and the editor is observably locked.
@@ -149,10 +151,7 @@ class Task5ExitLockUiTest {
         // Every text field and mutation control is disabled (first line of defense).
         composeRule.onNodeWithTag("weight_field_0_0").assertIsNotEnabled()
         composeRule.onNodeWithTag("reps_field_0_0").assertIsNotEnabled()
-        composeRule.onNodeWithTag("weight_inc_0_0").assertIsNotEnabled()
-        composeRule.onNodeWithTag("weight_dec_0_0").assertIsNotEnabled()
-        composeRule.onNodeWithTag("reps_inc_0_0").assertIsNotEnabled()
-        composeRule.onNodeWithTag("reps_dec_0_0").assertIsNotEnabled()
+        composeRule.onNodeWithTag("weight_unit_0_0").assertIsNotEnabled()
         composeRule.onNodeWithTag("set_complete_0_0").assertIsNotEnabled()
         composeRule.onNodeWithTag("set_warmup_0_0").assertIsNotEnabled()
         composeRule.onNodeWithTag("set_move_up_0_0").assertIsNotEnabled()
@@ -172,7 +171,7 @@ class Task5ExitLockUiTest {
         } catch (_: Throwable) {
         }
         try {
-            composeRule.onNodeWithTag("weight_inc_0_0").performClick()
+            composeRule.onNodeWithTag("weight_unit_0_0").performClick()
         } catch (_: Throwable) {
         }
         try {
@@ -180,7 +179,6 @@ class Task5ExitLockUiTest {
         } catch (_: Throwable) {
         }
         assertEquals(weightBefore, composeRule.fieldText("weight_field_0_0"))
-        assertEquals(repsBefore, composeRule.fieldText("reps_field_0_0"))
 
         // The buffers themselves are untouched (the callbacks were rejected before any state
         // change or scheduling).

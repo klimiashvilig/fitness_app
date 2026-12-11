@@ -59,9 +59,6 @@ internal sealed interface DurationParse {
 internal const val MIN_DURATION_SECONDS = 1
 internal const val MAX_DURATION_SECONDS = 86_400
 
-/** Duration stepper increment (plan §24A.6 proposes ±5 s; D-T7-3: no stopwatch). */
-internal const val DURATION_STEP = 5
-
 /**
  * Duration (seconds) field: whole numbers within the sanity band. Empty is valid (commits
  * null); anything else that does not parse to a whole number inside the band blocks the
@@ -111,29 +108,6 @@ internal fun parseIntText(text: String, label: String): IntParse {
     if (value < 0) return IntParse.Invalid("$label must be 0 or more")
     return IntParse.Valid(value)
 }
-
-/**
- * Stepper base value in the DISPLAY unit: the stored value converted for display when
- * present, otherwise the entered (display-unit) text.
- */
-internal fun stepperBase(storedKg: Double?, text: String, unit: WeightUnit): Double? {
-    if (storedKg != null) return com.liftlog.app.domain.model.displayWeightValue(storedKg, unit)
-    val parsed = parseWeightText(text, unit)
-    return if (parsed is WeightParse.Valid) parsed.value else null
-}
-
-/** Weight step in the selected display unit: 2.5 kg / 5 lb (smallest common plate increment). */
-internal fun weightStep(unit: WeightUnit): Double =
-    if (unit == WeightUnit.LB) WEIGHT_STEP_LB else WEIGHT_STEP_KG
-
-/** Weight step increment in kilograms (2.5 kg — the smallest common plate increment). */
-internal const val WEIGHT_STEP_KG = 2.5
-
-/** Weight step increment in pounds (Task 6: the display-unit analogue of the 2.5 kg step). */
-internal const val WEIGHT_STEP_LB = 5.0
-
-/** Reps step increment. */
-internal const val REPS_STEP = 1
 
 /** RIR ceiling shared by the commit path and the finish/exit validation gate (plan §7.2). */
 internal const val MAX_RIR = 10

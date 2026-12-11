@@ -28,17 +28,15 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * ViewModel-level regression coverage for the Task 6 FINAL corrective pass (pending workout
- * weight lifecycle): `pendingWeightKg` must represent only a VALID, GENUINELY UNCOMMITTED text
- * edit. A successful commit, the weight stepper, and the finish/exit flush must each retire the
- * entries they consume, so a stale canonical value can never override a newer value written
- * through another path — while a FAILED write keeps the edit, and an older commit can never
- * clear a NEWER edit's pending value.
+ * ViewModel-level regression coverage for the pending workout weight lifecycle: `pendingWeightKg`
+ * must represent only a VALID, GENUINELY UNCOMMITTED text edit. A successful commit and the
+ * finish/exit flush must each retire the entries they consume, so a stale canonical value can
+ * never override a newer committed value — while a FAILED write keeps the edit, and an older
+ * commit can never clear a NEWER edit's pending value.
  *
- * The failure mode these tests pin down (source review, Task 6 corrective review): entering
- * "80 kg", letting the commit persist it, then stepping to 82.5 kg left `pendingWeightKg[setId]
- * = 80` behind; a later unit transition re-rendered the buffer from the stale entry and a
- * finish/exit flush could restore the stale value over the stepper's persisted one.
+ * The failure mode these tests pin down: a buffer re-rendered from a stale canonical value
+ * after a newer edit was committed — a later unit transition would then show (and a flush
+ * could persist) the older value over the newest one.
  *
  * Same determinism model as [Task6WeightUnitTransitionTest]: the real ViewModel, the real
  * DataStore settings flow, and the harness database; bounded polls instead of sleeps for
@@ -82,10 +80,10 @@ class Task6PendingWeightLifecycleTest {
         runBlocking { settingsRepository().setWeightUnit(WeightUnit.KG) }
     }
 
-    // ---- A. Commit followed by stepper update ----
+    // ---- A. A newer typed edit after a committed one ----
 
     @Test
-    fun committedTextEditFollowedByStepperUpdateSurvivesUnitSwitch() {
+    fun committedTextEditFollowedByNewerEditSurvivesUnitSwitch() {
         val exercise = saveExercise("T6Pending E1 ${uid()}")
         val session = seedSessionWithOneSet(exercise.exerciseId, weightKg = 100.0)
         val vm = loadedViewModel(session.sessionId)
@@ -98,23 +96,24 @@ class Task6PendingWeightLifecycleTest {
         // The successful commit RETIRES its pending entry — nothing is pending anymore.
         awaitPendingEmpty(vm)
 
-        // The stepper writes a NEWER value through another path.
-        vm.adjustWeight(0, 0, 2.5)
+        // A NEWER typed edit is committed the same way.
+        vm.onWeightTextChange(0, 0, "82.5")
         awaitSetWeight(session.sessionId, setId, 82.5)
         awaitBufferText(vm, 0, 0, "82.5")
         assertTrue(
-            "The stepper write must not leave a pending canonical value behind",
+            "A committed edit must not leave a pending canonical value behind",
             vm.pendingWeightKgForTesting().isEmpty(),
         )
 
-        // kg → lb: the buffer must be re-rendered from the STEPPER value (82.5 kg = "181.88"
-        // lb), never from the stale committed 80 kg ("176.37"), and the stored value untouched.
+        // kg → lb: the buffer must be re-rendered from the NEWEST stored value (82.5 kg =
+        // "181.88" lb), never from the stale committed 80 kg ("176.37"), and the stored value
+        // untouched.
         setWeightUnit(WeightUnit.LB)
         awaitVmCondition(vm) { it.weightUnit == WeightUnit.LB }
         awaitBufferText(vm, 0, 0, "181.88")
         assertSetWeightUnchanged(session.sessionId, setId, 82.5)
 
-        // And back to kilograms: still the stepper value, database unchanged.
+        // And back to kilograms: still the newest value, database unchanged.
         setWeightUnit(WeightUnit.KG)
         awaitVmCondition(vm) { it.weightUnit == WeightUnit.KG }
         awaitBufferText(vm, 0, 0, "82.5")
@@ -122,10 +121,10 @@ class Task6PendingWeightLifecycleTest {
         awaitPendingEmpty(vm)
     }
 
-    // ---- B. Stepper update followed by finish ----
+    // ---- B. A committed edit followed by finish ----
 
     @Test
-    fun stepperUpdateSurvivesFinish() {
+    fun latestCommittedEditSurvivesFinish() {
         val exercise = saveExercise("T6Pending E1 ${uid()}")
         val session = seedSessionWithOneSet(exercise.exerciseId, weightKg = 100.0)
         val vm = loadedViewModel(session.sessionId)
@@ -133,26 +132,26 @@ class Task6PendingWeightLifecycleTest {
 
         vm.onWeightTextChange(0, 0, "80")
         awaitSetWeight(session.sessionId, setId, 80.0)
-        vm.adjustWeight(0, 0, 2.5)
+        vm.onWeightTextChange(0, 0, "82.5")
         awaitSetWeight(session.sessionId, setId, 82.5)
 
-        // Finish flushes every buffer: the completed session must retain the stepper value —
-        // the stale pending/absorbed text value (80) can never be restored over it.
+        // Finish flushes every buffer: the completed session must retain the newest committed
+        // value — the stale earlier value (80) can never be restored over it.
         vm.finish()
         awaitVmCondition(vm) { it.showSummary }
 
         val stored = runBlocking { sessionRepository().getSet(setId) }
         assertNotNull(stored)
-        assertEquals("Finish must retain the stepper value, not stale text", 82.5, stored!!.weightKg!!, 0.0)
+        assertEquals("Finish must retain the newest committed value", 82.5, stored!!.weightKg!!, 0.0)
         val completed = runBlocking { sessionRepository().getSession(session.sessionId) }!!
         assertNotNull("The session must be completed", completed.completedAt)
         awaitPendingEmpty(vm)
     }
 
-    // ---- C. Stepper update followed by safe exit (and the historical-edit path) ----
+    // ---- C. A committed edit followed by safe exit (and the historical-edit path) ----
 
     @Test
-    fun stepperUpdateSurvivesSafeExitFlush() {
+    fun latestCommittedEditSurvivesSafeExitFlush() {
         val exercise = saveExercise("T6Pending E1 ${uid()}")
         val session = seedSessionWithOneSet(exercise.exerciseId, weightKg = 100.0)
         val vm = loadedViewModel(session.sessionId)
@@ -160,11 +159,11 @@ class Task6PendingWeightLifecycleTest {
 
         vm.onWeightTextChange(0, 0, "80")
         awaitSetWeight(session.sessionId, setId, 80.0)
-        vm.adjustWeight(0, 0, 2.5)
+        vm.onWeightTextChange(0, 0, "82.5")
         awaitSetWeight(session.sessionId, setId, 82.5)
 
         // Safe exit flushes through the same buffer-apply path as finish: the exit must not
-        // overwrite the stepper value with the stale absorbed text, and navigation must run.
+        // overwrite the newest value with the stale earlier one, and navigation must run.
         val exited = AtomicBoolean(false)
         vm.requestExit { exited.set(true) }
         val deadline = System.currentTimeMillis() + 30_000
@@ -176,16 +175,16 @@ class Task6PendingWeightLifecycleTest {
     }
 
     @Test
-    fun stepperUpdateOnCompletedSessionSurvivesHistoricalEditFlush() {
+    fun typedEditOnCompletedSessionSurvivesHistoricalEditFlush() {
         val exercise = saveExercise("T6Pending E1 ${uid()}")
         val session = seedCompletedSessionWithOneSet(exercise.exerciseId, weightKg = 100.0)
         val vm = loadedViewModel(session.sessionId)
         val setId = vm.state.value.exercises[0].sets[0].setId
 
-        // Edit a COMPLETED session's weight with the stepper, then leave: the flush must keep
-        // the newer value and the historical-edit boundary must stay frozen (identity and
+        // Edit a COMPLETED session's weight by typing, then leave: the flush must keep the
+        // newer value and the historical-edit boundary must stay frozen (identity and
         // timestamps untouched, session still completed).
-        vm.adjustWeight(0, 0, 2.5)
+        vm.onWeightTextChange(0, 0, "102.5")
         awaitSetWeight(session.sessionId, setId, 102.5)
 
         val exited = AtomicBoolean(false)

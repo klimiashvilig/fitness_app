@@ -102,8 +102,8 @@ class Task7UiTest {
         composeRule.awaitCondition { loggedSet(0, 0)?.actualDurationSeconds == 38 }
         assertEquals(38, loggedSet(0, 0)!!.actualDurationSeconds)
 
-        // The stepper steps the stored value by +5 s.
-        composeRule.onNodeWithTag("duration_inc_0_0").performClick()
+        // A second typed edit replaces the stored value — no increment controls exist.
+        composeRule.setFieldText("duration_field_0_0", "43")
         composeRule.awaitCondition { loggedSet(0, 0)?.actualDurationSeconds == 43 }
         assertEquals(43, loggedSet(0, 0)!!.actualDurationSeconds)
 
@@ -218,7 +218,7 @@ class Task7UiTest {
             composeRule.onAllNodes(hasTestTag("channel_hint_0_0")).fetchSemanticsNodes().isNotEmpty()
         }
 
-        composeRule.setFieldText("reps_field_0_0", "8")
+        composeRule.selectDropdownOption("reps_field_0_0", "8")
         composeRule.awaitCondition { loggedSet(0, 0)?.actualReps == 8 }
         composeRule.setFieldText("duration_field_0_0", "40")
         composeRule.awaitCondition {

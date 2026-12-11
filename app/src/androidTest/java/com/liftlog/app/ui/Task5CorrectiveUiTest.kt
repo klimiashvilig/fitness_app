@@ -119,7 +119,7 @@ class Task5CorrectiveUiTest {
         // so their debounce window is certainly still open at exit time (the established
         // Task 4 corrective pattern).
         composeRule.setFieldText("weight_field_0_0", "102.5")
-        composeRule.setFieldText("reps_field_0_0", "7")
+        composeRule.selectDropdownOption("reps_field_0_0", "7")
         composeRule.scrollTagIntoView("exercise_notes_0")
         composeRule.setFieldText("exercise_notes_0", "Knees OK")
         composeRule.scrollTagIntoView("session_notes")
@@ -207,7 +207,7 @@ class Task5CorrectiveUiTest {
         // first back press to dismiss itself, which is device/IME-dependent behavior.)
         openDetailFor(session.sessionId)
         openEditor()
-        composeRule.setFieldText("reps_field_0_0", "9")
+        composeRule.selectDropdownOption("reps_field_0_0", "9")
         composeRule.runOnUiThread {
             composeRule.activity.onBackPressedDispatcher.onBackPressed()
         }
@@ -364,7 +364,7 @@ class Task5CorrectiveUiTest {
 
         openDetailFor(session.sessionId)
         openEditor()
-        composeRule.setFieldText("reps_field_0_0", "9")
+        composeRule.selectDropdownOption("reps_field_0_0", "9")
         composeRule.scrollWorkoutListUntilVisible("completed_edit_done", "workout_list")
         composeRule.onNodeWithTag("completed_edit_done").performClick()
         composeRule.awaitCondition {

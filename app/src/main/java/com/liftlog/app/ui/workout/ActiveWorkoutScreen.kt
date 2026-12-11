@@ -22,7 +22,6 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -66,13 +65,15 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.liftlog.app.domain.model.WeightUnit
-import com.liftlog.app.domain.model.weightUnitLabel
 import com.liftlog.app.ui.components.BackTopBar
 import com.liftlog.app.ui.components.EmptyState
 import com.liftlog.app.ui.components.ErrorState
 import com.liftlog.app.ui.components.ExercisePickerSheet
 import com.liftlog.app.ui.components.LoadingState
 import com.liftlog.app.ui.components.MiniTag
+import com.liftlog.app.ui.components.LiftLogDropdown
+import com.liftlog.app.ui.components.LiftLogDropdownOption
+import com.liftlog.app.ui.components.WeightUnitSelector
 import com.liftlog.app.ui.theme.LiftLogSpacing
 import com.liftlog.app.ui.theme.LocalLiftLogColors
 import com.liftlog.app.ui.theme.tabular
@@ -88,14 +89,15 @@ private val SetSheetMaxHeight = 560.dp
  * straight back through the repository — there is no Save button and no in-memory source of
  * truth, so rotation, navigation, force-stop, and process death cannot lose logged data (§7.3).
  *
- * Speed rules honored here: one row per set with direct numeric entry plus ± steppers, an
+ * Speed rules honored here: one row per set with typed weight and duration entry, a reps
+ * dropdown, an in-field kg/lb unit selector, an
  * explicit completion control that is never implied by entering values, warm-up sets
  * visually distinguished, target ranges shown separately from actual reps, and a collapsed
  * exercise header for scanning the session.
  *
- * Units: weights are stored in canonical kilograms (ARCHITECTURE.md §5.1). A kg/lb preference
- * does not exist yet, so the approved kg default is used and no conversion is applied at the
- * boundary (recorded as a Task 4 limitation rather than inventing a second preference system).
+ * Units: weights are stored in canonical kilograms. The kg/lb preference is a single
+ * app-wide setting (the same one Settings writes); selecting a unit at any weight input
+ * re-renders every weight field from the stored kilogram values — nothing is reinterpreted.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -204,9 +206,7 @@ fun ActiveWorkoutScreen(
                 onRepsCommit = viewModel::commitReps,
                 onDurationText = viewModel::onDurationTextChange,
                 onDurationCommit = viewModel::commitDuration,
-                onAdjustWeight = viewModel::adjustWeight,
-                onAdjustReps = viewModel::adjustReps,
-                onAdjustDuration = viewModel::adjustDuration,
+                onWeightUnit = viewModel::onWeightUnitSelected,
                 onToggleWarmup = viewModel::toggleWarmup,
                 onToggleComplete = viewModel::toggleComplete,
                 onPrefill = viewModel::prefillFromPrevious,
@@ -347,9 +347,7 @@ private fun ActiveWorkoutList(
     onRepsCommit: (Int, Int) -> Unit,
     onDurationText: (Int, Int, String) -> Unit,
     onDurationCommit: (Int, Int) -> Unit,
-    onAdjustWeight: (Int, Int, Double) -> Unit,
-    onAdjustReps: (Int, Int, Int) -> Unit,
-    onAdjustDuration: (Int, Int, Int) -> Unit,
+    onWeightUnit: (WeightUnit) -> Unit,
     onToggleWarmup: (Int, Int, Boolean) -> Unit,
     onToggleComplete: (Int, Int, Boolean) -> Unit,
     onPrefill: (Int) -> Unit,
@@ -423,9 +421,7 @@ private fun ActiveWorkoutList(
                     onRepsCommit = { setIndex -> onRepsCommit(index, setIndex) },
                     onDurationText = { setIndex, value -> onDurationText(index, setIndex, value) },
                     onDurationCommit = { setIndex -> onDurationCommit(index, setIndex) },
-                    onAdjustWeight = { setIndex, delta -> onAdjustWeight(index, setIndex, delta) },
-                    onAdjustReps = { setIndex, delta -> onAdjustReps(index, setIndex, delta) },
-                    onAdjustDuration = { setIndex, delta -> onAdjustDuration(index, setIndex, delta) },
+                    onWeightUnit = onWeightUnit,
                     onToggleWarmup = { setIndex, value -> onToggleWarmup(index, setIndex, value) },
                     onToggleComplete = { setIndex, value -> onToggleComplete(index, setIndex, value) },
                     onPrefill = { onPrefill(index) },
@@ -529,9 +525,7 @@ private fun ExerciseBlock(
     onRepsCommit: (Int) -> Unit,
     onDurationText: (Int, String) -> Unit,
     onDurationCommit: (Int) -> Unit,
-    onAdjustWeight: (Int, Double) -> Unit,
-    onAdjustReps: (Int, Int) -> Unit,
-    onAdjustDuration: (Int, Int) -> Unit,
+    onWeightUnit: (WeightUnit) -> Unit,
     onToggleWarmup: (Int, Boolean) -> Unit,
     onToggleComplete: (Int, Boolean) -> Unit,
     onPrefill: () -> Unit,
@@ -651,9 +645,7 @@ private fun ExerciseBlock(
                     onRepsCommit = { onRepsCommit(setIndex) },
                     onDurationText = { value -> onDurationText(setIndex, value) },
                     onDurationCommit = { onDurationCommit(setIndex) },
-                    onAdjustWeight = { delta -> onAdjustWeight(setIndex, delta) },
-                    onAdjustReps = { delta -> onAdjustReps(setIndex, delta) },
-                    onAdjustDuration = { delta -> onAdjustDuration(setIndex, delta) },
+                    onWeightUnit = onWeightUnit,
                     onToggleWarmup = { value -> onToggleWarmup(setIndex, value) },
                     onToggleComplete = { value -> onToggleComplete(setIndex, value) },
                     focusManager = focusManager,
@@ -690,9 +682,12 @@ private fun ExerciseBlock(
 
 /**
  * One independent set (plan §7.2). Row 1: explicit completion control, set number, warm-up flag,
- * reordering, and the details sheet. Row 2: weight, reps, and — for duration-capable sets
- * (Task 7) — duration in seconds, each with ± steppers plus direct entry; target ranges and
- * RIR live in the details sheet to keep this row scannable between sets.
+ * reordering, and the details sheet. Row 2: typed weight entry with an in-field kg/lb unit
+ * selector, a reps dropdown, and — for duration-capable sets — typed duration in seconds;
+ * target ranges and RIR live in the details sheet to keep this row scannable between sets.
+ *
+ * The unit selector writes the app-wide weight-unit preference; every weight field in the app
+ * then re-renders from the exact canonical kilogram values.
  *
  * Entering values never completes a set: only [onToggleComplete] changes completion state.
  * For REPS_AND_DURATION sets both channels are offered and each may be left empty — a set
@@ -715,9 +710,7 @@ private fun SetRow(
     onRepsCommit: () -> Unit,
     onDurationText: (String) -> Unit,
     onDurationCommit: () -> Unit,
-    onAdjustWeight: (Double) -> Unit,
-    onAdjustReps: (Int) -> Unit,
-    onAdjustDuration: (Int) -> Unit,
+    onWeightUnit: (WeightUnit) -> Unit,
     onToggleWarmup: (Boolean) -> Unit,
     onToggleComplete: (Boolean) -> Unit,
     focusManager: FocusManager,
@@ -790,61 +783,80 @@ private fun SetRow(
             horizontalArrangement = Arrangement.spacedBy(LiftLogSpacing.xxs),
         ) {
             if (set.allowsWeight) {
-                ValueStepper(
-                    modifier = Modifier.weight(1f),
-                    enabled = editable,
+                // Typed weight entry; the in-field unit selector switches the APP-WIDE kg/lb
+                // preference (never a per-set unit) and the re-render comes from the canonical
+                // kilogram values — partially typed text is never reinterpreted.
+                OutlinedTextField(
                     value = set.weightText,
-                    label = weightUnitLabel(weightUnit),
                     onValueChange = onWeightText,
-                    onCommit = onWeightCommit,
-                    onDecrease = { onAdjustWeight(-weightStep(weightUnit)) },
-                    onIncrease = { onAdjustWeight(weightStep(weightUnit)) },
-                    keyboardType = KeyboardType.Decimal,
-                    fieldTag = "weight_field_${exerciseIndex}_$setIndex",
-                    decreaseTag = "weight_dec_${exerciseIndex}_$setIndex",
-                    increaseTag = "weight_inc_${exerciseIndex}_$setIndex",
-                    descriptionLabel = "Weight for set ${set.setNumber} in " +
-                        if (weightUnit == WeightUnit.LB) "pounds" else "kilograms",
-                    focusManager = focusManager,
+                    enabled = editable,
+                    label = { Text("Weight") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Decimal,
+                        imeAction = ImeAction.Done,
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onDone = {
+                            onWeightCommit()
+                            focusManager.clearFocus()
+                        },
+                    ),
+                    trailingIcon = {
+                        WeightUnitSelector(
+                            unit = weightUnit,
+                            onSelect = onWeightUnit,
+                            enabled = editable,
+                            testTag = "weight_unit_${exerciseIndex}_$setIndex",
+                        )
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("weight_field_${exerciseIndex}_$setIndex"),
                 )
             }
             if (set.showsReps) {
-                ValueStepper(
-                    modifier = Modifier.weight(1f),
-                    enabled = editable,
-                    value = set.repsText,
+                // Reps are CHOSEN from a dropdown (0..100 plus any stored value outside that
+                // range); "—" clears the stored repetitions through the existing text path.
+                val currentReps = set.repsText.trim().toIntOrNull()
+                LiftLogDropdown(
                     label = "Reps",
-                    onValueChange = onRepsText,
-                    onCommit = onRepsCommit,
-                    onDecrease = { onAdjustReps(-REPS_STEP) },
-                    onIncrease = { onAdjustReps(REPS_STEP) },
-                    keyboardType = KeyboardType.Number,
-                    fieldTag = "reps_field_${exerciseIndex}_$setIndex",
-                    decreaseTag = "reps_dec_${exerciseIndex}_$setIndex",
-                    increaseTag = "reps_inc_${exerciseIndex}_$setIndex",
-                    descriptionLabel = "Actual repetitions for set ${set.setNumber}",
-                    focusManager = focusManager,
+                    selectedLabel = currentReps?.toString() ?: "—",
+                    options = listOf(LiftLogDropdownOption(key = "none", label = "—")) +
+                        repsOptions(currentReps).map { value ->
+                            LiftLogDropdownOption(key = value.toString(), label = value.toString())
+                        },
+                    onSelect = { key ->
+                        onRepsText(if (key == "none") "" else key)
+                        onRepsCommit()
+                    },
+                    testTag = "reps_field_${exerciseIndex}_$setIndex",
+                    enabled = editable,
+                    modifier = Modifier.weight(1f),
                 )
             }
             if (set.showsDuration) {
-                // Task 7 (plan §24A.6): numeric seconds entry + ± steppers; NO stopwatch
-                // (D-T7-3 DEFER). Entry and storage are always plain integer seconds — the
-                // canonical value is never ambiguous; m:ss is display formatting only.
-                ValueStepper(
-                    modifier = Modifier.weight(1f),
-                    enabled = editable,
+                // Typed duration entry: plain integer seconds — the canonical value is never
+                // ambiguous; m:ss is display formatting only.
+                OutlinedTextField(
                     value = set.durationText,
-                    label = "Duration (s)",
                     onValueChange = onDurationText,
-                    onCommit = onDurationCommit,
-                    onDecrease = { onAdjustDuration(-DURATION_STEP) },
-                    onIncrease = { onAdjustDuration(DURATION_STEP) },
-                    keyboardType = KeyboardType.Number,
-                    fieldTag = "duration_field_${exerciseIndex}_$setIndex",
-                    decreaseTag = "duration_dec_${exerciseIndex}_$setIndex",
-                    increaseTag = "duration_inc_${exerciseIndex}_$setIndex",
-                    descriptionLabel = "Actual duration in seconds for set ${set.setNumber}",
-                    focusManager = focusManager,
+                    enabled = editable,
+                    label = { Text("Duration (s)") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Number,
+                        imeAction = ImeAction.Done,
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onDone = {
+                            onDurationCommit()
+                            focusManager.clearFocus()
+                        },
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("duration_field_${exerciseIndex}_$setIndex"),
                 )
             }
         }
@@ -868,72 +880,6 @@ private fun SetRow(
                 color = colors.error,
                 modifier = Modifier.testTag("set_error_${exerciseIndex}_$setIndex"),
             )
-        }
-    }
-}
-
-/**
- * Numeric field with ± steppers: direct entry for speed, explicit increments for gloved hands.
- * The field commits on the IME action (and the ViewModel also debounces typing), so a partially
- * typed value is never written while the last valid stored value stays intact.
- */
-@Composable
-private fun ValueStepper(
-    value: String,
-    label: String,
-    onValueChange: (String) -> Unit,
-    onCommit: () -> Unit,
-    onDecrease: () -> Unit,
-    onIncrease: () -> Unit,
-    keyboardType: KeyboardType,
-    fieldTag: String,
-    decreaseTag: String,
-    increaseTag: String,
-    descriptionLabel: String,
-    focusManager: FocusManager,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-) {
-    Row(
-        modifier = modifier,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        IconButton(
-            onClick = {
-                onDecrease()
-                focusManager.clearFocus()
-            },
-            enabled = enabled,
-            modifier = Modifier.testTag(decreaseTag),
-        ) {
-            Icon(Icons.Filled.Remove, contentDescription = "Decrease $descriptionLabel")
-        }
-        OutlinedTextField(
-            value = value,
-            onValueChange = onValueChange,
-            enabled = enabled,
-            label = { Text(label) },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(
-                onDone = {
-                    onCommit()
-                    focusManager.clearFocus()
-                },
-            ),
-            modifier = Modifier
-                .weight(1f)
-                .testTag(fieldTag),
-        )
-        IconButton(
-            onClick = {
-                onIncrease()
-                focusManager.clearFocus()
-            },
-            enabled = enabled,
-            modifier = Modifier.testTag(increaseTag),
-        ) {
-            Icon(Icons.Filled.Add, contentDescription = "Increase $descriptionLabel")
         }
     }
 }

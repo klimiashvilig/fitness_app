@@ -207,7 +207,7 @@ class Task4CorrectiveUiTest {
         // when Finish is tapped. The session notes go last: they sit closest to the Finish
         // button, so their debounce window is certainly still open at completion time.
         composeRule.setFieldText("weight_field_0_0", "102.5")
-        composeRule.setFieldText("reps_field_0_0", "7")
+        composeRule.selectDropdownOption("reps_field_0_0", "7")
         composeRule.scrollTagIntoView("exercise_notes_0")
         composeRule.setFieldText("exercise_notes_0", "Knees OK")
         composeRule.scrollTagIntoView("session_notes")

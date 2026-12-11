@@ -11,6 +11,7 @@ import com.liftlog.app.domain.model.ExerciseType
 import com.liftlog.app.domain.model.SetEntry
 import com.liftlog.app.domain.model.SessionExercise
 import com.liftlog.app.domain.model.WeightConvention
+import com.liftlog.app.domain.model.WeightUnit
 import com.liftlog.app.domain.model.WorkoutSession
 import com.liftlog.app.ui.workout.ActiveWorkoutUiState
 import com.liftlog.app.ui.workout.ActiveWorkoutViewModel
@@ -117,10 +118,10 @@ class Task5ExitLockViewModelTest {
         assertTrue(vm.state.value.isExiting)
         assertFalse(exited.get())
 
-        // Every input/mutation callback — text buffers, commits, steppers, toggles, set and
-        // exercise structure, prefill, and finish — invoked directly on the ViewModel while
-        // the exit flush is in flight. An unguarded callback would synchronously change a
-        // buffer (text/notes) or queue a write that escapes the lock (structure/toggles/
+        // Every input/mutation callback — text buffers, commits, the unit selector, toggles,
+        // set and exercise structure, prefill, and finish — invoked directly on the ViewModel
+        // while the exit flush is in flight. An unguarded callback would synchronously change
+        // a buffer (text/notes) or queue a write that escapes the lock (structure/toggles/
         // finish); every one of them must be rejected before touching state.
         vm.onWeightTextChange(0, 0, "999")
         vm.commitWeight(0, 0)
@@ -134,8 +135,8 @@ class Task5ExitLockViewModelTest {
         vm.commitSessionNotes()
         vm.onExerciseNotesChange(0, "hijacked")
         vm.commitExerciseNotes(0)
-        vm.adjustWeight(0, 0, 50.0)
-        vm.adjustReps(0, 0, 50)
+        vm.onWeightUnitSelected(WeightUnit.LB)
+        vm.onDurationTextChange(0, 0, "77")
         vm.toggleWarmup(0, 0, true)
         vm.toggleComplete(0, 0, false)
         vm.addSet(0)

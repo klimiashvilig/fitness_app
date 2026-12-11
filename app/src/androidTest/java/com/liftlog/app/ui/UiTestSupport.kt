@@ -4,6 +4,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -11,6 +12,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.lifecycle.viewModelScope
@@ -80,6 +82,36 @@ internal fun ComposeTestRule.setFieldText(tag: String, text: String, attempts: I
         if (lastValue == text) return
     }
     throw AssertionError("Field '$tag' never reached '$text' (last observed: '$lastValue')")
+}
+
+/**
+ * Selects a dropdown option: opens the [LiftLogDropdown] field ([fieldTag]), scrolls the menu
+ * (`"${fieldTag}_menu"`) until the option tagged `"$'{fieldTag}_option_$'{optionKey}"` is
+ * laid out, and clicks it. Dropdown menus can be long (rep counts, calendar years), so the
+ * scroll is mandatory, not opportunistic — items outside the menu's visible area report an
+ * empty rect and cannot be clicked reliably.
+ */
+internal fun ComposeTestRule.selectDropdownOption(fieldTag: String, optionKey: String) {
+    val optionTag = "${fieldTag}_option_$optionKey"
+    val menuTag = "${fieldTag}_menu"
+
+    // Open the menu; each field click TOGGLES it, so stop as soon as it is up.
+    var open = false
+    repeat(4) {
+        if (open) return@repeat
+        onNodeWithTag(fieldTag).performClick()
+        runCatching { waitUntil(2_000) { onAllNodes(hasTestTag(menuTag)).fetchSemanticsNodes().isNotEmpty() } }
+        open = onAllNodes(hasTestTag(menuTag)).fetchSemanticsNodes().isNotEmpty()
+    }
+    check(open) { "Dropdown menu '$menuTag' never opened" }
+
+    // Scroll the option into the menu's visible area, then verify it has a real rect.
+    onNodeWithTag(menuTag).performScrollToNode(hasTestTag(optionTag))
+    waitForIdle()
+    val bounds = onAllNodes(hasTestTag(optionTag)).fetchSemanticsNodes().firstOrNull()?.boundsInWindow
+    check(bounds != null && !bounds.isEmpty) { "Option '$optionKey' never got a visible rect in menu '$menuTag'" }
+    onNodeWithTag(optionTag).performClick()
+    waitForIdle()
 }
 
 /**
