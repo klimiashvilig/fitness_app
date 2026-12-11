@@ -199,7 +199,8 @@ class Task5ExitLockUiTest {
         val duringLock = singleSet(session.sessionId)
         assertEquals(70.0, duringLock.weightKg!!, 0.0)
         assertEquals(5, duringLock.actualReps)
-        assertFalse(duringLock.isCompleted)
+        // The seeded set (weight + reps) is derived as logged; nothing was written yet.
+        assertTrue(duringLock.isCompleted)
 
         // Release the mutex: the suspended flush completes and the exit runs.
         vm.unlockWriteMutexForTesting()
@@ -212,7 +213,8 @@ class Task5ExitLockUiTest {
             val after = singleSet(session.sessionId)
             assertEquals(70.0, after.weightKg!!, 0.0)
             assertEquals(5, after.actualReps)
-            assertFalse(after.isCompleted)
+            // Derived as logged from the seeded weight + reps; the exit wrote nothing.
+            assertTrue(after.isCompleted)
             assertFalse(after.isWarmup)
             val stored = runBlocking { sessionRepository().getSession(session.sessionId) }!!
             assertNull("The exit must never complete the session", stored.completedAt)

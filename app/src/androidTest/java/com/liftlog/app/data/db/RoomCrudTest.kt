@@ -166,8 +166,10 @@ class RoomCrudTest {
         assertEquals(1, sessionRepository.getSessionExercises(session.sessionId).size)
 
         // Sets: create three, each independently editable (plan §7.2 — every set is its own record).
+        // Set 1 is weight-only: under the derived rule it stays NOT logged, while set 2
+        // (weight + reps) is logged — independence of per-set state is visible in the reads.
         val bound1 = sessionRepository.saveSet(
-            set(sessionExercise.sessionExerciseId, setNumber = 1, weightKg = 80.0, actualReps = 8, targetRepMin = 6, targetRepMax = 8),
+            set(sessionExercise.sessionExerciseId, setNumber = 1, weightKg = 80.0, targetRepMin = 6, targetRepMax = 8),
         )
         val bound2 = sessionRepository.saveSet(
             set(sessionExercise.sessionExerciseId, setNumber = 2, weightKg = 80.0, actualReps = 7, targetRepMin = 6, targetRepMax = 8, isCompleted = true),
@@ -260,7 +262,7 @@ class RoomCrudTest {
         sessionExerciseId: String,
         setNumber: Int,
         weightKg: Double?,
-        actualReps: Int?,
+        actualReps: Int? = null,
         targetRepMin: Int?,
         targetRepMax: Int?,
         isWarmup: Boolean = false,

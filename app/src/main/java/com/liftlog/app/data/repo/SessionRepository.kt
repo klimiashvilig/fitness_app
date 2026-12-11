@@ -14,6 +14,9 @@ import com.liftlog.app.domain.model.SessionExercise
 import com.liftlog.app.domain.model.SetEntry
 import com.liftlog.app.domain.model.WorkoutSession
 import com.liftlog.app.domain.model.allowsExternalWeight
+import com.liftlog.app.domain.model.effectiveLoadMode
+import com.liftlog.app.domain.model.effectiveWeightConvention
+import com.liftlog.app.domain.model.isSetLogged
 import com.liftlog.app.domain.model.newRecordId
 import com.liftlog.app.domain.model.prefillSets
 import com.liftlog.app.domain.model.resolveTargetDurationRange
@@ -81,7 +84,9 @@ interface SessionRepository {
 
     suspend fun getSet(setId: String): SetEntry?
 
-    /** Insert-or-update a set; validates all §5.3 value invariants. */
+    /** Insert-or-update a set; validates all value invariants and DERIVES `is_completed` —
+     * a caller-supplied completion flag is always overwritten (backup restore is the only
+     * verbatim write path and bypasses this boundary). */
     suspend fun saveSet(setEntry: SetEntry): SetEntry
 
     suspend fun deleteSet(setId: String)
@@ -160,11 +165,31 @@ interface SessionRepository {
     suspend fun deleteExercise(sessionExerciseId: String)
 
     /**
-     * Appends an empty set after the exercise's current sets. The new set inherits the target
-     * range of the preceding set (when it has one) so the plan stays consistent; weight, actual
-     * reps, RIR stay empty, it is not a warm-up, and it is not completed.
+     * Appends an empty WORKING set after the exercise's current sets. The new set inherits
+     * the target range and the entered weight unit of the preceding set (when it has one) so
+     * the plan stays consistent; weight, actual reps, RIR stay empty, it is not a warm-up, and
+     * it is not logged.
      */
     suspend fun appendSet(sessionExerciseId: String): SetEntry
+
+    /**
+     * Adds a WARM-UP set at the end of the exercise's leading warm-up block (before the first
+     * working set), renumbering all sets 1..n in one transaction. Working-set order is
+     * untouched; the new warm-up inherits the plan (targets) and entered unit of the set it
+     * follows. Sets start empty and unlogged.
+     */
+    suspend fun appendWarmUpSet(sessionExerciseId: String): SetEntry
+
+    /**
+     * Switches one session exercise to or from "No weights" in ONE transaction: the
+     * session-exercise snapshot's load mode (and weight convention) are recomputed from the
+     * LIBRARY exercise's base load mode through [effectiveLoadMode], and switching ON clears
+     * the stored weight and entered unit of every set (the validation boundary rejects
+     * weights under a no-load snapshot). Switching back restores the base load mode; weights
+     * stay empty. Throws IllegalArgumentException when the session exercise or its exercise
+     * does not exist.
+     */
+    suspend fun setExerciseNoWeights(sessionExerciseId: String, noWeights: Boolean)
 
     /** Removes one set and renumbers the exercise's remaining sets 1..n in one transaction. */
     suspend fun removeSet(sessionExerciseId: String, setId: String)
@@ -306,20 +331,33 @@ class RoomSessionRepository(
         sessionDao.getSetById(setId)?.toDomain()
 
     override suspend fun saveSet(setEntry: SetEntry): SetEntry {
-        // Task 7: set validation is keyed on the session exercise's immutable configuration
-        // snapshots (plan §24A.5) — never on the current library exercise. This applies to
-        // brand-new sets AND to edits of historical sets alike, so a later exercise-library
-        // change can never invalidate or reinterpret stored data.
+        // Set validation is keyed on the session exercise's immutable configuration snapshots —
+        // never on the current library exercise. This applies to brand-new sets AND to edits
+        // of historical sets alike, so a later exercise-library change can never invalidate or
+        // reinterpret stored data.
         val sessionExercise = sessionDao.getSessionExerciseById(setEntry.sessionExerciseId)
             ?: throw IllegalArgumentException(
                 "Session exercise ${setEntry.sessionExerciseId} does not exist",
             )
-        Validation.requireSetEntryForSnapshot(setEntry, sessionExercise.toDomain())
+        val snapshot = sessionExercise.toDomain()
+        // Completion is DERIVED at the write boundary: every write recomputes `is_completed`
+        // from the logged channels under the frozen snapshot — callers cannot set it. The
+        // backup/restore path inserts rows verbatim through the DAO and is not recomputed.
+        val logged = setEntry.copy(
+            isCompleted = isSetLogged(
+                loadMode = snapshot.loadMode,
+                measurementMode = snapshot.measurementMode,
+                weightKg = setEntry.weightKg,
+                actualReps = setEntry.actualReps,
+                actualDurationSeconds = setEntry.actualDurationSeconds,
+            ),
+        )
+        Validation.requireSetEntryForSnapshot(logged, snapshot)
         val now = System.currentTimeMillis()
-        val existing = sessionDao.getSetById(setEntry.setId)
-        val saved = setEntry.toEntity(
-            setId = setEntry.setId.ifBlank { newRecordId() },
-            createdAt = existing?.createdAt ?: setEntry.createdAt.takeIf { it > 0 } ?: now,
+        val existing = sessionDao.getSetById(logged.setId)
+        val saved = logged.toEntity(
+            setId = logged.setId.ifBlank { newRecordId() },
+            createdAt = existing?.createdAt ?: logged.createdAt.takeIf { it > 0 } ?: now,
             updatedAt = now,
         )
         sessionDao.upsertSet(saved)
@@ -370,13 +408,18 @@ class RoomSessionRepository(
         val exercisesById = exerciseDao.getAll().associateBy { it.exerciseId }
         // Identities are generated before writing so each set block can be linked to the session
         // exercise it belongs to; every row is a fresh UUID (plan §10 portable identity).
-        // Task 7 (plan §24A.3/§24A.5): each new session exercise snapshots the CURRENT exercise
-        // configuration (measurement/load/convention), and target ranges are resolved and
-        // copied PER CHANNEL — a rep range never mixes into a duration session and vice versa;
-        // REPS_AND_DURATION sessions copy both resolved ranges.
+        // Each new session exercise snapshots the CURRENT exercise configuration through the
+        // per-slot "No weights" setting ([effectiveLoadMode]), and target ranges are resolved
+        // and copied PER CHANNEL — a rep range never mixes into a duration session and vice
+        // versa; REPS_AND_DURATION sessions copy both resolved ranges.
         val planned = slots.mapIndexed { index, slot ->
             val exercise = exercisesById[slot.exerciseId]
                 ?: throw IllegalArgumentException("Routine slot references unknown exercise ${slot.exerciseId}")
+            val effectiveLoad = effectiveLoadMode(exercise.loadMode, slot.noWeights)
+            val effectiveConvention = effectiveWeightConvention(
+                effectiveLoad,
+                exercise.weightConvention,
+            )
             val (repMin, repMax) = resolveTargetRepRange(
                 overrideMin = slot.defaultRepMin,
                 overrideMax = slot.defaultRepMax,
@@ -396,8 +439,8 @@ class RoomSessionRepository(
                 exerciseOrder = index + 1,
                 notes = null,
                 measurementMode = exercise.measurementMode,
-                loadMode = exercise.loadMode,
-                weightConvention = exercise.weightConvention,
+                loadMode = effectiveLoad,
+                weightConvention = effectiveConvention,
             ) to (1..slot.targetSets).map { setNumber ->
                 SetEntry(
                     setId = newRecordId(),
@@ -426,7 +469,12 @@ class RoomSessionRepository(
             requireNoActiveSession()
             val savedSession = saveSession(session)
             planned.forEach { (exercise, sets) ->
-                val savedExercise = saveSessionExercise(exercise.copy(sessionId = savedSession.sessionId))
+                // The start flow writes its OWN snapshots (the routine slot's no-weights
+                // choice is already folded into them), so the exercise rows are inserted
+                // verbatim instead of re-snapshotting through saveSessionExercise.
+                val savedExercise = saveSessionExerciseVerbatim(
+                    exercise.copy(sessionId = savedSession.sessionId),
+                )
                 sets.forEach { saveSet(it.copy(sessionExerciseId = savedExercise.sessionExerciseId)) }
             }
             savedSession
@@ -482,16 +530,16 @@ class RoomSessionRepository(
                 )
             )
             sourceExercises.forEachIndexed { index, sourceExercise ->
-                // Task 7: a NEW session exercise snapshots the CURRENT exercise configuration
-                // (copy-at-start semantics, plan §24A.5). Suggestions are filtered through that
-                // frozen configuration so the copied plan is always valid under it: weight only
-                // when the load mode records external load, rep targets only in rep-capable
-                // modes, duration targets only in duration-capable modes.
-                val exercise = exerciseDao.getById(sourceExercise.exerciseId)
-                    ?: throw IllegalArgumentException(
-                        "Previous session references unknown exercise ${sourceExercise.exerciseId}",
-                    )
-                val sessionExercise = saveSessionExercise(
+                // Repeat-previous CARRIES THE SOURCE SESSION EXERCISE'S configuration
+                // snapshots — not the current library configuration — so a "No weights"
+                // choice (or any snapshot the source session recorded) persists into the new
+                // session. Suggestions are filtered through that frozen configuration so the
+                // copied plan is always valid under it: weight only when the load mode
+                // records external load, rep targets only in rep-capable modes, duration
+                // targets only in duration-capable modes. Results (reps, durations, RIR,
+                // completion) are never copied — a completed source set must not look
+                // completed today.
+                val sessionExercise = saveSessionExerciseVerbatim(
                     SessionExercise(
                         sessionExerciseId = "",
                         sessionId = created.sessionId,
@@ -499,41 +547,43 @@ class RoomSessionRepository(
                         exerciseOrder = index + 1,
                         // Commentary about the previous session is not copied into the new one.
                         notes = null,
+                        measurementMode = sourceExercise.measurementMode,
+                        loadMode = sourceExercise.loadMode,
+                        weightConvention = sourceExercise.weightConvention,
                     )
                 )
                 val sourceSets = sourceSetsByExercise[sourceExercise.sessionExerciseId].orEmpty()
                     .sortedBy { it.setNumber }
                 sourceSets.forEachIndexed { setIndex, sourceSet ->
+                    val copiesWeight = sessionExercise.loadMode.allowsExternalWeight
                     saveSet(
                         SetEntry(
                             setId = "",
                             sessionExerciseId = sessionExercise.sessionExerciseId,
                             setNumber = setIndex + 1,
-                            // Suggestions only: load and plan carry over, results do not.
-                            weightKg = if (exercise.loadMode.allowsExternalWeight) {
-                                sourceSet.weightKg
-                            } else {
-                                null
-                            },
+                            // Suggestions only: load and plan carry over, results do not. The
+                            // entered unit travels with the copied weight suggestion.
+                            weightKg = if (copiesWeight) sourceSet.weightKg else null,
+                            weightUnit = if (copiesWeight) sourceSet.weightUnit else null,
                             actualReps = null,
-                            targetRepMin = if (exercise.measurementMode.showsReps) {
+                            targetRepMin = if (sessionExercise.measurementMode.showsReps) {
                                 sourceSet.targetRepMin
                             } else {
                                 null
                             },
-                            targetRepMax = if (exercise.measurementMode.showsReps) {
+                            targetRepMax = if (sessionExercise.measurementMode.showsReps) {
                                 sourceSet.targetRepMax
                             } else {
                                 null
                             },
                             targetDurationMinSeconds =
-                                if (exercise.measurementMode.showsDuration) {
+                                if (sessionExercise.measurementMode.showsDuration) {
                                     sourceSet.targetDurationMinSeconds
                                 } else {
                                     null
                                 },
                             targetDurationMaxSeconds =
-                                if (exercise.measurementMode.showsDuration) {
+                                if (sessionExercise.measurementMode.showsDuration) {
                                     sourceSet.targetDurationMaxSeconds
                                 } else {
                                     null
@@ -637,8 +687,10 @@ class RoomSessionRepository(
                 setNumber = (existing.maxOfOrNull { it.setNumber } ?: 0) + 1,
                 // The plan carries over so a newly added set is not target-less; the result does
                 // not. Targets are inherited PER CHANNEL — the frozen snapshot decides which
-                // channels this session exercise records (Task 7, plan §24A.5).
+                // channels this session exercise records. The entered unit inherits from the
+                // preceding set (null falls back to the global preference at the UI boundary).
                 weightKg = null,
+                weightUnit = last?.weightUnit,
                 actualReps = null,
                 targetRepMin = if (sessionExercise.measurementMode.showsReps) {
                     last?.targetRepMin
@@ -670,6 +722,106 @@ class RoomSessionRepository(
             )
         )
         return created
+    }
+
+    override suspend fun appendWarmUpSet(sessionExerciseId: String): SetEntry {
+        val sessionExercise = sessionDao.getSessionExerciseById(sessionExerciseId)
+            ?.toDomain()
+            ?: throw IllegalArgumentException("Session exercise $sessionExerciseId does not exist")
+        val existing = getSets(sessionExerciseId).sortedBy { it.setNumber }
+        // The insertion point is the end of the LEADING warm-up block — the first working set
+        // and everything after it shift down untouched.
+        val insertionIndex = existing.takeWhile { it.isWarmup }.size
+        // The plan (targets) and entered unit inherit from the set the new warm-up follows:
+        // the last warm-up when the block is non-empty, otherwise the first working set.
+        val preceding = existing.getOrNull(insertionIndex - 1) ?: existing.firstOrNull()
+        val warmUp = SetEntry(
+            setId = "",
+            sessionExerciseId = sessionExerciseId,
+            setNumber = insertionIndex + 1, // provisional; renumbered below
+            weightKg = null,
+            weightUnit = preceding?.weightUnit,
+            actualReps = null,
+            targetRepMin = if (sessionExercise.measurementMode.showsReps) {
+                preceding?.targetRepMin
+            } else {
+                null
+            },
+            targetRepMax = if (sessionExercise.measurementMode.showsReps) {
+                preceding?.targetRepMax
+            } else {
+                null
+            },
+            targetDurationMinSeconds =
+                if (sessionExercise.measurementMode.showsDuration) {
+                    preceding?.targetDurationMinSeconds
+                } else {
+                    null
+                },
+            targetDurationMaxSeconds =
+                if (sessionExercise.measurementMode.showsDuration) {
+                    preceding?.targetDurationMaxSeconds
+                } else {
+                    null
+                },
+            isWarmup = true,
+            isCompleted = false,
+            rir = null,
+            createdAt = 0L,
+            updatedAt = 0L,
+        )
+        val reordered = existing.toMutableList()
+            .also { it.add(insertionIndex, warmUp) }
+            .mapIndexed { index, set -> set.copy(setNumber = index + 1) }
+        replaceSets(sessionExerciseId, reordered)
+        return getSets(sessionExerciseId).first { it.setNumber == insertionIndex + 1 }
+    }
+
+    override suspend fun setExerciseNoWeights(
+        sessionExerciseId: String,
+        noWeights: Boolean,
+    ) {
+        val sessionExercise = sessionDao.getSessionExerciseById(sessionExerciseId)
+            ?.toDomain()
+            ?: throw IllegalArgumentException("Session exercise $sessionExerciseId does not exist")
+        val exercise = exerciseDao.getById(sessionExercise.exerciseId)
+            ?: throw IllegalArgumentException(
+                "Exercise ${sessionExercise.exerciseId} does not exist",
+            )
+        val effectiveLoad = effectiveLoadMode(exercise.loadMode, noWeights)
+        val effectiveConvention = effectiveWeightConvention(effectiveLoad, exercise.weightConvention)
+        database.withTransaction {
+            sessionDao.upsertSessionExercise(
+                sessionExercise.copy(
+                    loadMode = effectiveLoad,
+                    weightConvention = effectiveConvention,
+                ).toEntity()
+            )
+            if (noWeights) {
+                // The validation boundary rejects weights under a no-load snapshot, so the
+                // stored weights (and their entered units) are cleared with the switch.
+                getSets(sessionExerciseId)
+                    .filter { it.weightKg != null || it.weightUnit != null }
+                    .forEach { set -> saveSet(set.copy(weightKg = null, weightUnit = null)) }
+            }
+        }
+    }
+
+    /**
+     * Writes a session exercise with the SUBMITTED configuration snapshots verbatim — the
+     * start flows (routine start with its no-weights slots, repeat-previous carrying the
+     * source session's snapshot) own their snapshots and must not be re-derived from the
+     * library. Identity, ownership, and ordering rules of [saveSessionExercise] still apply;
+     * only the snapshot-copy step is skipped.
+     */
+    private suspend fun saveSessionExerciseVerbatim(sessionExercise: SessionExercise): SessionExercise {
+        require(sessionExercise.exerciseOrder >= 1) { "Exercise order must be >= 1" }
+        require(exerciseDao.getById(sessionExercise.exerciseId) != null) {
+            "Exercise ${sessionExercise.exerciseId} does not exist"
+        }
+        val saved = sessionExercise.toEntity()
+        sessionDao.upsertSessionExercise(saved)
+        return saved.toDomain()
     }
 
     override suspend fun removeSet(sessionExerciseId: String, setId: String) {

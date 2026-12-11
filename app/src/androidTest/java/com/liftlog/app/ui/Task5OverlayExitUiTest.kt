@@ -264,7 +264,8 @@ class Task5OverlayExitUiTest {
         val set = singleSet(session.sessionId)
         assertEquals(70.0, set.weightKg!!, 0.0)
         assertEquals(5, set.actualReps)
-        assertFalse(set.isCompleted)
+        // The seeded set (weight + reps) is derived as logged; exit changed nothing.
+        assertTrue(set.isCompleted)
 
         vm.unlockWriteMutexForTesting()
         awaitExitFlag(exited)
@@ -409,7 +410,8 @@ class Task5OverlayExitUiTest {
         val set = singleSet(sessionId)
         assertEquals(70.0, set.weightKg!!, 0.0)
         assertEquals(5, set.actualReps)
-        assertFalse(set.isCompleted)
+        // The seeded set (weight + reps) is derived as logged; exit changed nothing.
+        assertTrue(set.isCompleted)
     }
 
     private fun saveExercise(name: String): Exercise = runBlocking {

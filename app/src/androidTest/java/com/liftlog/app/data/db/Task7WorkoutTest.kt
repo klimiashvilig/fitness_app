@@ -19,6 +19,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import com.liftlog.app.domain.model.legacyExerciseTypeAlias
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -321,30 +322,35 @@ class Task7WorkoutTest {
                         .copy(targetDurationMinSeconds = 45, targetDurationMaxSeconds = 30),
                 )
             }
-        // REPS_AND_DURATION: a completed set must record at least one channel.
-        assertRejected {
-                sessionRepository.saveSet(setFor(mixedRow.sessionExerciseId).copy(isCompleted = true))
-            }
-        // Incomplete sets may leave channels empty in every mode; either/both channels valid.
-        sessionRepository.saveSet(setFor(mixedRow.sessionExerciseId).copy(isCompleted = false))
+        // REPS_AND_DURATION: completion is DERIVED, so a set that records neither channel can
+        // never be "completed" — such a write is stored NOT logged regardless of the flag the
+        // caller passes.
+        val channelless = sessionRepository.saveSet(
+            setFor(mixedRow.sessionExerciseId).copy(isCompleted = true),
+        )
+        assertFalse(channelless.isCompleted)
+        // Either/both channels valid; any recorded channel logs the set (the weight channel
+        // is filled too — this exercise's load mode requires it).
         sessionRepository.saveSet(
-            setFor(mixedRow.sessionExerciseId).copy(actualReps = 8, isCompleted = true),
+            setFor(mixedRow.sessionExerciseId).copy(weightKg = 80.0, actualReps = 8),
         )
         val bothChannels = sessionRepository.saveSet(
-            setFor(mixedRow.sessionExerciseId).copy(actualDurationSeconds = 40, isCompleted = true),
+            setFor(mixedRow.sessionExerciseId).copy(weightKg = 80.0, actualDurationSeconds = 40),
         )
         assertEquals(40, bothChannels.actualDurationSeconds)
+        assertTrue(bothChannels.isCompleted)
     }
 
     @Test
     fun timedExerciseLogsPerSetDurationsWithFlagsAndOptionalWeight() = runBlocking {
         // The product owner's worked example: Spanish squat target 30–45 s; sets 38/42/35 s,
-        // with warm-up and completion states and an optional weighted vest (DURATION +
-        // EXTERNAL_WEIGHT — a weighted timed exercise is a custom exercise, D-T7-4).
+        // with warm-up states and an OPTIONAL weighted vest on the first set (DURATION +
+        // BODYWEIGHT_PLUS_LOAD — load optional under the derived logging rule, so the vest is
+        // recorded on one set only).
         val spanishSquat = saveExercise(
             "Spanish Squat",
             measurementMode = MeasurementMode.DURATION,
-            loadMode = LoadMode.EXTERNAL_WEIGHT,
+            loadMode = LoadMode.BODYWEIGHT_PLUS_LOAD,
             convention = WeightConvention.COMBINED_TOTAL,
             durationMin = 30,
             durationMax = 45,
@@ -359,7 +365,6 @@ class Task7WorkoutTest {
                     actualDurationSeconds = seconds,
                     weightKg = if (index == 0) 10.0 else null,
                     isWarmup = index == 0,
-                    isCompleted = true,
                 ),
             )
         }
@@ -467,28 +472,27 @@ class Task7WorkoutTest {
         val mixed = saveExercise(
             "Mixed Analytics",
             measurementMode = MeasurementMode.REPS_AND_DURATION,
-            loadMode = LoadMode.EXTERNAL_WEIGHT,
+            loadMode = LoadMode.BODYWEIGHT_PLUS_LOAD,
             convention = WeightConvention.COMBINED_TOTAL,
         )
         val session = sessionRepository.startEmptyWorkout("Analytics", System.currentTimeMillis())
         val row = sessionRepository.addExercise(session.sessionId, mixed.exerciseId)
         // Duration set (eligible), rep set (weight channel), warm-up duration set (excluded),
-        // incomplete duration set (excluded).
+        // not-logged set — no channels recorded (excluded).
         sessionRepository.saveSet(
             sessionRepository.appendSet(row.sessionExerciseId)
-                .copy(actualDurationSeconds = 38, targetDurationMinSeconds = 30, targetDurationMaxSeconds = 45, isCompleted = true),
+                .copy(actualDurationSeconds = 38, targetDurationMinSeconds = 30, targetDurationMaxSeconds = 45),
         )
         sessionRepository.saveSet(
             sessionRepository.appendSet(row.sessionExerciseId)
-                .copy(weightKg = 80.0, actualReps = 5, isCompleted = true),
+                .copy(weightKg = 80.0, actualReps = 5),
         )
         sessionRepository.saveSet(
             sessionRepository.appendSet(row.sessionExerciseId)
-                .copy(actualDurationSeconds = 90, isWarmup = true, isCompleted = true),
+                .copy(actualDurationSeconds = 90, isWarmup = true),
         )
         sessionRepository.saveSet(
-            sessionRepository.appendSet(row.sessionExerciseId)
-                .copy(actualDurationSeconds = 95, isCompleted = false),
+            sessionRepository.appendSet(row.sessionExerciseId),
         )
         sessionRepository.completeSession(session.sessionId, System.currentTimeMillis())
 

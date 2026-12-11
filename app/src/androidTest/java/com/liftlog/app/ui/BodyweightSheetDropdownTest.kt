@@ -156,10 +156,10 @@ class BodyweightSheetDropdownTest {
     }
 
     @Test
-    fun unitSelectorConvertsTypedTextAndSavesTheCanonicalKilograms() {
+    fun unitSelectorDeclaresTheTypedUnitAndNeverConvertsTheDigits() {
         openAddSheet()
         // Switch to pounds FIRST, then type 180 lb: storage is the exact canonical kilogram
-        // value, not the typed digits.
+        // value of the number typed UNDER the lb selector.
         composeRule.onNodeWithTag("bodyweight_weight_unit").performClick()
         composeRule.onNodeWithTag("bodyweight_weight_unit_option_lb").performClick()
         composeRule.awaitCondition {
@@ -178,8 +178,9 @@ class BodyweightSheetDropdownTest {
         val expectedKg = 180.0 / POUNDS_PER_KILOGRAM
         assertEquals(expectedKg, stored.weightKg, 1e-6)
 
-        // Mid-typing conversion: with the unit at KG, "70" typed, flip to lb → the field
-        // shows "154.32" (the text is CONVERTED, never reset), and flipping back returns "70".
+        // The selector DECLARES the unit of the typed number; flipping it NEVER converts the
+        // digits: with "70" typed under kg, flipping to lb leaves the field showing "70" —
+        // the number now declares itself as 70 lb.
         openAddSheet(navigateToProgress = false)
         composeRule.onNodeWithTag("bodyweight_weight_unit").performClick()
         composeRule.onNodeWithTag("bodyweight_weight_unit_option_kg").performClick()
@@ -192,13 +193,20 @@ class BodyweightSheetDropdownTest {
         composeRule.onNodeWithTag("bodyweight_weight_unit").performClick()
         composeRule.onNodeWithTag("bodyweight_weight_unit_option_lb").performClick()
         composeRule.awaitCondition {
-            runCatching { fieldText("bodyweight_weight_input") == "154.32" }.getOrDefault(false)
+            composeRule.onNodeWithTag("bodyweight_weight_unit").fetchSemanticsNode()
+                .config[androidx.compose.ui.semantics.SemanticsProperties.Text]
+                .any { it.text.startsWith("lb") }
         }
+        assertEquals("70", fieldText("bodyweight_weight_input"))
+        // Flipping back leaves the digits untouched as well.
         composeRule.onNodeWithTag("bodyweight_weight_unit").performClick()
         composeRule.onNodeWithTag("bodyweight_weight_unit_option_kg").performClick()
         composeRule.awaitCondition {
-            runCatching { fieldText("bodyweight_weight_input") == "70" }.getOrDefault(false)
+            composeRule.onNodeWithTag("bodyweight_weight_unit").fetchSemanticsNode()
+                .config[androidx.compose.ui.semantics.SemanticsProperties.Text]
+                .any { it.text.startsWith("kg") }
         }
+        assertEquals("70", fieldText("bodyweight_weight_input"))
     }
 
     // ---- helpers ----

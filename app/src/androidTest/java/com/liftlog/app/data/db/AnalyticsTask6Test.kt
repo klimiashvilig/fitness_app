@@ -84,8 +84,8 @@ class AnalyticsTask6Test {
         logSet(benchRow.sessionExerciseId, number = 1, weightKg = 70.0, reps = 5, min = 4, max = 6)
         // Warm-up heavier than everything — excluded.
         logSet(benchRow.sessionExerciseId, number = 2, weightKg = 200.0, reps = 5, min = 4, max = 6, warmup = true)
-        // Incomplete — excluded.
-        logSet(benchRow.sessionExerciseId, number = 3, weightKg = 500.0, reps = 5, min = 4, max = 6, completed = false)
+        // Not logged (no reps) — excluded.
+        logSet(benchRow.sessionExerciseId, number = 3, weightKg = 500.0, reps = null, min = 4, max = 6)
         // Null weight — excluded.
         logSet(benchRow.sessionExerciseId, number = 4, weightKg = null, reps = 5, min = 4, max = 6)
         // Other exercise — excluded from this exercise's rows.
@@ -309,11 +309,10 @@ class AnalyticsTask6Test {
         sessionExerciseId: String,
         number: Int,
         weightKg: Double?,
-        reps: Int = 5,
+        reps: Int? = 5,
         min: Int? = 4,
         max: Int? = 6,
         warmup: Boolean = false,
-        completed: Boolean = true,
     ) {
         val set = sessionRepository.appendSet(sessionExerciseId)
         sessionRepository.saveSet(
@@ -324,7 +323,6 @@ class AnalyticsTask6Test {
                 targetRepMin = min,
                 targetRepMax = max,
                 isWarmup = warmup,
-                isCompleted = completed,
             ),
         )
     }

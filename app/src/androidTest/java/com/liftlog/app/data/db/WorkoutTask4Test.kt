@@ -291,28 +291,41 @@ class WorkoutTask4Test {
         assertEquals(10, sets[1].targetRepMin)
         assertEquals(12, sets[1].targetRepMax)
         assertTrue(sets[1].isWarmup)
-        assertFalse(sets[1].isCompleted)
+        // Completion is derived per set: weight + reps log the set even as a warm-up, and
+        // set 2's logged state is independent of set 1's.
+        assertTrue(sets[1].isCompleted)
         assertNull(sets[1].rir)
         assertEquals("felt strong", sessionRepository.getSessionExercises(session.sessionId).single().notes)
         assertEquals("session note", sessionRepository.getSession(session.sessionId)!!.notes)
     }
 
     @Test
-    fun enteringValuesNeverCompletesASetAndTogglingAffectsOnlyOneSet() = runBlocking {
+    fun enteringValuesDerivesCompletionPerSetAndClearingUnLogsIt() = runBlocking {
         val exercise = saveExercise("Squat")
         val session = sessionRepository.startEmptyWorkout("Completion", System.currentTimeMillis())
         val sessionExercise = sessionRepository.addExercise(session.sessionId, exercise.exerciseId)
         val first = sessionRepository.appendSet(sessionExercise.sessionExerciseId)
         val second = sessionRepository.appendSet(sessionExercise.sessionExerciseId)
 
-        // Entering load/reps keeps the set incomplete (repository-level guarantee).
+        // Weight + reps log the set immediately — no manual completion control exists.
         sessionRepository.saveSet(first.copy(weightKg = 120.0, actualReps = 5))
+        assertTrue(sessionRepository.getSet(first.setId)!!.isCompleted)
+
+        // The other set is untouched: still not logged.
+        assertFalse(sessionRepository.getSet(second.setId)!!.isCompleted)
+
+        // Clearing a required channel un-logs the set.
+        sessionRepository.saveSet(
+            sessionRepository.getSet(first.setId)!!.copy(actualReps = null),
+        )
         assertFalse(sessionRepository.getSet(first.setId)!!.isCompleted)
 
-        // Completing one set leaves the other untouched.
-        sessionRepository.saveSet(sessionRepository.getSet(first.setId)!!.copy(isCompleted = true))
-        assertTrue(sessionRepository.getSet(first.setId)!!.isCompleted)
-        assertFalse(sessionRepository.getSet(second.setId)!!.isCompleted)
+        // A caller-supplied completion flag is overwritten at the write boundary: weight only
+        // is not logged, whatever the flag says.
+        sessionRepository.saveSet(
+            sessionRepository.getSet(first.setId)!!.copy(isCompleted = true),
+        )
+        assertFalse(sessionRepository.getSet(first.setId)!!.isCompleted)
 
         // Removing a set renumbers the rest 1..n.
         sessionRepository.removeSet(sessionExercise.sessionExerciseId, second.setId)
@@ -384,14 +397,16 @@ class WorkoutTask4Test {
     }
 
     @Test
-    fun finishStoresTimestampsAndKeepsIncompleteSetsIncomplete() = runBlocking {
+    fun finishStoresTimestampsAndDerivesCompletionPerSet() = runBlocking {
         val exercise = saveExercise("Squat")
         val routine = createRoutineWith(exercise.exerciseId, targetSets = 2, min = 5, max = 5)
         val startedAt = System.currentTimeMillis() - 2_700_000L
         val session = sessionRepository.startWorkoutFromRoutine(routine.routineId, startedAt)
         val sessionExercise = sessionRepository.getSessionExercises(session.sessionId).single()
         val sets = sessionRepository.getSets(sessionExercise.sessionExerciseId)
-        sessionRepository.saveSet(sets[0].copy(weightKg = 100.0, actualReps = 5, isCompleted = true))
+        // Completion is DERIVED at the write boundary: weight + reps log the set; no flag is
+        // passed (a caller-supplied flag would be overwritten anyway).
+        sessionRepository.saveSet(sets[0].copy(weightKg = 100.0, actualReps = 5))
 
         val finishedAt = startedAt + 2_700_000L
         sessionRepository.completeSession(session.sessionId, finishedAt)
@@ -399,18 +414,19 @@ class WorkoutTask4Test {
         val finished = sessionRepository.getSession(session.sessionId)!!
         assertEquals(finishedAt, finished.completedAt)
         assertTrue(finished.updatedAt >= finishedAt)
-        // Incomplete sets stay incomplete; everything else is preserved.
+        // The logged set is completed (derived); the empty set stays not logged; data is preserved.
         val reloaded = sessionRepository.getSets(sessionExercise.sessionExerciseId)
         assertTrue(reloaded[0].isCompleted)
         assertFalse(reloaded[1].isCompleted)
         assertEquals(100.0, reloaded[0].weightKg!!, 0.0)
         assertEquals(5, reloaded[0].actualReps)
         val counts = com.liftlog.app.domain.model.SetCounts.of(
-            sessionRepository.getSetsForSession(session.sessionId)
+            sessionRepository.getSetsForSession(session.sessionId),
+            listOf(sessionExercise).associateBy { it.sessionExerciseId },
         )
         assertEquals(2, counts.total)
         assertEquals(1, counts.completed)
-        assertEquals(1, counts.incomplete)
+        assertEquals(1, counts.notLogged)
     }
 
     @Test

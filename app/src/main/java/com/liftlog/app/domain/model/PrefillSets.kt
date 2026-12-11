@@ -17,7 +17,10 @@ package com.liftlog.app.domain.model
  *   modes, a duration target only in duration-capable modes, and a previous weight only when
  *   the load mode records external load — a copied suggestion can never be invalid under the
  *   session's own snapshot rules (plan §24A.5/§24A.6).
- * - A completion flag is never copied. Every row this function produces is incomplete.
+ * - A completion flag is never copied: completion is derived from the logged channels, and
+ *   prefilled rows carry no results, so they start not logged.
+ * - The entered weight unit travels with a copied weight suggestion (it declares the
+ *   number's unit; nothing is converted).
  * - Sets beyond the current exercise's count are appended as brand-new rows (fresh UUIDs via
  *   [newId]) so the prefilled rows are independent records, not shared with the source session.
  *
@@ -41,6 +44,10 @@ fun prefillSets(
             set.copy(
                 weightKg = set.weightKg
                     ?: if (allowsExternalWeight) source.weightKg else null,
+                // The entered unit travels with a copied weight suggestion — it declares the
+                // number's unit, never converts it.
+                weightUnit = set.weightUnit
+                    ?: if (allowsExternalWeight) source.weightUnit else null,
                 targetRepMin = set.targetRepMin
                     ?: if (measurementMode.showsReps) source.targetRepMin else null,
                 targetRepMax = set.targetRepMax
@@ -58,6 +65,7 @@ fun prefillSets(
             sessionExerciseId = sessionExerciseId,
             setNumber = ordered.size + index + 1,
             weightKg = if (allowsExternalWeight) source.weightKg else null,
+            weightUnit = if (allowsExternalWeight) source.weightUnit else null,
             actualReps = null,
             actualDurationSeconds = null,
             targetRepMin = if (measurementMode.showsReps) source.targetRepMin else null,

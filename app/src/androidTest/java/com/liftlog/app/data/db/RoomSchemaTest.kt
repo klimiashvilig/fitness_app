@@ -14,7 +14,7 @@ import org.json.JSONObject
 /**
  * Schema-contract test (Task 2, extended for Task 7's schema version 2). The contract is that
  * the database Room creates at runtime matches the committed exported schema
- * (`app/schemas/.../2.json`, bundled into the test APK as an asset) and the approved design of
+ * (`app/schemas/.../<current version>.json`, bundled into the test APK as an asset) and the approved design of
  * ARCHITECTURE.md §5.2/§5.3 (plus the §20.3 Task 7 columns):
  *
  * - all seven core tables exist,
@@ -214,6 +214,6 @@ class RoomSchemaTest {
 
     companion object {
         private const val LIFTLOG_DATABASE_SCHEMA = "com.liftlog.app.data.db.LiftLogDatabase"
-        private const val CURRENT_SCHEMA_VERSION = "2"
+        private const val CURRENT_SCHEMA_VERSION = LiftLogDatabase.CURRENT_VERSION.toString()
     }
 }

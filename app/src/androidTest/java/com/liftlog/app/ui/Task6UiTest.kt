@@ -92,7 +92,7 @@ class Task6UiTest {
             log(2, 75.0, reps = 5, min = 4, max = 6)
             // Excluded from every chart/record surface:
             log(3, 200.0, reps = 5, min = 4, max = 6, warmup = true)
-            log(4, 500.0, reps = 5, min = 4, max = 6, completed = false)
+            log(4, 500.0, reps = null, min = 4, max = 6) // not logged — no reps
         }
         seedSession("T6 S2", now - day, exercise.exerciseId) {
             log(1, 65.0, reps = 8, min = 6, max = 8)
@@ -455,24 +455,22 @@ class Task6UiTest {
         fun log(
             number: Int,
             weightKg: Double,
-            reps: Int,
+            reps: Int?,
             min: Int?,
             max: Int?,
             warmup: Boolean = false,
-            completed: Boolean = true,
         ) {
-            logs.add(SetLog(number, weightKg, reps, min, max, warmup, completed))
+            logs.add(SetLog(number, weightKg, reps, min, max, warmup))
         }
     }
 
     private data class SetLog(
         val number: Int,
         val weightKg: Double,
-        val reps: Int,
+        val reps: Int?,
         val min: Int?,
         val max: Int?,
         val warmup: Boolean = false,
-        val completed: Boolean = true,
     )
 
     private fun seedSession(
@@ -493,7 +491,6 @@ class Task6UiTest {
                     targetRepMin = log.min,
                     targetRepMax = log.max,
                     isWarmup = log.warmup,
-                    isCompleted = log.completed,
                 ),
             )
         }
