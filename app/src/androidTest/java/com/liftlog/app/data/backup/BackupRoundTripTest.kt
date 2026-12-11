@@ -3,6 +3,7 @@ package com.liftlog.app.data.backup
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.liftlog.app.data.db.LiftLogDatabase
+import com.liftlog.app.data.db.SeedExercises
 import com.liftlog.app.data.db.TestDatabaseHarness
 import com.liftlog.app.data.repo.RoomAnalyticsRepository
 import com.liftlog.app.data.repo.RoomExerciseRepository
@@ -30,8 +31,8 @@ class BackupRoundTripTest {
     private lateinit var harnessTarget: TestDatabaseHarness
     private lateinit var sourceDb: LiftLogDatabase
     private lateinit var targetDb: LiftLogDatabase
-    private lateinit var sourceSettings: DataStoreBackupSettings
-    private lateinit var targetSettings: DataStoreBackupSettings
+    private lateinit var sourceSettings: SettingsFixture
+    private lateinit var targetSettings: SettingsFixture
     private lateinit var backupFile: File
 
     @Before
@@ -44,7 +45,7 @@ class BackupRoundTripTest {
         sourceSettings = BackupTestData.settingsPort(context, "rt_source")
         targetSettings = BackupTestData.settingsPort(context, "rt_target")
         BackupTestData.populateSevenTables(sourceDb)
-        sourceSettings.writePortable(
+        sourceSettings.port.writePortable(
             PortablePreferences(weightUnit = "LB", appearance = "LIGHT", visualStyle = "RETRO"),
         )
         backupFile = File(context.filesDir, "backup_roundtrip.json")
@@ -55,15 +56,15 @@ class BackupRoundTripTest {
         sourceDb.close()
         targetDb.close()
         backupFile.delete()
-        File(backupFile.parentFile, "test_backup_settings_rt_source.preferences_pb").delete()
-        File(backupFile.parentFile, "test_backup_settings_rt_target.preferences_pb").delete()
+        sourceSettings.close()
+        targetSettings.close()
         harnessSource.cleanup()
         harnessTarget.cleanup()
     }
 
     @Test
     fun exportThenRestoreReproducesEveryTableAndAnalyticsOutput() = runBlocking {
-        val exporter = BackupExporter(sourceDb, sourceDb.backupDao(), sourceSettings, "0.1.0")
+        val exporter = BackupExporter(sourceDb, sourceDb.backupDao(), sourceSettings.port, "0.1.0")
         val outcome = exporter.export(
             openDestination = { backupFile.outputStream() },
             openForVerification = { backupFile.inputStream() },
@@ -72,7 +73,7 @@ class BackupRoundTripTest {
 
         val analyticsBefore = RoomAnalyticsRepository(sourceDb.analyticsDao()).getTrainedExercises()
 
-        val restorer = BackupRestorer(targetDb, targetDb.backupDao(), targetSettings)
+        val restorer = BackupRestorer(targetDb, targetDb.backupDao(), targetSettings.port)
         val result = restorer.restore { backupFile.inputStream() }
         assertTrue(result.settingsApplied)
 
@@ -103,25 +104,36 @@ class BackupRoundTripTest {
         // Non-default preferences came across in one edit.
         assertEquals(
             PortablePreferences(weightUnit = "LB", appearance = "LIGHT", visualStyle = "RETRO"),
-            targetSettings.readPortable(),
+            targetSettings.port.readPortable(),
         )
         // The last-backup timestamp stays on the source device only.
-        assertNull(targetSettings.lastBackupEpochMs())
+        assertNull(targetSettings.port.lastBackupEpochMs())
     }
 
     @Test
     fun restoredBuiltInExercisesAreNeverDuplicatedByCatalogSeeding() = runBlocking {
-        val exporter = BackupExporter(sourceDb, sourceDb.backupDao(), sourceSettings, "0.1.0")
+        val exporter = BackupExporter(sourceDb, sourceDb.backupDao(), sourceSettings.port, "0.1.0")
         exporter.export(
             openDestination = { backupFile.outputStream() },
             openForVerification = { backupFile.inputStream() },
         )
-        BackupRestorer(targetDb, targetDb.backupDao(), targetSettings).restore {
+        BackupRestorer(targetDb, targetDb.backupDao(), targetSettings.port).restore {
             backupFile.inputStream()
         }
-        val before = targetDb.backupDao().getAllExercises().size
-        // The idempotent INSERT OR IGNORE seeding path runs again after a restore.
+        val restored = targetDb.backupDao().getAllExercises()
+        // The idempotent INSERT OR IGNORE seeding path runs again after a restore. It fills
+        // the catalog back up, so the correct invariant is: no exercise_id appears twice, the
+        // restored rows survive exactly once, and the restored built-in is not duplicated.
         RoomExerciseRepository(targetDb.exerciseDao()).ensureCatalogSeeded()
-        assertEquals(before, targetDb.backupDao().getAllExercises().size)
+        val after = targetDb.backupDao().getAllExercises()
+        val ids = after.map { it.exerciseId }
+        assertEquals("exercise_id must never appear twice", ids.size, ids.toSet().size)
+        assertEquals(after.size, SeedExercises.catalog.size + 2) // 2 custom + full catalog
+        val restoredBuiltInId = SeedExercises.catalog.first().exerciseId
+        assertEquals(1, after.count { it.exerciseId == restoredBuiltInId })
+        restored.forEach { row ->
+            assertEquals(1, after.count { it.exerciseId == row.exerciseId })
+            assertEquals(row, after.first { it.exerciseId == row.exerciseId })
+        }
     }
 }

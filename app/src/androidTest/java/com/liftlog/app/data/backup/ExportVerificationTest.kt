@@ -26,7 +26,7 @@ class ExportVerificationTest {
 
     private lateinit var harness: TestDatabaseHarness
     private lateinit var database: LiftLogDatabase
-    private lateinit var settings: DataStoreBackupSettings
+    private lateinit var settingsFixture: SettingsFixture
     private lateinit var backupFile: File
 
     @Before
@@ -34,7 +34,7 @@ class ExportVerificationTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         harness = TestDatabaseHarness.forContext("backup_verify")
         database = harness.factory().create()
-        settings = BackupTestData.settingsPort(context, "verify")
+        settingsFixture = BackupTestData.settingsPort(context, "verify")
         BackupTestData.populateSevenTables(database)
         backupFile = File(context.filesDir, "backup_verify.json")
     }
@@ -43,24 +43,24 @@ class ExportVerificationTest {
     fun tearDown() {
         database.close()
         backupFile.delete()
-        File(backupFile.parentFile, "test_backup_settings_verify.preferences_pb").delete()
+        settingsFixture.close()
         harness.cleanup()
     }
 
     @Test
     fun corruptedReReadReportsWrittenButNotVerified() = runBlocking {
-        val exporter = BackupExporter(database, database.backupDao(), settings, "0.1.0")
+        val exporter = BackupExporter(database, database.backupDao(), settingsFixture.port, "0.1.0")
         val outcome = exporter.export(
             openDestination = { backupFile.outputStream() },
             openForVerification = { ByteArrayInputStream("garbage".toByteArray(Charsets.UTF_8)) },
         )
         assertTrue(outcome is BackupExporter.ExportOutcome.WrittenNotVerified)
-        assertNull("lastBackupEpochMs must not be updated", settings.lastBackupEpochMs())
+        assertNull("lastBackupEpochMs must not be updated", settingsFixture.port.lastBackupEpochMs())
     }
 
     @Test
     fun truncatedReReadReportsWrittenButNotVerified() = runBlocking {
-        val exporter = BackupExporter(database, database.backupDao(), settings, "0.1.0")
+        val exporter = BackupExporter(database, database.backupDao(), settingsFixture.port, "0.1.0")
         val outcome = exporter.export(
             openDestination = { backupFile.outputStream() },
             openForVerification = {
@@ -70,17 +70,17 @@ class ExportVerificationTest {
             },
         )
         assertTrue(outcome is BackupExporter.ExportOutcome.WrittenNotVerified)
-        assertNull("lastBackupEpochMs must not be updated", settings.lastBackupEpochMs())
+        assertNull("lastBackupEpochMs must not be updated", settingsFixture.port.lastBackupEpochMs())
     }
 
     @Test
     fun faithfulReReadVerifiesAndRecordsTheTimestamp() = runBlocking {
-        val exporter = BackupExporter(database, database.backupDao(), settings, "0.1.0")
+        val exporter = BackupExporter(database, database.backupDao(), settingsFixture.port, "0.1.0")
         val outcome = exporter.export(
             openDestination = { backupFile.outputStream() },
             openForVerification = { backupFile.inputStream() },
         )
         assertTrue(outcome is BackupExporter.ExportOutcome.Verified)
-        assertNotNull(settings.lastBackupEpochMs())
+        assertNotNull(settingsFixture.port.lastBackupEpochMs())
     }
 }

@@ -27,7 +27,9 @@ class BackupSchemaCoverageTest {
 
     @Test
     fun everySchemaColumnIsRepresentedInTheBackupDtos() {
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        // The exported Room schemas are bundled into the INSTRUMENTATION apk as assets, so
+        // the schema must be read through the instrumentation context, not the app's context.
+        val context = InstrumentationRegistry.getInstrumentation().context
         val schema = context.assets
             .open("com.liftlog.app.data.db.LiftLogDatabase/2.json")
             .bufferedReader()
@@ -40,7 +42,11 @@ class BackupSchemaCoverageTest {
             val entity = entities.getJSONObject(i)
             val table = entity.getString("tableName")
             val dtoClass = dtoFor(table)
-            val dtoFields = dtoClass.declaredFields.map { it.name }.toSet()
+            // Skip compiler-generated members (kotlinx.serialization adds a `$stable` flag and
+            // a `Companion` holder); only the DTO's own properties count as covered columns.
+            val dtoFields = dtoClass.declaredFields
+                .filter { !it.isSynthetic && !it.name.startsWith("$") && it.name != "Companion" }
+                .map { it.name }.toSet()
             val columns = entity.getJSONArray("fields")
             for (j in 0 until columns.length()) {
                 val column = columns.getJSONObject(j).getString("columnName")

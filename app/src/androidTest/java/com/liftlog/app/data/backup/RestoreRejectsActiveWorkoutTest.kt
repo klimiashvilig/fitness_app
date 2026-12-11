@@ -23,7 +23,7 @@ class RestoreRejectsActiveWorkoutTest {
 
     private lateinit var harness: TestDatabaseHarness
     private lateinit var database: LiftLogDatabase
-    private lateinit var settings: DataStoreBackupSettings
+    private lateinit var settingsFixture: SettingsFixture
     private lateinit var backupFile: File
 
     @Before
@@ -31,10 +31,10 @@ class RestoreRejectsActiveWorkoutTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         harness = TestDatabaseHarness.forContext("backup_active")
         database = harness.factory().create()
-        settings = BackupTestData.settingsPort(context, "active")
+        settingsFixture = BackupTestData.settingsPort(context, "active")
         BackupTestData.populateSevenTables(database)
         backupFile = File(context.filesDir, "backup_active.json")
-        BackupExporter(database, database.backupDao(), settings, "0.1.0").export(
+        BackupExporter(database, database.backupDao(), settingsFixture.port, "0.1.0").export(
             openDestination = { backupFile.outputStream() },
             openForVerification = { backupFile.inputStream() },
         )
@@ -48,7 +48,7 @@ class RestoreRejectsActiveWorkoutTest {
     fun tearDown() {
         database.close()
         backupFile.delete()
-        File(backupFile.parentFile, "test_backup_settings_active.preferences_pb").delete()
+        settingsFixture.close()
         harness.cleanup()
     }
 
@@ -57,7 +57,7 @@ class RestoreRejectsActiveWorkoutTest {
         val exercisesBefore = database.backupDao().getAllExercises()
         val sessionsBefore = database.backupDao().getAllSessions()
 
-        val restorer = BackupRestorer(database, database.backupDao(), settings)
+        val restorer = BackupRestorer(database, database.backupDao(), settingsFixture.port)
         try {
             restorer.restore { backupFile.inputStream() }
             fail("Expected ActiveWorkoutPendingException")

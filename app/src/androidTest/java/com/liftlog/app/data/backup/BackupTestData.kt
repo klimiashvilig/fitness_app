@@ -17,6 +17,7 @@ import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import com.liftlog.app.domain.model.ExerciseCategory
 import com.liftlog.app.domain.model.ExerciseType
 import com.liftlog.app.domain.model.LoadMode
@@ -205,14 +206,32 @@ internal object BackupTestData {
         )
     }
 
-    /** An isolated preferences DataStore + settings port for one test label. */
-    fun settingsPort(context: Context, label: String): DataStoreBackupSettings {
+    /**
+     * An isolated preferences DataStore + settings port for one test label. [SettingsFixture.close]
+     * cancels the DataStore scope and deletes the backing file, so the next fixture on the same
+     * label never collides with a still-active DataStore (DataStore rejects two active stores
+     * on one file).
+     */
+    fun settingsPort(context: Context, label: String): SettingsFixture {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val file = File(context.filesDir, "test_backup_settings_$label.preferences_pb")
         val dataStore: DataStore<Preferences> = PreferenceDataStoreFactory.create(
             scope = scope,
             produceFile = { file },
         )
-        return DataStoreBackupSettings(dataStore)
+        return SettingsFixture(DataStoreBackupSettings(dataStore), scope, file)
+    }
+}
+
+/** A test-scoped settings port plus the cleanup that releases its DataStore file. */
+class SettingsFixture internal constructor(
+    val port: DataStoreBackupSettings,
+    private val scope: CoroutineScope,
+    private val file: File,
+) {
+    /** Cancels the DataStore scope and deletes the backing preferences file. */
+    fun close() {
+        scope.cancel()
+        file.delete()
     }
 }

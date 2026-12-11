@@ -1,9 +1,12 @@
 package com.liftlog.app.ui.settings
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.liftlog.app.AppContainer
 import com.liftlog.app.MainActivity
@@ -18,7 +21,9 @@ import org.junit.runner.RunWith
 /**
  * Settings backup section smoke coverage: the "Backup and restore" section, both action
  * buttons, the unencrypted-file warning, and the "Last backup: never" state render on the
- * real Settings screen with an isolated test container (BACKUP.md — UI).
+ * real Settings screen with an isolated test container (BACKUP.md — UI). The Settings list
+ * is a LazyColumn and the backup section sits near the bottom, so the test scrolls each
+ * element into view before asserting on it.
  */
 @RunWith(AndroidJUnit4::class)
 class SettingsBackupUiTest {
@@ -50,19 +55,21 @@ class SettingsBackupUiTest {
     fun backupSectionRendersWithWarningAndNeverState() {
         composeRule.onNodeWithText("Settings").performClick()
 
-        composeRule.awaitText("Backup and restore")
+        val settingsList = composeRule.onNode(hasScrollAction())
+
+        settingsList.performScrollToNode(hasText("Backup and restore"))
         composeRule.onNodeWithText("Backup and restore").assertIsDisplayed()
+
+        settingsList.performScrollToNode(hasText("Export backup"))
         composeRule.onNodeWithText("Export backup").assertIsDisplayed()
         composeRule.onNodeWithText("Restore from backup").assertIsDisplayed()
-        composeRule.awaitText(
-            "Backup files are not encrypted. Anyone with the file can read your workouts. " +
-                "Store it somewhere you trust.",
-        )
-        composeRule.onNodeWithText(
-            "Backup files are not encrypted. Anyone with the file can read your workouts. " +
-                "Store it somewhere you trust.",
-        ).assertIsDisplayed()
-        composeRule.awaitText("Last backup: never")
+
+        val warning = "Backup files are not encrypted. Anyone with the file can read your workouts. " +
+            "Store it somewhere you trust."
+        settingsList.performScrollToNode(hasText(warning))
+        composeRule.onNodeWithText(warning).assertIsDisplayed()
+
+        settingsList.performScrollToNode(hasText("Last backup: never"))
         composeRule.onNodeWithText("Last backup: never").assertIsDisplayed()
     }
 }
