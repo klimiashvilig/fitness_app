@@ -1,3 +1,4 @@
+> ARCHIVED design history. Not current. See /README.md, /ARCHITECTURE.md and /BACKUP.md for the current docs. Section numbers (§) cited in source comments refer to the full architecture file.
 # LiftLog — Technical Architecture
 
 ## 0. Document status

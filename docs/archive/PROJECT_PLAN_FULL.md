@@ -1,3 +1,4 @@
+> ARCHIVED design history. Not current. See /README.md, /ARCHITECTURE.md and /BACKUP.md for the current docs.
 # LiftLog — Product Specification, Development Plan & Living Status
 
 > **Purpose of this document**  

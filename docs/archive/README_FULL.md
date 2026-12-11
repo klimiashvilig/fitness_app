@@ -1,3 +1,4 @@
+> ARCHIVED design history. Not current. See /README.md, /ARCHITECTURE.md and /BACKUP.md for the current docs.
 # LiftLog
 
 Local-first, offline Android strength-training tracker: Kotlin + Jetpack Compose (Material 3),
