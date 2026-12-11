@@ -64,8 +64,8 @@ Key modelling decisions (each verified in code):
 
 ## Migrations policy
 
-- Room schema export is on via the KSP arg `room.schemaLocation`; every exported schema
-  (`app/schemas/.../1.json`, `2.json`) is committed, and schemas are bundled into the
+- Room schema export is on via the KSP arg `room.schemaLocation`; every exported schema under
+  `app/schemas/com.liftlog.app.data.db.LiftLogDatabase/` (`1.json`, `2.json`) is committed, and schemas are bundled into the
   instrumentation-test APK as assets for contract checks.
 - There is deliberately **no `fallbackToDestructiveMigration`** anywhere
   (`LiftLogDatabaseFactory`, `LiftLogDatabase`). A schema mismatch must fail loudly, never
