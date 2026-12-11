@@ -6,6 +6,7 @@ import com.liftlog.app.data.db.dao.BackupDao
 import java.io.InputStream
 import java.io.OutputStream
 import java.security.MessageDigest
+import kotlinx.coroutines.CancellationException
 
 /**
  * Writes a full backup file (BACKUP.md — export sequence). Everything is read inside ONE
@@ -103,6 +104,9 @@ class BackupExporter(
                 rowCountByTable = expectedCounts,
                 exportedAtEpochMs = payload.exportedAtEpochMs,
             )
+        } catch (cancellation: CancellationException) {
+            // A cancelled export is not a verification failure; it propagates as cancellation.
+            throw cancellation
         } catch (error: Exception) {
             ExportOutcome.WrittenNotVerified(
                 error.message ?: "The written backup could not be verified.",

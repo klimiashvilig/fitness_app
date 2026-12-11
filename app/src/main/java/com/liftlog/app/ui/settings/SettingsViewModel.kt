@@ -7,10 +7,12 @@ import androidx.lifecycle.viewModelScope
 import com.liftlog.app.LiftLogApp
 import com.liftlog.app.data.backup.BackupExporter.ExportOutcome
 import com.liftlog.app.data.backup.BackupRestorer
+import com.liftlog.app.data.backup.orBackupFileError
 import com.liftlog.app.data.prefs.SettingsRepository
 import com.liftlog.app.domain.model.AppearancePreference
 import com.liftlog.app.domain.model.VisualStyle
 import com.liftlog.app.domain.model.WeightUnit
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -102,8 +104,12 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
             _state.update { it.copy(isBackupRunning = true, message = null) }
             try {
                 val outcome = backupExporter.export(
-                    openDestination = { contentResolver.openOutputStream(uri, "wt")!! },
-                    openForVerification = { contentResolver.openInputStream(uri)!! },
+                    openDestination = {
+                        contentResolver.openOutputStream(uri, "wt").orBackupFileError()
+                    },
+                    openForVerification = {
+                        contentResolver.openInputStream(uri).orBackupFileError()
+                    },
                 )
                 _state.update {
                     it.copy(
@@ -117,6 +123,8 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
                         },
                     )
                 }
+            } catch (cancellation: CancellationException) {
+                throw cancellation
             } catch (error: Exception) {
                 _state.update {
                     it.copy(isBackupRunning = false, message = readableMessage(error))
@@ -130,7 +138,9 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             _state.update { it.copy(isBackupRunning = true, message = null) }
             try {
-                val preview = backupRestorer.preview { contentResolver.openInputStream(uri)!! }
+                val preview = backupRestorer.preview {
+                    contentResolver.openInputStream(uri).orBackupFileError()
+                }
                 _state.update {
                     it.copy(
                         isBackupRunning = false,
@@ -142,6 +152,8 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
                         ),
                     )
                 }
+            } catch (cancellation: CancellationException) {
+                throw cancellation
             } catch (error: Exception) {
                 _state.update {
                     it.copy(isBackupRunning = false, message = readableMessage(error))
@@ -160,7 +172,9 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             _state.update { it.copy(isBackupRunning = true, message = null) }
             try {
-                val result = backupRestorer.restore { contentResolver.openInputStream(uri)!! }
+                val result = backupRestorer.restore {
+                    contentResolver.openInputStream(uri).orBackupFileError()
+                }
                 _state.update {
                     it.copy(
                         isBackupRunning = false,
@@ -172,6 +186,8 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
                         },
                     )
                 }
+            } catch (cancellation: CancellationException) {
+                throw cancellation
             } catch (error: Exception) {
                 _state.update {
                     it.copy(
