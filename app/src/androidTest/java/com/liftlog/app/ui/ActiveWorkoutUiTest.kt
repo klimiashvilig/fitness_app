@@ -125,8 +125,7 @@ class ActiveWorkoutUiTest {
         composeRule.awaitCondition {
             composeRule.onAllNodes(hasTestTag("picker_search")).fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.setFieldText("picker_search", exercise.name.takeLast(8))
-        composeRule.onNodeWithText(exercise.name).performClick()
+        composeRule.pickExerciseFromOpenPicker(exercise.name.takeLast(8), exercise.name)
 
         composeRule.awaitCondition {
             composeRule.onAllNodes(hasTestTag("exercise_row_0")).fetchSemanticsNodes().isNotEmpty()

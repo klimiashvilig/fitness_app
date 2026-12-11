@@ -228,6 +228,7 @@ fun ActiveWorkoutScreen(
                 viewModel.addExercise(exercise)
                 pickerOpen = false
             },
+            allowCreateCustom = true,
         )
     }
 

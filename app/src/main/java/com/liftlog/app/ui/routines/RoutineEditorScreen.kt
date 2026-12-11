@@ -280,6 +280,7 @@ fun RoutineEditorScreen(
                 viewModel.addExercise(exercise)
                 pickerOpen = false
             },
+            allowCreateCustom = true,
         )
     }
 

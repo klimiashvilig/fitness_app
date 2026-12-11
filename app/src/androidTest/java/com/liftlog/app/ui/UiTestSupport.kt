@@ -4,6 +4,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -149,6 +150,21 @@ internal fun ComposeTestRule.scrollUntilVisible(tag: String, containerTag: Strin
         waitForIdle()
     }
     onNodeWithTag(tag).assertIsDisplayed()
+}
+
+/**
+ * Chooses an exercise in an OPEN picker sheet: types [query] into the search field, scrolls
+ * the picker list until the row whose text is exactly [rowText] is visible, then taps it. The
+ * scroll matters: the result list is lazy and capped — a row further down the list is not
+ * composed until it is scrolled into view, and a tap on a non-composed row is lost.
+ */
+internal fun ComposeTestRule.pickExerciseFromOpenPicker(query: String, rowText: String) {
+    setFieldText("picker_search", query)
+    awaitCondition {
+        onAllNodes(hasTestTag("picker_list")).fetchSemanticsNodes().isNotEmpty()
+    }
+    onNodeWithTag("picker_list").performScrollToNode(hasText(rowText))
+    onNodeWithText(rowText).performClick()
 }
 
 /** The test container wired into the running app (replaced per UI test class). */

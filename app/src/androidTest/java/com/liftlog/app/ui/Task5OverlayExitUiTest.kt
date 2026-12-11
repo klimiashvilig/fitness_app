@@ -293,8 +293,7 @@ class Task5OverlayExitUiTest {
         composeRule.scrollWorkoutListUntilVisible("add_exercise_button", "workout_list")
         composeRule.onNodeWithTag("add_exercise_button").performClick()
         composeRule.awaitCondition { composeRule.tagPresent("picker_search") }
-        composeRule.setFieldText("picker_search", second.name.takeLast(8))
-        composeRule.onNodeWithText(second.name).performClick()
+        composeRule.pickExerciseFromOpenPicker(second.name.takeLast(8), second.name)
         composeRule.awaitCondition {
             runBlocking { sessionRepository().getSessionExercises(session.sessionId) }.size == 2
         }

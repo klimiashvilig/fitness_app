@@ -278,8 +278,7 @@ class RoutineFlowUiTest {
         composeRule.awaitCondition {
             composeRule.onAllNodes(hasTestTag("picker_search")).fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.setFieldText("picker_search", query)
-        composeRule.onNodeWithText(rowText).performClick()
+        composeRule.pickExerciseFromOpenPicker(query, rowText)
         // Sheet dismissed; back on the editor.
         composeRule.awaitCondition {
             composeRule.onAllNodes(hasTestTag("picker_search")).fetchSemanticsNodes().isEmpty()
