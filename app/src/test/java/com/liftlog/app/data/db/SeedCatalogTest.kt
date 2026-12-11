@@ -13,6 +13,7 @@ import java.util.UUID
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -142,6 +143,37 @@ class SeedCatalogTest {
             // Exercise-level target ranges stay unspecified in the catalog (plan §6.3/§7.2).
             assertNull(entity.defaultRepMin)
             assertNull(entity.defaultRepMax)
+        }
+    }
+
+    @Test
+    fun catalogHasExactlyFiftySixRowsIncludingTheThreeAddedLegsExercises() {
+        assertEquals(56, SeedExercises.catalog.size)
+        val additions = listOf(
+            Triple(
+                "c861db39-6424-404b-a4d3-e6a0a054fdce",
+                "Spanish Squat Isometric",
+                Pair(ExerciseType.TIMED, WeightConvention.NONE),
+            ),
+            Triple(
+                "ce103789-713e-43b4-98cc-9181058801d4",
+                "Tempo Split Squat",
+                Pair(ExerciseType.WEIGHTED, WeightConvention.PER_ITEM),
+            ),
+            Triple(
+                "0905ebf1-9c1d-4501-806d-d187cd717e78",
+                "Copenhagen Plank",
+                Pair(ExerciseType.TIMED, WeightConvention.NONE),
+            ),
+        )
+        additions.forEach { (id, name, expected) ->
+            val row = SeedExercises.catalog.firstOrNull { it.exerciseId == id }
+            assertNotNull("Missing catalog addition: $name", row)
+            row!!
+            assertEquals(name, row.name)
+            assertEquals(ExerciseCategory.LEGS, row.category)
+            assertEquals(expected.first, row.exerciseType)
+            assertEquals(expected.second, row.weightConvention)
         }
     }
 

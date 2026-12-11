@@ -92,6 +92,10 @@ object SeedExercises {
         seed("d19546c3-040f-4dda-b90a-e45e3ed4dd73", "Walking Lunge", ExerciseCategory.LEGS, "Dumbbell", ExerciseType.WEIGHTED, WeightConvention.PER_ITEM),
         seed("32bea05e-0650-43a5-953d-069f61bb1d6e", "Bulgarian Split Squat", ExerciseCategory.LEGS, "Dumbbell", ExerciseType.WEIGHTED, WeightConvention.PER_ITEM),
         seed("96f34afc-484f-4560-b631-ef71857678c8", "Standing Calf Raise", ExerciseCategory.LEGS, "Machine", ExerciseType.WEIGHTED, WeightConvention.COMBINED_TOTAL),
+        // Catalog additions (new fixed UUIDs generated once, never reused — see lifecycle).
+        seed("c861db39-6424-404b-a4d3-e6a0a054fdce", "Spanish Squat Isometric", ExerciseCategory.LEGS, "Band", ExerciseType.TIMED, WeightConvention.NONE),
+        seed("ce103789-713e-43b4-98cc-9181058801d4", "Tempo Split Squat", ExerciseCategory.LEGS, "Dumbbell", ExerciseType.WEIGHTED, WeightConvention.PER_ITEM),
+        seed("0905ebf1-9c1d-4501-806d-d187cd717e78", "Copenhagen Plank", ExerciseCategory.LEGS, "Bodyweight", ExerciseType.TIMED, WeightConvention.NONE),
         // ---- Glutes ----
         seed("d6a0212a-7932-4cba-9890-7ab4427cebd1", "Hip Thrust", ExerciseCategory.GLUTES, "Barbell", ExerciseType.WEIGHTED, WeightConvention.COMBINED_TOTAL),
         seed("99aae7c4-622c-4e4f-86c2-19dbf7016bff", "Romanian Deadlift", ExerciseCategory.GLUTES, "Barbell", ExerciseType.WEIGHTED, WeightConvention.COMBINED_TOTAL),
