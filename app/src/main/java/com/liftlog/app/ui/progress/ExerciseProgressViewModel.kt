@@ -30,14 +30,14 @@ import kotlinx.coroutines.launch
 import java.util.TimeZone
 
 /**
- * Exercise-progression state (Task 6, plan §5.3/§8.1). One exercise, one date-range filter,
- * and the aggregated chart + on-demand records for it.
+ * Exercise-progression state: one exercise, one date-range filter, and the aggregated chart
+ * + on-demand records for it.
  *
- * [chart] is aggregated from eligible rows with a **single reference instant** per
- * recalculation ([referenceMillis]), so chart boundaries never drift mid-aggregation.
- * [records]/[repRecords]/[estimates] are recalculated on demand over ALL completed sessions —
- * a personal record is all-time truth, and source set rows remain authoritative
- * (ARCHITECTURE.md §8.2). [hiddenSeries] drives the legend's series-visibility toggles.
+ * [chart] and [durationChart] aggregate ALL eligible rows — the chart component windows the
+ * points itself according to [dateRange] (scrollable history), so switching the range chip
+ * never re-queries. [records]/[repRecords]/[estimates] are calculated over ALL completed
+ * sessions — a personal record is all-time truth, and source set rows remain authoritative.
+ * [hiddenSeries] drives the legend's series-visibility toggles.
  */
 data class ExerciseProgressUiState(
     val isLoading: Boolean = true,
@@ -45,8 +45,7 @@ data class ExerciseProgressUiState(
     /** The selected exercise (archived exercises resolve too — history is never lost). */
     val exercise: Exercise? = null,
     val dateRange: ChartDateRange = ChartDateRange.ALL,
-    /** The single reference instant for the current aggregation/filter recalculation. */
-    val referenceMillis: Long = 0L,
+    /** The full aggregated chart (all time); the chart component windows it per [dateRange]. */
     val chart: ExerciseChart = ExerciseChart(emptyList()),
     /** True when the exercise has ANY eligible historical row (before the time filter). */
     val hasAnyChartData: Boolean = false,
@@ -87,10 +86,10 @@ class ExerciseProgressViewModel(application: Application) : AndroidViewModel(app
     private val _state = MutableStateFlow(ExerciseProgressUiState())
     val state: StateFlow<ExerciseProgressUiState> = _state.asStateFlow()
 
-    /** Eligible rows across ALL time for the current exercise (records source + refetch base). */
+    /** Eligible rows across ALL time for the current exercise (chart + records source). */
     private var allRows: List<ChartSetRow> = emptyList()
 
-    /** Eligible DURATION rows across ALL time (Task 7) — separate channel projection. */
+    /** Eligible DURATION rows across ALL time — separate channel projection. */
     private var allDurationRows: List<DurationSetRow> = emptyList()
     private var exerciseId: String? = null
 
@@ -112,18 +111,21 @@ class ExerciseProgressViewModel(application: Application) : AndroidViewModel(app
             try {
                 val exercise = exerciseRepository.getExercise(id)
                 allRows = analyticsRepository.getChartRows(id, null)
-                // Task 7: the DURATION channel is a separate query/route — never mixed with
-                // the weight rows above (ARCHITECTURE.md §20.5).
+                // The DURATION channel is a separate query/route — never mixed with the weight
+                // rows above.
                 allDurationRows = analyticsRepository.getDurationChartRows(id, null)
                 val records = RecordsAnalyzer.bestPerBucket(allRows)
                 val repRecords = RecordsAnalyzer.bestPerRepCount(allRows)
                 val estimates = RecordsAnalyzer.estimatedOneRepMaxPerBucket(allRows)
                 // Duration records: longest per bucket / per actual-duration variant. NO Epley
-                // estimate for duration rows — 1RM is repetition-based (§8.2/§20.5).
+                // estimate for duration rows — 1RM is repetition-based.
                 val durationRecords = DurationRecordsAnalyzer.bestPerBucket(allDurationRows)
                 val durationSecondsRecords =
                     DurationRecordsAnalyzer.bestPerDurationSeconds(allDurationRows)
-                val reference = System.currentTimeMillis()
+                // The charts aggregate ALL rows once; the range chip windows them in the chart
+                // component (scrollable history), so no re-aggregation happens per filter.
+                val chart = ChartAggregator.aggregate(allRows, timeZone)
+                val durationChart = DurationChartAggregator.aggregate(allDurationRows, timeZone)
                 _state.update {
                     it.copy(
                         isLoading = false,
@@ -135,12 +137,12 @@ class ExerciseProgressViewModel(application: Application) : AndroidViewModel(app
                         hasAnyDurationData = allDurationRows.isNotEmpty(),
                         durationRecords = durationRecords,
                         durationSecondsRecords = durationSecondsRecords,
-                        referenceMillis = reference,
+                        chart = chart,
+                        durationChart = durationChart,
                         hiddenSeries = emptySet(),
                         hiddenDurationSeries = emptySet(),
                     )
                 }
-                applyRange(_state.value.dateRange, reference)
             } catch (error: Exception) {
                 _state.update {
                     it.copy(isLoading = false, errorMessage = error.message ?: "Could not load the progression")
@@ -149,38 +151,14 @@ class ExerciseProgressViewModel(application: Application) : AndroidViewModel(app
         }
     }
 
-    /**
-     * Switches the time filter. The window boundary is computed from ONE captured reference
-     * instant (calendar-based, never fixed-day approximations) and applied in SQL; the pure
-     * aggregator then groups the returned rows. Records stay all-time.
-     */
+    /** Switches the time filter — the chart re-windows its points around the newest data. */
     fun setDateRange(range: ChartDateRange) {
         if (_state.value.dateRange == range) return
-        val reference = System.currentTimeMillis()
-        _state.update { it.copy(dateRange = range, referenceMillis = reference) }
-        viewModelScope.launch { applyRange(range, reference) }
+        _state.update { it.copy(dateRange = range) }
     }
 
-    private suspend fun applyRange(range: ChartDateRange, reference: Long) {
-        val id = exerciseId ?: return
-        try {
-            val from = com.liftlog.app.domain.analytics.DateRangeFilter
-                .windowStartMillis(range, reference, timeZone)
-            val rows = analyticsRepository.getChartRows(id, from)
-            val chart = ChartAggregator.aggregate(rows, timeZone)
-            // Task 7: the duration channel uses the SAME date filter and reference instant —
-            // its own aggregation over its own rows, never mixed with the weight chart.
-            val durationRows = analyticsRepository.getDurationChartRows(id, from)
-            val durationChart = DurationChartAggregator.aggregate(durationRows, timeZone)
-            _state.update { it.copy(chart = chart, durationChart = durationChart, errorMessage = null) }
-        } catch (error: Exception) {
-            _state.update {
-                it.copy(errorMessage = error.message ?: "Could not load the chart data")
-            }
-        }
-    }
-
-    /** Legend tap: hides or shows one series (the screen filters the drawn series list). */
+    /** Legend tap: hides or shows one series (the screen filters the drawn series list;
+     *  the chart re-fits its y axis to the visible series). */
     fun toggleSeries(bucket: RepRangeBucket) {
         _state.update { current ->
             val hidden = current.hiddenSeries.toMutableSet()
@@ -189,7 +167,7 @@ class ExerciseProgressViewModel(application: Application) : AndroidViewModel(app
         }
     }
 
-    /** Legend tap for one duration series (Task 7) — independent of the weight legend state. */
+    /** Legend tap for one duration series — independent of the weight legend state. */
     fun toggleDurationSeries(bucket: DurationBucket) {
         _state.update { current ->
             val hidden = current.hiddenDurationSeries.toMutableSet()

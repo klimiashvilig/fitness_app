@@ -46,7 +46,8 @@ data class ProgressUiState(
     val lastViewedExerciseName: String? = null,
     /** Bodyweight chart time filter (independent of any exercise chart's filter). */
     val bodyweightRange: ChartDateRange = ChartDateRange.ALL,
-    /** Measurements within [bodyweightRange] — the chart's plotted window. */
+    /** Measurements within [bodyweightRange] — the period-change window (the chart itself
+     *  windows its points around the newest data). */
     val filteredMeasurements: List<BodyweightMeasurement> = emptyList(),
     /** last − first within the filtered window; null below two points (honest empty state). */
     val periodChangeKg: Double? = null,
@@ -176,9 +177,10 @@ class ProgressViewModel(application: Application) : AndroidViewModel(application
     }
 
     /**
-     * Recomputes the chart's filtered window from the FULL measurement list (the bodyweight
+     * Recomputes the period-change window from the FULL measurement list (the bodyweight
      * table is small and manually entered — the pure calendar-boundary filter runs client side;
-     * the potentially large set history is filtered in SQL instead, ARCHITECTURE.md §9).
+     * the potentially large set history is filtered in SQL instead). The chart plots ALL
+     * measurements and windows them itself; this filtered window only drives the period change.
      * The latest/previous summary is derived from the full list independently of this window.
      */
     private fun recomputeFilteredWindow() {

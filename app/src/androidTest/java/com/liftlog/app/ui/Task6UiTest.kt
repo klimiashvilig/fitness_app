@@ -2,7 +2,6 @@ package com.liftlog.app.ui
 import com.liftlog.app.domain.model.LoadMode
 import com.liftlog.app.domain.model.MeasurementMode
 
-import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -130,7 +129,7 @@ class Task6UiTest {
         )
     }
 
-    // ---- 2. Date-range filters change the chart window ----
+    // ---- 2. Date-range filters change the chart's visible window (scrollable history) ----
 
     @Test
     fun dateFiltersChangeThePlottedWindow() {
@@ -140,25 +139,43 @@ class Task6UiTest {
         seedSession("T6 Recent", now - day, exercise.exerciseId) {
             log(1, 70.0, reps = 5, min = 4, max = 6)
         }
-        seedSession("T6 Old", now - 200 * day, exercise.exerciseId) {
+        // 40 days back: outside the 1M window but reachable with ONE step back.
+        seedSession("T6 Old", now - 40 * day, exercise.exerciseId) {
             log(1, 100.0, reps = 5, min = 8, max = 10)
         }
 
         openChartFor(exercise)
-        // ALL: the old 8–10 series is present.
+        // ALL: both series are in the legend and the summary spans the whole history.
         composeRule.awaitCondition {
             composeRule.onAllNodesWithText("8–10 reps").fetchSemanticsNodes().isNotEmpty()
         }
-        // 1M: the 200-day-old session falls outside; its series (and legend chip) disappears.
         composeRule.awaitCondition {
             composeRule.onAllNodes(hasTestTag("date_filter_1M")).fetchSemanticsNodes().isNotEmpty()
         }
+        // 1M: the window pins to the newest data — the chart-range summary fits the recent
+        // 70 kg point alone (70 ± 3.5 → 66.5–73.5) and the older session is out of view.
         composeRule.onNodeWithTag("date_filter_1M").performClick()
+        var summary = ""
         composeRule.awaitCondition {
-            composeRule.onAllNodesWithText("8–10 reps").fetchSemanticsNodes().isEmpty()
+            summary = composeRule.onNodeWithTag("chart_range_summary")
+                .fetchSemanticsNode()
+                .config[androidx.compose.ui.semantics.SemanticsProperties.Text]
+                ?.firstOrNull()?.text.orEmpty()
+            summary.contains("66.5 kg")
         }
-        composeRule.onNodeWithText("4–6 reps").assertIsDisplayed()
-        // Back to ALL: the series returns.
+        // The window keeps ALL data reachable: the old series' legend chip stays tappable.
+        composeRule.onNodeWithText("8–10 reps").assertExists()
+        // One step back brings the 40-day-old session into the window: 100 ± 5 → 95–105 kg.
+        composeRule.scrollUntilVisible("chart_window_back", "exercise_progress_list")
+        composeRule.onNodeWithTag("chart_window_back").performClick()
+        composeRule.awaitCondition {
+            val stepped = composeRule.onNodeWithTag("chart_range_summary")
+                .fetchSemanticsNode()
+                .config[androidx.compose.ui.semantics.SemanticsProperties.Text]
+                ?.firstOrNull()?.text.orEmpty()
+            stepped.contains("95 kg") && stepped != summary
+        }
+        // Back to ALL: both series are plotted over the full history again.
         composeRule.awaitCondition {
             composeRule.onAllNodes(hasTestTag("date_filter_ALL")).fetchSemanticsNodes().isNotEmpty()
         }
@@ -166,6 +183,7 @@ class Task6UiTest {
         composeRule.awaitCondition {
             composeRule.onAllNodesWithText("8–10 reps").fetchSemanticsNodes().isNotEmpty()
         }
+        composeRule.onNodeWithText("4–6 reps").assertExists()
     }
 
     // ---- 3. Legend series-visibility toggles ----
@@ -245,7 +263,10 @@ class Task6UiTest {
     }
 
     @Test
-    fun bodyweightChartShowsAnHonestEmptyStateForAnEmptyPeriod() {
+    fun bodyweightChartOneMonthWindowAnchorsToTheNewestMeasurement() {
+        // The chart no longer hides data outside the selected period: the 1M window is one
+        // calendar month long with the NEWEST measurement at the right edge, so a lone
+        // 100-day-old measurement is still charted (its own tight axis: 80 ± 4 → 76–84).
         saveMeasurement(80.0, System.currentTimeMillis() - 100 * 86_400_000L)
         openProgress()
         composeRule.awaitCondition {
@@ -253,9 +274,17 @@ class Task6UiTest {
         }
         composeRule.onNodeWithTag("bodyweight_filter_1M").performClick()
         composeRule.awaitCondition {
-            composeRule.onAllNodesWithText("No measurements in the selected period.")
-                .fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodes(hasTestTag("liftlog_chart")).fetchSemanticsNodes().isNotEmpty()
         }
+        var summary = ""
+        composeRule.awaitCondition {
+            summary = composeRule.onNodeWithTag("chart_range_summary")
+                .fetchSemanticsNode()
+                .config[androidx.compose.ui.semantics.SemanticsProperties.Text]
+                ?.firstOrNull()?.text.orEmpty()
+            summary.contains("76 kg")
+        }
+        assertTrue(summary.contains("84 kg"))
     }
 
     // ---- 5. kg/lb preference: display conversion everywhere, storage untouched (KI-8) ----

@@ -249,6 +249,7 @@ private fun ChartCard(
                 if (drawn.isNotEmpty()) {
                     LiftLogLineChart(
                         series = drawn,
+                        dateRange = state.dateRange,
                         xAxisLabel = { LiftLogChartDates.formatAxisLabel(it.toLong()) },
                         yAxisLabel = { value ->
                             "${trimOneDecimal(value)} ${weightUnitLabel(state.weightUnit)}"
@@ -257,9 +258,7 @@ private fun ChartCard(
                             tooltipForPoint(state.chart, key as RepRangeBucket, x.toLong(), state.weightUnit)
                         },
                         onSelection = onSelection,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 220.dp),
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 } else {
                     Text(
@@ -508,6 +507,7 @@ private fun DurationChartCard(
                 if (drawn.isNotEmpty()) {
                     LiftLogLineChart(
                         series = drawn,
+                        dateRange = state.dateRange,
                         xAxisLabel = { LiftLogChartDates.formatAxisLabel(it.toLong()) },
                         yAxisLabel = { value -> "${trimOneDecimal(value)} s" },
                         tooltipFor = { key, x, _ ->
@@ -520,7 +520,6 @@ private fun DurationChartCard(
                         onSelection = onSelection,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 220.dp)
                             .testTag("duration_chart"),
                     )
                 } else {

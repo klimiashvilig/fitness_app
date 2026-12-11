@@ -400,17 +400,16 @@ private fun BodyweightSection(
             } else {
                 LiftLogLineChart(
                     series = chartSeries,
+                    dateRange = state.bodyweightRange,
                     xAxisLabel = { ExerciseProgressScreenDates.formatAxisLabel(it.toLong()) },
                     yAxisLabel = { value ->
                         "${trimOneDecimal(value)} ${weightUnitLabel(state.weightUnit)}"
                     },
                     tooltipFor = { _, x, _ ->
-                        bodyweightTooltip(state.filteredMeasurements, x.toLong(), state.weightUnit)
+                        bodyweightTooltip(state.measurements, x.toLong(), state.weightUnit)
                     },
                     onSelection = { selectedPointText = it },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 200.dp),
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
             val selection = selectedPointText
@@ -739,7 +738,8 @@ private fun MeasurementEditorSheet(
     }
 }
 
-/** Single-series bodyweight chart model: x = the actual (irregular) measurement instant. */
+/** Single-series bodyweight chart model over ALL measurements: x = the actual (irregular)
+ *  measurement instant. The chart component windows the points per the selected range chip. */
 @Composable
 private fun bodyweightChartSeries(state: ProgressUiState): List<LiftLogChartSeries> {
     val colors = LocalLiftLogColors.current
@@ -748,7 +748,7 @@ private fun bodyweightChartSeries(state: ProgressUiState): List<LiftLogChartSeri
             key = BODYWEIGHT_SERIES_KEY,
             label = "Bodyweight",
             color = colors.accent,
-            points = state.filteredMeasurements.map { measurement ->
+            points = state.measurements.map { measurement ->
                 LiftLogChartPoint(
                     x = measurement.measuredAt.toDouble(),
                     y = displayWeightValue(measurement.weightKg, state.weightUnit),
