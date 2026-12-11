@@ -255,4 +255,56 @@ class BackupValidatorTest {
         )
         BackupValidator.validate(withTables(legacyL2))
     }
+
+    // ---- Portable preferences: only values that parse to the app's stored types ----
+
+    @Test
+    fun validPortablePreferencesAreAccepted() {
+        BackupValidator.validate(
+            BackupFixtures.validFile().copy(
+                preferences = BackupPreferences(
+                    weightUnit = "KG",
+                    appearance = "LIGHT",
+                    visualStyle = "RETRO",
+                ),
+            ),
+        )
+    }
+
+    @Test
+    fun unknownWeightUnitIsRejected() {
+        val error = expectValidationFailure(
+            BackupFixtures.validFile().copy(
+                preferences = BackupPreferences(weightUnit = "STONE", appearance = "DARK"),
+            ),
+        )
+        require(error.message!!.contains("preferences.weight_unit"))
+    }
+
+    @Test
+    fun unknownAppearanceIsRejected() {
+        val error = expectValidationFailure(
+            BackupFixtures.validFile().copy(
+                preferences = BackupPreferences(weightUnit = "LB", appearance = "NEON"),
+            ),
+        )
+        require(error.message!!.contains("preferences.appearance"))
+    }
+
+    @Test
+    fun unknownVisualStyleIsRejected() {
+        val error = expectValidationFailure(
+            BackupFixtures.validFile().copy(
+                preferences = BackupPreferences(visualStyle = "ART_DECO"),
+            ),
+        )
+        require(error.message!!.contains("preferences.visual_style"))
+    }
+
+    @Test
+    fun missingPortablePreferenceKeysAreAccepted() {
+        // The codec decodes a missing preference key to null; the validator accepts it and
+        // the app default applies after restore (DataStoreBackupSettings removes null keys).
+        BackupValidator.validate(BackupFixtures.validFile().copy(preferences = BackupPreferences()))
+    }
 }

@@ -1,11 +1,14 @@
 package com.liftlog.app.data.backup
 
 import com.liftlog.app.data.repo.Validation
+import com.liftlog.app.domain.model.AppearancePreference
 import com.liftlog.app.domain.model.ExerciseCategory
 import com.liftlog.app.domain.model.ExerciseType
 import com.liftlog.app.domain.model.LoadMode
 import com.liftlog.app.domain.model.MeasurementMode
 import com.liftlog.app.domain.model.WeightConvention
+import com.liftlog.app.domain.model.WeightUnit
+import com.liftlog.app.domain.model.VisualStyle
 
 /**
  * Structural validation of a decoded backup payload (BACKUP.md — validation rules). Pure:
@@ -97,6 +100,19 @@ object BackupValidator {
             throw BackupValidationException(
                 "The backup contains $unfinished unfinished workouts; at most one is allowed.",
             )
+        }
+
+        // Portable preferences: every non-null value must parse to the app's stored type, so
+        // a hand-edited file can never write arbitrary strings into DataStore. A missing key
+        // decodes to null and is accepted — the app default applies after restore.
+        file.preferences.weightUnit?.let {
+            parseEnum<WeightUnit>("preferences.weight_unit", it)
+        }
+        file.preferences.appearance?.let {
+            parseEnum<AppearancePreference>("preferences.appearance", it)
+        }
+        file.preferences.visualStyle?.let {
+            parseEnum<VisualStyle>("preferences.visual_style", it)
         }
     }
 
