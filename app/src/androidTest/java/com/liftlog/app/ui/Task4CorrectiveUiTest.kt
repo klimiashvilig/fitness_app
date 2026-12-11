@@ -12,6 +12,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeUp
@@ -142,21 +143,38 @@ class Task4CorrectiveUiTest {
         composeRule.awaitCondition {
             composeRule.onAllNodes(hasTestTag("set_row_0_0")).fetchSemanticsNodes().isNotEmpty()
         }
-
         // The logged values are displayed on load (asserted through editable-text semantics).
+        // Asserted one card at a time: the taller exercise cards push the second card's
+        // fields out of the lazy composed window, and scrolling to compose them can dispose
+        // the first card's — so each field is read while it is the composed one.
         composeRule.awaitCondition {
             runCatching { fieldText("weight_field_0_0") }.getOrNull() == "100"
         }
+        runCatching { composeRule.scrollUntilVisible("weight_field_1_0", "workout_list") }
+        composeRule.waitForIdle()
         composeRule.awaitCondition {
             runCatching { fieldText("weight_field_1_0") }.getOrNull() == "80"
         }
 
-        // Reorder: move the second exercise above the first through the UI (no scrolling —
-        // the compact layout keeps both exercise headers on screen, as in the Task 4 suite).
+        // Reorder: move the second exercise above the first through the UI. The per-exercise
+        // controls now include the warm-up and no-weights rows, so the second header can sit
+        // below the fold on the small API 24 viewport — scroll it in and retry the tap until
+        // the reorder lands (guarded by the order check so a retry can't double-fire).
         composeRule.awaitCondition {
             composeRule.onAllNodes(hasTestTag("exercise_move_up_1")).fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithTag("exercise_move_up_1").performClick()
+        repeat(5) {
+            if (runBlocking { sessionRepository().getSessionExercises(session.sessionId) }
+                    .map { it.exerciseId } == listOf(second.exerciseId, first.exerciseId)) {
+                return@repeat
+            }
+            // performScrollTo (not swipe-based scrolling): it scrolls minimally and leaves
+            // the button with fresh bounds, so the coordinate tap below actually lands.
+            runCatching { composeRule.onNodeWithTag("exercise_move_up_1").performScrollTo() }
+            composeRule.waitForIdle()
+            runCatching { composeRule.onNodeWithTag("exercise_move_up_1").performClick() }
+            composeRule.waitForIdle()
+        }
         composeRule.awaitCondition {
             runBlocking { sessionRepository().getSessionExercises(session.sessionId) }
                 .map { it.exerciseId } == listOf(second.exerciseId, first.exerciseId)
@@ -177,13 +195,17 @@ class Task4CorrectiveUiTest {
 
         // The set rows remain visible with their data, now under the reordered exercises:
         // the second exercise's logged weight is on top, the first's below.
-        composeRule.awaitCondition {
-            composeRule.onAllNodes(hasTestTag("set_row_0_0")).fetchSemanticsNodes().isNotEmpty() &&
-                composeRule.onAllNodes(hasTestTag("set_row_1_0")).fetchSemanticsNodes().isNotEmpty()
+        // The reorder reload can leave the new top card's field outside the composed window —
+        // scroll back to the top with real input so it composes.
+        repeat(6) {
+            composeRule.onNodeWithTag("workout_list").performTouchInput { swipeDown() }
+            composeRule.waitForIdle()
         }
         composeRule.awaitCondition {
             runCatching { fieldText("weight_field_0_0") }.getOrNull() == "80"
         }
+        runCatching { composeRule.scrollUntilVisible("weight_field_1_0", "workout_list") }
+        composeRule.waitForIdle()
         composeRule.awaitCondition {
             runCatching { fieldText("weight_field_1_0") }.getOrNull() == "100"
         }

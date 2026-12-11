@@ -288,13 +288,13 @@ class Task5SnackbarLifecycleTest {
         }
         awaitEditorLoaded()
 
-        // Storage-level failure injection (the established Task 5 pattern): the stored set row
-        // is gone, so completion mutations fail at the repository boundary and emit.
+        // Storage-level failure injection (the established pattern): the stored set row is
+        // gone, so a unit switch fails at the repository boundary and emits.
         runBlocking { sessionRepository().deleteSet(set.setId) }
 
         // E1 while RESUMED (collector active): presented as a real snackbar.
-        vm.toggleComplete(0, 0, true)
-        val first = "Could not save completion: Set no longer exists"
+        vm.onSetWeightUnitSelected(0, 0, com.liftlog.app.domain.model.WeightUnit.LB)
+        val first = "Could not save the unit: Set no longer exists"
         composeRule.awaitText(first)
         composeRule.waitForIdle()
         composeRule.onNodeWithText(first).assertIsDisplayed()
@@ -309,12 +309,18 @@ class Task5SnackbarLifecycleTest {
         composeRule.waitForIdle()
         composeRule.awaitCondition(10_000) { !composeRule.textPresent(first) }
 
-        // E2 while stopped: another failing mutation emits a DIFFERENT message. No subscriber
-        // exists, so with replay = 0 it is discarded — never queued for the return. Watch a
-        // bounded window while STILL stopped: if the collector were still subscribed, E2 would
-        // be presented right now (a snackbar does not wait for the lifecycle to return).
-        vm.toggleWarmup(0, 0, true)
-        val dropped = "Could not save warm-up flag: Set no longer exists"
+        // E2 while stopped: another failing mutation emits a DIFFERENT message — removing the
+        // session exercise makes the no-weights switch fail too. No subscriber exists, so with
+        // replay = 0 it is discarded — never queued for the return. Watch a bounded window
+        // while STILL stopped: if the collector were still subscribed, E2 would be presented
+        // right now (a snackbar does not wait for the lifecycle to return).
+        runBlocking {
+            sessionRepository()
+                .getSessionExercises(session.sessionId)
+                .forEach { sessionRepository().deleteExercise(it.sessionExerciseId) }
+        }
+        vm.setNoWeights(0, true)
+        val dropped = "Could not update the weights setting: Session exercise"
         val stoppedDeadline = System.currentTimeMillis() + 3_000
         while (System.currentTimeMillis() < stoppedDeadline) {
             assertFalse(
@@ -337,13 +343,13 @@ class Task5SnackbarLifecycleTest {
             Thread.sleep(100)
         }
 
-        // E3 after resume: delivery works again — the same failing completion mutation. (E1's
-        // snackbar was cancelled with the collector above, so this text can only be E3.)
-        vm.toggleComplete(0, 0, true)
-        composeRule.awaitText(first)
+        // E3 after resume: delivery works again — the same failing mutation as E2. (E1's
+        // snackbar was cancelled with the collector above, so its text must stay absent.)
+        vm.setNoWeights(0, true)
+        composeRule.awaitTextSubstring(dropped)
         composeRule.waitForIdle()
-        composeRule.onNodeWithText(first).assertIsDisplayed()
-        assertFalse("The stopped-window event must still be absent", composeRule.textPresent(dropped))
+        composeRule.onNode(androidx.compose.ui.test.hasText(dropped, substring = true)).assertIsDisplayed()
+        assertFalse("The pre-stop event must still be absent", composeRule.textPresent(first))
     }
 
     // ---- helpers ----
@@ -385,8 +391,13 @@ class Task5SnackbarLifecycleTest {
         }
     }
 
+    // Snackbar texts may carry a dynamic suffix (the failed row's id); match by substring.
     private fun ComposeTestRule.textPresent(text: String): Boolean =
-        onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+        onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
+
+    private fun ComposeTestRule.awaitTextSubstring(text: String, timeoutMillis: Long = 30_000) {
+        waitUntil(timeoutMillis = timeoutMillis) { textPresent(text) }
+    }
 
     /** One exercise + one EMPTY set, IN PROGRESS, with a completed history for prefill (A, B). */
     private fun seedActiveEmptySet(exerciseId: String): WorkoutSession = runBlocking {

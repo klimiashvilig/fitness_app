@@ -3,6 +3,7 @@ import com.liftlog.app.domain.model.LoadMode
 import com.liftlog.app.domain.model.MeasurementMode
 
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertContentDescriptionContains
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -12,6 +13,9 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.performImeAction
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.liftlog.app.AppContainer
@@ -102,8 +106,9 @@ class ActiveWorkoutUiTest {
         composeRule.onNodeWithTag("exercise_name_0").assertIsDisplayed()
         composeRule.onNodeWithTag("set_row_0_0").assertIsDisplayed()
         composeRule.onNodeWithTag("set_row_0_1").assertIsDisplayed()
+        composeRule.onNodeWithTag("set_row_0_2").performScrollTo()
         composeRule.onNodeWithTag("set_row_0_2").assertIsDisplayed()
-        assertEquals("3 sets · 0 complete", setSummary(0))
+        assertEquals("3 sets · 0 completed · 0 failed · 3 not logged", setSummary(0))
 
         // The session is real, in progress, and carries the approved provenance snapshot.
         val session = inProgressSession()
@@ -167,43 +172,51 @@ class ActiveWorkoutUiTest {
     }
 
     @Test
-    fun setValuesAreEditableAndCompletionIsExplicit() {
+    fun completionIsDerivedLiveFromTheLoggedChannels() {
         val exercise = saveExercise("UI Squat ${UUID.randomUUID().toString().take(8)}")
         val routineName = "UI Legs ${UUID.randomUUID().toString().take(8)}"
         createRoutine(routineName, listOf(Triple(exercise.exerciseId, 2, 5 to 8)))
 
         openWorkoutForRoutine()
 
-        // Direct numeric weight entry committed with the IME action.
+        // Weight only: the set is NOT logged — the status indicator says so (never color-only).
         typeAndCommit("weight_field_0_0", "100")
         composeRule.awaitCondition { committedSets().first().weightKg == 100.0 }
-        // Reps are CHOSEN from the dropdown (typed entry no longer exists for this field).
+        composeRule.onNodeWithTag("set_status_0_0")
+            .assertContentDescriptionContains("not logged", substring = true)
+
+        // Reps complete the required channels: logged immediately, no manual control involved.
         composeRule.selectDropdownOption("reps_field_0_0", "6")
         composeRule.awaitCondition { committedSets().first().actualReps == 6 }
+        composeRule.awaitCondition {
+            committedSets().first().isCompleted && !committedSets()[1].isCompleted
+        }
+        composeRule.onNodeWithTag("set_status_0_0")
+            .assertContentDescriptionContains("logged, met target", substring = true)
 
-        // Entering values never completes the set.
-        assertFalse("Entering values must not complete a set", committedSets().first().isCompleted)
-
-        // Override the target range for this set through the details sheet.
+        // Override the target range above the logged reps through the details sheet:
+        // the live status flips to FAILED (below target) — still logged, still performed.
         composeRule.onNodeWithTag("set_details_0_0").performClick()
         composeRule.awaitText("Set 1 details")
-        composeRule.setFieldText("set_target_min_0_0", "3")
-        composeRule.setFieldText("set_target_max_0_0", "4")
+        composeRule.setFieldText("set_target_min_0_0", "7")
+        composeRule.setFieldText("set_target_max_0_0", "8")
         composeRule.onNodeWithTag("set_details_apply").performClick()
         composeRule.awaitCondition {
             val set = committedSets().first()
-            set.targetRepMin == 3 && set.targetRepMax == 4
+            set.targetRepMin == 7 && set.targetRepMax == 8
         }
+        composeRule.onNodeWithTag("set_status_0_0")
+            .assertContentDescriptionContains("failed: below target", substring = true)
 
-        // Completing is explicit and affects only the chosen set.
-        composeRule.onNodeWithTag("set_complete_0_0").performClick()
-        composeRule.awaitCondition { committedSets().first().isCompleted && !committedSets()[1].isCompleted }
-        composeRule.onNodeWithTag("set_complete_0_0").performClick()
+        // Clearing a required value un-logs the set.
+        composeRule.selectDropdownOption("reps_field_0_0", "none")
         composeRule.awaitCondition { !committedSets().first().isCompleted }
+        composeRule.onNodeWithTag("set_status_0_0")
+            .assertContentDescriptionContains("not logged", substring = true)
     }
 
     @Test
-    fun setsCanBeAddedMovedAndRemoved() {
+    fun setsCanBeAddedAndRemoved() {
         val exercise = saveExercise("UI Row ${UUID.randomUUID().toString().take(8)}")
         val routineName = "UI Rows ${UUID.randomUUID().toString().take(8)}"
         createRoutine(routineName, listOf(Triple(exercise.exerciseId, 2, null to null)))
@@ -214,6 +227,7 @@ class ActiveWorkoutUiTest {
         }
 
         // Add a third set and give it its own weight.
+        scrollIntoView("exercise_add_set_0")
         composeRule.onNodeWithTag("exercise_add_set_0").performClick()
         composeRule.awaitCondition {
             composeRule.onAllNodes(hasTestTag("set_row_0_2")).fetchSemanticsNodes().isNotEmpty()
@@ -221,14 +235,14 @@ class ActiveWorkoutUiTest {
         typeAndCommit("weight_field_0_2", "55")
         composeRule.awaitCondition { committedSets().getOrNull(2)?.weightKg == 55.0 }
 
-        // Move it up: it becomes set 2 and keeps its own weight.
-        composeRule.onNodeWithTag("set_move_up_0_2").performClick()
+        // Sets keep their own values and order (reordering arrows are gone by design).
         composeRule.awaitCondition {
             val sets = committedSets()
-            sets.size == 3 && sets[1].weightKg == 55.0 && sets.map { it.setNumber } == listOf(1, 2, 3)
+            sets.size == 3 && sets[2].weightKg == 55.0 && sets.map { it.setNumber } == listOf(1, 2, 3)
         }
 
         // Remove a set behind a confirmation; the rest renumber 1..n.
+        scrollIntoView("set_details_0_2")
         composeRule.onNodeWithTag("set_details_0_2").performClick()
         composeRule.awaitText("Set 3 details")
         composeRule.onNodeWithTag("set_remove_button").performClick()
@@ -252,11 +266,24 @@ class ActiveWorkoutUiTest {
         }
         assertEquals("Set 1", setLabel(0, 0))
 
-        composeRule.onNodeWithTag("set_warmup_0_0").performClick()
-        composeRule.awaitCondition { committedSets().first().isWarmup }
-        // The row is labelled as a warm-up, so it can never pass for a working set.
+        // "Add warm-up set" inserts BEFORE the first working set and the labels renumber:
+        // the new set is Warm-up 1, the working sets stay Set 1 / Set 2.
+        listOf("exercise_row_0", "exercise_name_0", "exercise_remove_0", "exercise_add_warmup_0").forEach { tg ->
+            runCatching {
+                println("DBG-noorder $tg bounds=" +
+                    composeRule.onNodeWithTag(tg).fetchSemanticsNode().boundsInRoot)
+            }.onFailure { println("DBG-noorder $tg missing") }
+        }
+        scrollIntoView("exercise_add_warmup_0")
+        composeRule.onNodeWithTag("exercise_add_warmup_0").performClick()
+        composeRule.awaitCondition {
+            committedSets().size == 3 && committedSets().first().isWarmup
+        }
         assertEquals("Warm-up 1", setLabel(0, 0))
+        assertEquals("Set 1", setLabel(0, 1))
+        assertEquals("Set 2", setLabel(0, 2))
         assertFalse(committedSets()[1].isWarmup)
+        assertFalse(committedSets()[2].isWarmup)
     }
 
     @Test
@@ -273,18 +300,45 @@ class ActiveWorkoutUiTest {
         )
 
         openWorkoutForRoutine()
+        // The no-weights row makes each exercise card taller, so the second exercise can sit
+        // below the fold on the small API 24 viewport: scroll it in first (the established
+        // retry pattern tolerates the transient node-less window of an autosave reload).
+        repeat(6) {
+            runCatching { composeRule.scrollUntilVisible("exercise_row_1", "workout_list") }
+            composeRule.waitForIdle()
+            if (composeRule.onAllNodes(hasTestTag("exercise_row_1"))
+                    .fetchSemanticsNodes().isNotEmpty()) return@repeat
+        }
         composeRule.awaitCondition {
             composeRule.onAllNodes(hasTestTag("exercise_row_1")).fetchSemanticsNodes().isNotEmpty()
         }
         assertEquals(second.exerciseId, committedExercises()[1].exerciseId)
 
-        // Move the second exercise above the first.
-        composeRule.onNodeWithTag("exercise_move_up_1").performClick()
+        // Move the second exercise above the first. The click retries until the reorder lands
+        // (a click injected mid-settle on the slow API 24 emulator can miss); the order check
+        // guards against a retry double-firing the move.
+        repeat(5) {
+            if (committedExercises().map { it.exerciseId } ==
+                listOf(second.exerciseId, first.exerciseId)
+            ) {
+                return@repeat
+            }
+            scrollIntoView("exercise_move_up_1")
+            composeRule.onNodeWithTag("exercise_move_up_1").performClick()
+            composeRule.waitForIdle()
+        }
         composeRule.awaitCondition {
             committedExercises().map { it.exerciseId } == listOf(second.exerciseId, first.exerciseId)
         }
 
         // Remove an exercise: it leaves the workout but stays in the library.
+        // The reorder above ends in a list reload, and right after that settle the recycled
+        // rows can report stale bounds (a coordinate tap then lands elsewhere). A real scroll
+        // pass back to the top forces fresh layout before the tap.
+        repeat(4) {
+            composeRule.onNodeWithTag("workout_list").performTouchInput { swipeDown() }
+            composeRule.waitForIdle()
+        }
         composeRule.onNodeWithTag("exercise_remove_0").performClick()
         composeRule.awaitText("Remove ${exerciseName(second.exerciseId)}?")
         composeRule.onNodeWithText("Remove").performClick()
@@ -347,7 +401,10 @@ class ActiveWorkoutUiTest {
         composeRule.awaitCondition {
             composeRule.onAllNodes(hasTestTag("set_row_0_1")).fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithTag("set_complete_0_0").performClick()
+        // Log set 1 by entering its channels — completion is derived, never toggled.
+        typeAndCommit("weight_field_0_0", "80")
+        composeRule.awaitCondition { committedSets().first().weightKg == 80.0 }
+        composeRule.selectDropdownOption("reps_field_0_0", "6")
         composeRule.awaitCondition { committedSets().first().isCompleted }
         val sessionId = inProgressSession()!!.sessionId
 
@@ -361,9 +418,14 @@ class ActiveWorkoutUiTest {
         composeRule.awaitCondition {
             runCatching { composeRule.onNodeWithTag("summary_counts").assertIsDisplayed() }.isSuccess
         }
-        // Incomplete sets are reported as incomplete, never as logged work.
+        // The honest counts: set 1 logged (completed), set 2 not logged — never claimed as
+        // logged work.
         composeRule.awaitCondition {
-            composeRule.onAllNodes(hasText("1 completed · 1 incomplete", substring = true))
+            composeRule.onAllNodes(hasText("2 sets · 1 completed · 0 failed", substring = true))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.awaitCondition {
+            composeRule.onAllNodes(hasText("1 not logged", substring = true))
                 .fetchSemanticsNodes().isNotEmpty()
         }
         val session = runBlocking { sessionRepository().getSession(sessionId) }!!
@@ -437,6 +499,19 @@ class ActiveWorkoutUiTest {
     }
 
     /** Starts the workspace's only routine from the Train tab and waits for its set rows. */
+    /**
+     * Scrolls the tagged control into view before tapping it. A tap on a composed-but-clipped
+     * node is a silent no-op, and the taller set cards (status icon, unit selector,
+     * no-weights row) push lower controls below the fold on the small API 24 viewport.
+     */
+    private fun scrollIntoView(tag: String) {
+        composeRule.awaitCondition {
+            composeRule.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag(tag).performScrollTo()
+        composeRule.waitForIdle()
+    }
+
     private fun openWorkoutForRoutine() {
         openTrain()
         composeRule.awaitCondition {

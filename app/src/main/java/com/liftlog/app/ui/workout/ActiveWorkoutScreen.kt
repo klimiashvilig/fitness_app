@@ -21,12 +21,12 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.HighlightOff
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -37,6 +37,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -64,6 +65,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.liftlog.app.domain.model.SetOutcome
 import com.liftlog.app.domain.model.WeightUnit
 import com.liftlog.app.ui.components.BackTopBar
 import com.liftlog.app.ui.components.EmptyState
@@ -84,20 +86,11 @@ import java.util.Date
 private val SetSheetMaxHeight = 560.dp
 
 /**
- * Active workout screen (plan §7, ARCHITECTURE.md §7): the workout-execution surface used
- * between sets. Everything shown is read from the encrypted database and every edit is written
- * straight back through the repository — there is no Save button and no in-memory source of
- * truth, so rotation, navigation, force-stop, and process death cannot lose logged data (§7.3).
- *
- * Speed rules honored here: one row per set with typed weight and duration entry, a reps
- * dropdown, an in-field kg/lb unit selector, an
- * explicit completion control that is never implied by entering values, warm-up sets
- * visually distinguished, target ranges shown separately from actual reps, and a collapsed
- * exercise header for scanning the session.
- *
- * Units: weights are stored in canonical kilograms. The kg/lb preference is a single
- * app-wide setting (the same one Settings writes); selecting a unit at any weight input
- * re-renders every weight field from the stored kilogram values — nothing is reinterpreted.
+ * Active workout screen: the workout-execution surface used between sets. Everything shown is
+ * read from the encrypted database and every edit is written straight back through the
+ * repository — there is no Save button and no in-memory source of truth. Weights are stored in
+ * canonical kilograms; each row carries the unit its weight was entered in, and the global
+ * kg/lb preference defaults new entries and displays legacy rows.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -114,30 +107,19 @@ fun ActiveWorkoutScreen(
     var setDetailsIndex by rememberSaveable { mutableStateOf<Pair<Int, Int>?>(null) }
     var removeExerciseIndex by rememberSaveable { mutableStateOf<Int?>(null) }
     var removeSetIndex by rememberSaveable { mutableStateOf<Pair<Int, Int>?>(null) }
+    var confirmNoWeightsIndex by rememberSaveable { mutableStateOf<Int?>(null) }
     val collapsedExercises = rememberSaveable { mutableStateListOf<String>() }
     val focusManager = LocalFocusManager.current
 
     LaunchedEffect(sessionId) { viewModel.load(sessionId) }
 
-    // Task 5 corrective pass: EVERY exit path — the top-bar back, the completed-session Done,
-    // the summary's Done, and the system/gesture back — routes through the ViewModel's flush
-    // gate, so pending debounced edits are written through before the screen pops and no route
-    // can bypass the flush. Invalid text blocks the exit and stays visible in the editor.
+    // EVERY exit path routes through the ViewModel's flush gate, so no route can bypass the
+    // flush. Invalid text blocks the exit and stays visible in the editor.
     val requestExit = { viewModel.requestExit(onBack) }
     BackHandler { requestExit() }
 
-    // KI-11 fix (Task 5 final polish): ONE screen-level collector for the ViewModel's buffered
-    // one-shot snackbar events. `showSnackbar` suspends until the snackbar is dismissed, so a
-    // second event arriving mid-display is queued — never lost, and never cancelling the first
-    // (the old consume-then-show LaunchedEffect pattern re-keyed on state and cancelled the
-    // suspended showSnackbar, which made these messages effectively invisible).
-    //
-    // Task 5 final corrective pass: collection is lifecycle-aware. Switching tabs keeps this
-    // destination's ViewModel on the nav back stack while its composable is gone; the old
-    // unlimited Channel kept buffering every message emitted in that window and could resurface
-    // them on return. The stream is now a `replay = 0` SharedFlow AND collection runs only while
-    // the lifecycle is at least STARTED — an event emitted while the screen is inactive has no
-    // subscriber, so it is discarded and can never be shown later.
+    // ONE lifecycle-aware snackbar collector: bursts queue (`showSnackbar` suspends), and
+    // events emitted while the screen is inactive are discarded — nothing resurfaces on return.
     LaunchedEffect(viewModel) {
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
             viewModel.snackbarMessages.collect { message ->
@@ -146,16 +128,15 @@ fun ActiveWorkoutScreen(
         }
     }
 
-    // Task 5 final polish (issue 1): transient overlays — the exercise picker, the set-details
-    // sheet, and both removal confirmations — must not stay interactive while the exit flush is
-    // in flight. They are dismissed as soon as `isExiting` is set; the ViewModel's callback
-    // guards remain the authoritative second line of defense, and the exit routes are untouched.
+    // Transient overlays are dismissed as soon as `isExiting` is set; the ViewModel's callback
+    // guards remain the authoritative second line of defense.
     LaunchedEffect(state.isExiting) {
         if (state.isExiting) {
             pickerOpen = false
             setDetailsIndex = null
             removeExerciseIndex = null
             removeSetIndex = null
+            confirmNoWeightsIndex = null
         }
     }
 
@@ -198,7 +179,15 @@ fun ActiveWorkoutScreen(
                 onMoveExercise = viewModel::moveExercise,
                 onRequestRemoveExercise = { index -> removeExerciseIndex = index },
                 onAddSet = viewModel::addSet,
-                onMoveSet = viewModel::moveSet,
+                onAddWarmUpSet = viewModel::addWarmUpSet,
+                onToggleNoWeights = { index, noWeights ->
+                    val exercise = state.exercises.getOrNull(index)
+                    if (noWeights && exercise?.sets?.any { it.weightKg != null } == true) {
+                        confirmNoWeightsIndex = index
+                    } else {
+                        viewModel.setNoWeights(index, noWeights)
+                    }
+                },
                 onOpenSetDetails = { exerciseIndex, setIndex -> setDetailsIndex = exerciseIndex to setIndex },
                 onWeightText = viewModel::onWeightTextChange,
                 onWeightCommit = viewModel::commitWeight,
@@ -206,9 +195,7 @@ fun ActiveWorkoutScreen(
                 onRepsCommit = viewModel::commitReps,
                 onDurationText = viewModel::onDurationTextChange,
                 onDurationCommit = viewModel::commitDuration,
-                onWeightUnit = viewModel::onWeightUnitSelected,
-                onToggleWarmup = viewModel::toggleWarmup,
-                onToggleComplete = viewModel::toggleComplete,
+                onSetWeightUnit = viewModel::onSetWeightUnitSelected,
                 onPrefill = viewModel::prefillFromPrevious,
                 onExerciseNotes = viewModel::onExerciseNotesChange,
                 onExerciseNotesCommit = viewModel::commitExerciseNotes,
@@ -298,8 +285,7 @@ fun ActiveWorkoutScreen(
         val set = state.exercises.getOrNull(exerciseIndex)?.sets?.getOrNull(setIndex)
         if (set != null) {
             val hasData = set.weightKg != null || set.actualReps != null ||
-                set.actualDurationSeconds != null || set.rir != null ||
-                set.isCompleted || set.isWarmup
+                set.actualDurationSeconds != null || set.rir != null || set.isWarmup
             AlertDialog(
                 onDismissRequest = { removeSetIndex = null },
                 title = { Text("Remove set ${set.setNumber}?") },
@@ -327,6 +313,37 @@ fun ActiveWorkoutScreen(
             )
         }
     }
+
+    // Turning weights OFF clears the logged weights — confirmed first when any set holds one.
+    val confirmingNoWeights = confirmNoWeightsIndex
+    if (confirmingNoWeights != null) {
+        val exercise = state.exercises.getOrNull(confirmingNoWeights)
+        if (exercise != null) {
+            val weighted = exercise.sets.count { it.weightKg != null }
+            AlertDialog(
+                onDismissRequest = { confirmNoWeightsIndex = null },
+                title = { Text("Turn off weights?") },
+                text = {
+                    Text(
+                        "This clears the logged weights of $weighted " +
+                            (if (weighted == 1) "set" else "sets") +
+                            " in this exercise. Reps and durations are kept.",
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        confirmNoWeightsIndex = null
+                        viewModel.setNoWeights(confirmingNoWeights, true)
+                    }) {
+                        Text("Turn off weights", color = colors.error)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { confirmNoWeightsIndex = null }) { Text("Cancel") }
+                },
+            )
+        }
+    }
 }
 
 @Composable
@@ -340,7 +357,8 @@ private fun ActiveWorkoutList(
     onMoveExercise: (Int, Int) -> Unit,
     onRequestRemoveExercise: (Int) -> Unit,
     onAddSet: (Int) -> Unit,
-    onMoveSet: (Int, Int, Int) -> Unit,
+    onAddWarmUpSet: (Int) -> Unit,
+    onToggleNoWeights: (Int, Boolean) -> Unit,
     onOpenSetDetails: (Int, Int) -> Unit,
     onWeightText: (Int, Int, String) -> Unit,
     onWeightCommit: (Int, Int) -> Unit,
@@ -348,9 +366,7 @@ private fun ActiveWorkoutList(
     onRepsCommit: (Int, Int) -> Unit,
     onDurationText: (Int, Int, String) -> Unit,
     onDurationCommit: (Int, Int) -> Unit,
-    onWeightUnit: (WeightUnit) -> Unit,
-    onToggleWarmup: (Int, Int, Boolean) -> Unit,
-    onToggleComplete: (Int, Int, Boolean) -> Unit,
+    onSetWeightUnit: (Int, Int, WeightUnit) -> Unit,
     onPrefill: (Int) -> Unit,
     onExerciseNotes: (Int, String) -> Unit,
     onExerciseNotesCommit: (Int) -> Unit,
@@ -360,9 +376,8 @@ private fun ActiveWorkoutList(
     onDone: () -> Unit,
 ) {
     val colors = LocalLiftLogColors.current
-    // Task 5 corrective follow-up: while the exit flush is in flight the whole editor is
-    // read-only — every input/mutation control below is disabled (the ViewModel's callback
-    // guards are the second line of defense). Exit routes (Done/Back) stay active on purpose.
+    // While the exit flush is in flight the whole editor is read-only — every input/mutation
+    // control below is disabled. Exit routes (Done/Back) stay active on purpose.
     val editable = !state.isExiting
     LazyColumn(
         modifier = Modifier
@@ -414,7 +429,8 @@ private fun ActiveWorkoutList(
                     onMoveDown = { onMoveExercise(index, 1) },
                     onRemove = { onRequestRemoveExercise(index) },
                     onAddSet = { onAddSet(index) },
-                    onMoveSet = { setIndex, delta -> onMoveSet(index, setIndex, delta) },
+                    onAddWarmUpSet = { onAddWarmUpSet(index) },
+                    onToggleNoWeights = { noWeights -> onToggleNoWeights(index, noWeights) },
                     onOpenSetDetails = { setIndex -> onOpenSetDetails(index, setIndex) },
                     onWeightText = { setIndex, value -> onWeightText(index, setIndex, value) },
                     onWeightCommit = { setIndex -> onWeightCommit(index, setIndex) },
@@ -422,9 +438,7 @@ private fun ActiveWorkoutList(
                     onRepsCommit = { setIndex -> onRepsCommit(index, setIndex) },
                     onDurationText = { setIndex, value -> onDurationText(index, setIndex, value) },
                     onDurationCommit = { setIndex -> onDurationCommit(index, setIndex) },
-                    onWeightUnit = onWeightUnit,
-                    onToggleWarmup = { setIndex, value -> onToggleWarmup(index, setIndex, value) },
-                    onToggleComplete = { setIndex, value -> onToggleComplete(index, setIndex, value) },
+                    onSetWeightUnit = { setIndex, unit -> onSetWeightUnit(index, setIndex, unit) },
                     onPrefill = { onPrefill(index) },
                     onNotes = { value -> onExerciseNotes(index, value) },
                     onNotesCommit = { onExerciseNotesCommit(index) },
@@ -464,11 +478,8 @@ private fun ActiveWorkoutList(
 
         item {
             if (state.completedAt != null) {
-                // Task 5 (KI-10): a COMPLETED session being edited (post-completion "Edit
-                // sets" or the History detail's edit route). The write model is autosave —
-                // say so explicitly — and the completion timestamp is never touched here,
-                // so there is nothing to "finish": an explicit Done replaces the inert
-                // Finish button.
+                // A COMPLETED session being edited: autosave, and an explicit Done replaces
+                // the inert Finish button.
                 Column(verticalArrangement = Arrangement.spacedBy(LiftLogSpacing.xxs)) {
                     Text(
                         text = "This workout is finished — changes save automatically and the " +
@@ -518,7 +529,8 @@ private fun ExerciseBlock(
     onMoveDown: () -> Unit,
     onRemove: () -> Unit,
     onAddSet: () -> Unit,
-    onMoveSet: (Int, Int) -> Unit,
+    onAddWarmUpSet: () -> Unit,
+    onToggleNoWeights: (Boolean) -> Unit,
     onOpenSetDetails: (Int) -> Unit,
     onWeightText: (Int, String) -> Unit,
     onWeightCommit: (Int) -> Unit,
@@ -526,9 +538,7 @@ private fun ExerciseBlock(
     onRepsCommit: (Int) -> Unit,
     onDurationText: (Int, String) -> Unit,
     onDurationCommit: (Int) -> Unit,
-    onWeightUnit: (WeightUnit) -> Unit,
-    onToggleWarmup: (Int, Boolean) -> Unit,
-    onToggleComplete: (Int, Boolean) -> Unit,
+    onSetWeightUnit: (Int, WeightUnit) -> Unit,
     onPrefill: () -> Unit,
     onNotes: (String) -> Unit,
     onNotesCommit: () -> Unit,
@@ -596,7 +606,7 @@ private fun ExerciseBlock(
             }
         }
 
-        // Previous performance (most recent COMPLETED session) + the explicit prefill action.
+        // Previous performance (most recent COMPLETED session) + the prefill action.
         val previous = exercise.previous
         if (previous != null) {
             Column(
@@ -626,19 +636,30 @@ private fun ExerciseBlock(
             }
         }
 
-        // Task 7: timed sets log their actual duration in seconds — the KI-9 "not logged with
-        // reps yet" note is gone; the duration input below is the logging surface.
-
         if (expanded) {
+            // "Add warm-up set" sits above the first working set (after any warm-ups).
+            val warmUpInsertAt = exercise.sets.indexOfFirst { !it.isWarmup }
+                .let { if (it == -1) exercise.sets.size else it }
+            val addWarmUp: @Composable () -> Unit = {
+                TextButton(
+                    onClick = onAddWarmUpSet,
+                    enabled = editable,
+                    modifier = Modifier
+                        .heightIn(min = LiftLogSpacing.touchTargetMin)
+                        .testTag("exercise_add_warmup_$index"),
+                ) {
+                    Icon(Icons.Filled.Add, contentDescription = null)
+                    Spacer(Modifier.width(LiftLogSpacing.xxs))
+                    Text(text = "Add warm-up set")
+                }
+            }
             exercise.sets.forEachIndexed { setIndex, set ->
+                if (setIndex == warmUpInsertAt) addWarmUp()
                 SetRow(
                     exerciseIndex = index,
                     setIndex = setIndex,
                     set = set,
-                    weightUnit = weightUnit,
                     editable = editable,
-                    onMoveUp = { onMoveSet(setIndex, -1) },
-                    onMoveDown = { onMoveSet(setIndex, 1) },
                     onOpenDetails = { onOpenSetDetails(setIndex) },
                     onWeightText = { value -> onWeightText(setIndex, value) },
                     onWeightCommit = { onWeightCommit(setIndex) },
@@ -646,13 +667,12 @@ private fun ExerciseBlock(
                     onRepsCommit = { onRepsCommit(setIndex) },
                     onDurationText = { value -> onDurationText(setIndex, value) },
                     onDurationCommit = { onDurationCommit(setIndex) },
-                    onWeightUnit = onWeightUnit,
-                    onToggleWarmup = { value -> onToggleWarmup(setIndex, value) },
-                    onToggleComplete = { value -> onToggleComplete(setIndex, value) },
+                    onSetWeightUnit = { unit -> onSetWeightUnit(setIndex, unit) },
                     focusManager = focusManager,
                 )
                 HorizontalDivider(color = colors.divider)
             }
+            if (warmUpInsertAt == exercise.sets.size) addWarmUp()
             TextButton(
                 onClick = onAddSet,
                 enabled = editable,
@@ -663,6 +683,26 @@ private fun ExerciseBlock(
                 Icon(Icons.Filled.Add, contentDescription = null)
                 Spacer(Modifier.width(LiftLogSpacing.xxs))
                 Text(text = "Add set")
+            }
+            // "No weights" — offered only when the exercise's BASE load mode allows load;
+            // switching it on clears stored weights (the screen confirms first).
+            if (exercise.baseAllowsWeight) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.testTag("exercise_no_weights_row_$index"),
+                ) {
+                    Text(
+                        "No weights",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.textPrimary,
+                    )
+                    Spacer(Modifier.weight(1f))
+                    Switch(
+                        exercise.noWeightsOn, onCheckedChange = onToggleNoWeights,
+                        enabled = editable,
+                        modifier = Modifier.testTag("exercise_no_weights_$index"),
+                    )
+                }
             }
         }
 
@@ -682,28 +722,17 @@ private fun ExerciseBlock(
 }
 
 /**
- * One independent set (plan §7.2). Row 1: explicit completion control, set number, warm-up flag,
- * reordering, and the details sheet. Row 2: typed weight entry with an in-field kg/lb unit
- * selector, a reps dropdown, and — for duration-capable sets — typed duration in seconds;
- * target ranges and RIR live in the details sheet to keep this row scannable between sets.
- *
- * The unit selector writes the app-wide weight-unit preference; every weight field in the app
- * then re-renders from the exact canonical kilogram values.
- *
- * Entering values never completes a set: only [onToggleComplete] changes completion state.
- * For REPS_AND_DURATION sets both channels are offered and each may be left empty — a set
- * records reps, duration, or both (the channels are inferred from what is populated; the
- * caption says so explicitly so no field is misleading).
+ * One independent set row: a read-only STATUS indicator, the set label ("Warm-up 1…n",
+ * "Set 1…m"), the details button, and the channels the snapshot allows. The in-field selector
+ * declares the unit of the TYPED NUMBER; the set logs when its required channels are filled
+ * and un-logs when one is cleared, with the status indicator following live.
  */
 @Composable
 private fun SetRow(
     exerciseIndex: Int,
     setIndex: Int,
     set: WorkoutSetUi,
-    weightUnit: WeightUnit,
     editable: Boolean,
-    onMoveUp: () -> Unit,
-    onMoveDown: () -> Unit,
     onOpenDetails: () -> Unit,
     onWeightText: (String) -> Unit,
     onWeightCommit: () -> Unit,
@@ -711,9 +740,7 @@ private fun SetRow(
     onRepsCommit: () -> Unit,
     onDurationText: (String) -> Unit,
     onDurationCommit: () -> Unit,
-    onWeightUnit: (WeightUnit) -> Unit,
-    onToggleWarmup: (Boolean) -> Unit,
-    onToggleComplete: (Boolean) -> Unit,
+    onSetWeightUnit: (WeightUnit) -> Unit,
     focusManager: FocusManager,
 ) {
     val colors = LocalLiftLogColors.current
@@ -725,51 +752,15 @@ private fun SetRow(
         verticalArrangement = Arrangement.spacedBy(LiftLogSpacing.xxs),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(
-                onClick = { onToggleComplete(!set.isCompleted) },
-                enabled = editable,
-                modifier = Modifier.testTag("set_complete_${exerciseIndex}_$setIndex"),
-            ) {
-                Icon(
-                    imageVector = if (set.isCompleted) Icons.Filled.CheckCircle else Icons.Filled.Check,
-                    contentDescription = if (set.isCompleted) {
-                        "Mark set ${set.setNumber} incomplete"
-                    } else {
-                        "Mark set ${set.setNumber} complete"
-                    },
-                    tint = if (set.isCompleted) colors.accent else colors.textSecondary,
-                )
-            }
+            SetStatusIcon(exerciseIndex, setIndex, set)
+            Spacer(Modifier.width(LiftLogSpacing.xxs))
             Text(
-                text = if (set.isWarmup) "Warm-up ${set.setNumber}" else "Set ${set.setNumber}",
+                text = set.label,
                 style = MaterialTheme.typography.bodyLarge.tabular(),
                 color = if (set.isWarmup) colors.textSecondary else colors.textPrimary,
                 modifier = Modifier.testTag("set_label_${exerciseIndex}_$setIndex"),
             )
             Spacer(Modifier.weight(1f))
-            FilterChip(
-                selected = set.isWarmup,
-                onClick = { onToggleWarmup(!set.isWarmup) },
-                enabled = editable,
-                label = { Text("Warm-up") },
-                modifier = Modifier
-                    .heightIn(min = LiftLogSpacing.touchTargetMin)
-                    .testTag("set_warmup_${exerciseIndex}_$setIndex"),
-            )
-            IconButton(
-                onMoveUp,
-                enabled = editable,
-                modifier = Modifier.testTag("set_move_up_${exerciseIndex}_$setIndex"),
-            ) {
-                Icon(Icons.Filled.ArrowUpward, contentDescription = "Move set up")
-            }
-            IconButton(
-                onMoveDown,
-                enabled = editable,
-                modifier = Modifier.testTag("set_move_down_${exerciseIndex}_$setIndex"),
-            ) {
-                Icon(Icons.Filled.ArrowDownward, contentDescription = "Move set down")
-            }
             IconButton(
                 onOpenDetails,
                 enabled = editable,
@@ -784,14 +775,12 @@ private fun SetRow(
             horizontalArrangement = Arrangement.spacedBy(LiftLogSpacing.xxs),
         ) {
             if (set.allowsWeight) {
-                // Typed weight entry; the in-field unit selector switches the APP-WIDE kg/lb
-                // preference (never a per-set unit) and the re-render comes from the canonical
-                // kilogram values — partially typed text is never reinterpreted.
+                // Typed weight entry; the selector declares the unit of the number typed.
                 OutlinedTextField(
                     value = set.weightText,
                     onValueChange = onWeightText,
                     enabled = editable,
-                    label = { Text("Weight") },
+                    label = { Text("Weight") }, // typed under the selector's unit
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(
                         keyboardType = KeyboardType.Decimal,
@@ -805,8 +794,8 @@ private fun SetRow(
                     ),
                     trailingIcon = {
                         WeightUnitSelector(
-                            unit = weightUnit,
-                            onSelect = onWeightUnit,
+                            unit = set.displayUnit,
+                            onSelect = onSetWeightUnit,
                             enabled = editable,
                             testTag = "weight_unit_${exerciseIndex}_$setIndex",
                         )
@@ -817,8 +806,7 @@ private fun SetRow(
                 )
             }
             if (set.showsReps) {
-                // Reps are CHOSEN from a dropdown (0..100 plus any stored value outside that
-                // range); "—" clears the stored repetitions through the existing text path.
+                // Reps are CHOSEN from a dropdown; "—" clears the stored repetitions.
                 val currentReps = set.repsText.trim().toIntOrNull()
                 LiftLogDropdown(
                     label = "Reps",
@@ -837,8 +825,7 @@ private fun SetRow(
                 )
             }
             if (set.showsDuration) {
-                // Typed duration entry: plain integer seconds — the canonical value is never
-                // ambiguous; m:ss is display formatting only.
+                // Typed duration entry: plain integer seconds (m:ss is display-only).
                 OutlinedTextField(
                     value = set.durationText,
                     onValueChange = onDurationText,
@@ -862,17 +849,6 @@ private fun SetRow(
             }
         }
 
-        if (set.showsReps && set.showsDuration) {
-            // Honest channel communication for REPS_AND_DURATION sets (D-T7-2): each channel
-            // is optional per set — leave either empty; a completed set needs at least one.
-            Text(
-                text = "This set records reps, duration, or both — leave either empty.",
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.textSecondary,
-                modifier = Modifier.testTag("channel_hint_${exerciseIndex}_$setIndex"),
-            )
-        }
-
         val inputError = set.inputError
         if (inputError != null) {
             Text(
@@ -885,7 +861,30 @@ private fun SetRow(
     }
 }
 
-/** Per-set plan fields: target rep range, target duration range (Task 7), and RIR, plus removal. */
+/** The read-only set status indicator: not logged / logged-met / logged-failed, never color-only. */
+@Composable
+private fun SetStatusIcon(exerciseIndex: Int, setIndex: Int, set: WorkoutSetUi) {
+    val colors = LocalLiftLogColors.current
+    val (icon, tint, description) = when (set.outcome) {
+        SetOutcome.NOT_LOGGED -> Triple(
+            Icons.Filled.Check, colors.textSecondary, "not logged",
+        )
+        SetOutcome.COMPLETED -> Triple(
+            Icons.Filled.CheckCircle, colors.accent, "logged, met target",
+        )
+        SetOutcome.FAILED -> Triple(
+            Icons.Filled.HighlightOff, colors.error, "failed: below target",
+        )
+    }
+    Icon(
+        imageVector = icon,
+        contentDescription = "${set.label}: $description",
+        tint = tint,
+        modifier = Modifier.testTag("set_status_${exerciseIndex}_$setIndex"),
+    )
+}
+
+/** Per-set plan fields: target rep/duration ranges and RIR, plus removal. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SetDetailsSheet(
@@ -990,8 +989,8 @@ private fun SetDetailsSheet(
             }
 
             if (set.showsDuration) {
-                // Task 7: target DURATION range override (seconds) — same all-or-nothing rule
-                // as the rep range; copied into the set record, never inferred later.
+                // Target DURATION range override (seconds) — same all-or-nothing rule as the
+                // rep range; copied into the set record, never inferred later.
                 Row(horizontalArrangement = Arrangement.spacedBy(LiftLogSpacing.sm)) {
                     OutlinedTextField(
                         value = durationMinText,
@@ -1068,7 +1067,7 @@ private fun SetDetailsSheet(
     }
 }
 
-/** Post-workout summary (plan §7.4) with the optional final note and the edit route. */
+/** Post-workout summary with the optional final note and the edit route. */
 @Composable
 private fun WorkoutSummaryView(
     state: ActiveWorkoutUiState,
@@ -1156,11 +1155,8 @@ private fun WorkoutSummaryView(
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(LiftLogSpacing.xxs)) {
                     state.exercises.forEachIndexed { index, exercise ->
-                        val completed = exercise.sets.count { it.isCompleted }
                         Text(
-                            text = "${index + 1}. ${exercise.name} — ${exercise.sets.size} " +
-                                (if (exercise.sets.size == 1) "set" else "sets") +
-                                ", $completed completed",
+                            text = "${index + 1}. ${exercise.name} — ${setLineSummary(exercise)}",
                             style = MaterialTheme.typography.bodyMedium.tabular(),
                             color = colors.textPrimary,
                             modifier = Modifier.testTag("summary_exercise_$index"),
@@ -1171,8 +1167,8 @@ private fun WorkoutSummaryView(
         }
 
         item {
-            // Task 5 corrective follow-up: read-only while the exit flush is in flight —
-            // the final note is a workout-data buffer like every other editor field.
+            // Read-only while the exit flush is in flight — the final note is a workout-data
+            // buffer like every other editor field.
             OutlinedTextField(
                 value = state.sessionNotesText,
                 onValueChange = onNotesChange,
@@ -1199,7 +1195,7 @@ private fun WorkoutSummaryView(
         }
 
         item {
-            // Completed sessions stay editable (plan §7.4); editing never reopens the session.
+            // Completed sessions stay editable; editing never reopens the session.
             OutlinedButton(
                 onClick = onEdit,
                 modifier = Modifier
@@ -1213,15 +1209,17 @@ private fun WorkoutSummaryView(
     }
 }
 
-/** Exercise summary line: sets, completion, and the explicit weight convention (plan §6.2). */
+/** Exercise summary line: working-set counts (completed/failed/not logged) + warm-up count. */
 private fun setLineSummary(exercise: WorkoutExerciseUi): String {
-    val total = exercise.sets.size
-    val completed = exercise.sets.count { it.isCompleted }
-    val warmups = exercise.sets.count { it.isWarmup }
+    val working = exercise.sets.filterNot { it.isWarmup }
+    val completed = working.count { it.outcome == SetOutcome.COMPLETED }
+    val failed = working.count { it.outcome == SetOutcome.FAILED }
+    val notLogged = working.size - completed - failed
+    val warmups = exercise.sets.size - working.size
     return buildString {
-        append(if (total == 1) "$total set" else "$total sets")
-        append(" · $completed complete")
-        if (warmups > 0) append(" · $warmups warm-up")
+        append("${working.size} sets · $completed completed · $failed failed")
+        if (notLogged > 0) append(" · $notLogged not logged")
+        if (warmups > 0) append(" · + $warmups warm-up")
     }
 }
 

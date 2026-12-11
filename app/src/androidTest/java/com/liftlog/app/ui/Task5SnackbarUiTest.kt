@@ -133,9 +133,10 @@ class Task5SnackbarUiTest {
         // re-reads is gone, so the write cannot succeed and the error message must reach screen.
         runBlocking { sessionRepository().deleteSet(set.setId) }
 
-        // A mutation whose stored row vanished fails at the repository boundary.
-        composeRule.onNodeWithTag("set_complete_0_0").performClick()
-        val message = "Could not save completion: Set no longer exists"
+        // A mutation whose stored row vanished fails at the repository boundary: the
+        // per-set unit switch re-reads the row and emits its error.
+        vm.onSetWeightUnitSelected(0, 0, com.liftlog.app.domain.model.WeightUnit.LB)
+        val message = "Could not save the unit: Set no longer exists"
         composeRule.awaitText(message)
         composeRule.waitForIdle()
         // Presented — and still there after the frame loop settled, i.e. NOT removed within ~1
@@ -247,22 +248,28 @@ class Task5SnackbarUiTest {
         runBlocking { sessionRepository().deleteSet(set.setId) }
 
         // Event 1: a mutation whose stored row vanished fails.
-        composeRule.onNodeWithTag("set_complete_0_0").performClick()
-        val first = "Could not save completion: Set no longer exists"
+        vm.onSetWeightUnitSelected(0, 0, com.liftlog.app.domain.model.WeightUnit.LB)
+        val first = "Could not save the unit: Set no longer exists"
         composeRule.awaitText(first)
         composeRule.waitForIdle()
         composeRule.onNodeWithText(first).assertIsDisplayed()
 
         // Event 2 lands while the first snackbar is still on screen — it must be queued, not
-        // discarded, and must NOT cancel the first one (the exact KI-11 regression).
-        composeRule.onNodeWithTag("set_warmup_0_0").performClick()
+        // discarded, and must NOT cancel the first one. Removing the session exercise makes
+        // the no-weights switch fail with a DIFFERENT message.
+        runBlocking {
+            sessionRepository()
+                .getSessionExercises(session.sessionId)
+                .forEach { sessionRepository().deleteExercise(it.sessionExerciseId) }
+        }
+        vm.setNoWeights(0, true)
         composeRule.onNodeWithText(first).assertIsDisplayed()
 
         // The second event is presented once the first completes its cycle.
-        val second = "Could not save warm-up flag: Set no longer exists"
-        composeRule.awaitText(second)
+        val second = "Could not update the weights setting: Session exercise"
+        composeRule.awaitTextSubstring(second)
         composeRule.waitForIdle()
-        composeRule.onNodeWithText(second).assertIsDisplayed()
+        composeRule.onNode(androidx.compose.ui.test.hasText(second, substring = true)).assertIsDisplayed()
 
         // Neither was silently dropped: the second runs its full course too.
         composeRule.awaitCondition { !composeRule.textPresent(second) }
@@ -279,8 +286,13 @@ class Task5SnackbarUiTest {
         composeRule.awaitCondition { composeRule.onAllNodes(hasTestTag("weight_field_0_0")).fetchSemanticsNodes().isNotEmpty() }
     }
 
+    // Snackbar texts may carry a dynamic suffix (the failed row's id); match by substring.
     private fun ComposeTestRule.textPresent(text: String): Boolean =
-        onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+        onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
+
+    private fun ComposeTestRule.awaitTextSubstring(text: String, timeoutMillis: Long = 30_000) {
+        waitUntil(timeoutMillis = timeoutMillis) { textPresent(text) }
+    }
 
     /** The current text of an input field, verified through its editable-text semantics. */
     private fun ComposeTestRule.fieldText(tag: String): String =

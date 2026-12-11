@@ -109,24 +109,29 @@ class WorkoutSetEntryControlsTest {
     }
 
     @Test
-    fun unitSelectorSwitchRerendersTheStoredWeightAndWritesTheGlobalPreference() {
+    fun unitSelectorSwitchDeclaresTheTypedUnitAndNeverTouchesTheGlobalPreference() {
         val exercise = saveExercise("Entry Bench ${uid()}", MeasurementMode.REPS)
         val session = seedSessionWithOneSet(exercise.exerciseId, weightKg = 60.0)
         val vm = loadedViewModel(session.sessionId)
         showScreen(vm, session.sessionId)
         val setId = vm.state.value.exercises[0].sets[0].setId
+        // Legacy NULL-unit row: the digits render in the global preference (KG).
         assertEquals("60", fieldText("weight_field_0_0"))
 
-        // kg → lb right at the field: the stored 60 kg re-renders as "132.28" lb.
+        // The in-field selector DECLARES the typed number's unit — it never converts the
+        // digits and never writes the app-wide preference: "60" stays "60", now meaning lb
+        // (canonical 27.2 kg), while the global preference remains KG.
         composeRule.onNodeWithTag("weight_unit_0_0").performClick()
         composeRule.onNodeWithTag("weight_unit_0_0_option_lb").performClick()
-        awaitCondition { runCatching { fieldText("weight_field_0_0") == "132.28" }.getOrDefault(false) }
-
-        // The SAME app-wide preference Settings uses — the repository flow now says LB —
-        // and the stored value is untouched.
-        val unit = runBlocking { settingsRepository().weightUnit.first() }
-        assertEquals(WeightUnit.LB, unit)
-        assertSetWeightUnchanged(session.sessionId, setId, 60.0)
+        awaitCondition {
+            runCatching {
+                runBlocking { sessionRepository().getSet(setId)?.weightUnit == WeightUnit.LB }
+            }.getOrDefault(false)
+        }
+        assertEquals("60", fieldText("weight_field_0_0"))
+        val stored = runBlocking { sessionRepository().getSet(setId) }!!
+        assertEquals(60.0 / POUNDS_PER_KILOGRAM, stored.weightKg!!, 0.001)
+        assertEquals(WeightUnit.KG, runBlocking { settingsRepository().weightUnit.first() })
     }
 
     @Test

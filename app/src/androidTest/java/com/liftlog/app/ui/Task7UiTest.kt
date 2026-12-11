@@ -204,16 +204,10 @@ class Task7UiTest {
             composeRule.onAllNodes(hasTestTag("set_row_0_0")).fetchSemanticsNodes().isNotEmpty()
         }
 
-        // Both channels are offered, and the caption states the either/both rule explicitly —
-        // no confusing empty or misleading field (D-T7-2 per-set channel selection). The caption
-        // assertion waits for the node instead of assertIsDisplayed: on the small API 24
-        // viewport a composed-but-scrolled node can report zero layout bounds (the documented
-        // Task 4 semantics quirk).
+        // Both channels are offered for a REPS_AND_DURATION set; either may be left empty —
+        // the set logs when at least one channel is filled (the derived logging rule).
         composeRule.onNodeWithTag("reps_field_0_0").assertIsDisplayed()
         composeRule.onNodeWithTag("duration_field_0_0").assertIsDisplayed()
-        composeRule.awaitCondition {
-            composeRule.onAllNodes(hasTestTag("channel_hint_0_0")).fetchSemanticsNodes().isNotEmpty()
-        }
 
         composeRule.selectDropdownOption("reps_field_0_0", "8")
         composeRule.awaitCondition { loggedSet(0, 0)?.actualReps == 8 }

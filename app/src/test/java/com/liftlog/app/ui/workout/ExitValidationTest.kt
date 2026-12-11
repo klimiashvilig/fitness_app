@@ -2,7 +2,9 @@ package com.liftlog.app.ui.workout
 
 import com.liftlog.app.domain.model.LoadMode
 import com.liftlog.app.domain.model.MeasurementMode
+import com.liftlog.app.domain.model.SetOutcome
 import com.liftlog.app.domain.model.WeightConvention
+import com.liftlog.app.domain.model.WeightUnit
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -155,6 +157,7 @@ class ExitValidationTest {
     ) = WorkoutSetUi(
         setId = "set-$weightText-$repsText-$targetMinText-$targetMaxText-$rirText-$durationText",
         setNumber = 1,
+        label = "Set 1",
         weightText = weightText,
         repsText = repsText,
         durationText = durationText,
@@ -164,6 +167,8 @@ class ExitValidationTest {
         targetDurationMaxText = targetDurationMaxText,
         rirText = rirText,
         weightKg = null,
+        weightUnit = null,
+        displayUnit = WeightUnit.KG,
         actualReps = null,
         targetRepMin = null,
         targetRepMax = null,
@@ -172,7 +177,7 @@ class ExitValidationTest {
         targetDurationMaxSeconds = null,
         rir = null,
         isWarmup = false,
-        isCompleted = false,
+        outcome = SetOutcome.NOT_LOGGED,
         allowsWeight = true,
         showsReps = true,
         showsDuration = true,
@@ -191,6 +196,8 @@ class ExitValidationTest {
         measurementMode = MeasurementMode.REPS_AND_DURATION,
         loadMode = LoadMode.EXTERNAL_WEIGHT,
         weightConvention = WeightConvention.COMBINED_TOTAL,
+        baseAllowsWeight = true,
+        noWeightsOn = false,
         allowsWeight = true,
         showsReps = true,
         showsDuration = true,

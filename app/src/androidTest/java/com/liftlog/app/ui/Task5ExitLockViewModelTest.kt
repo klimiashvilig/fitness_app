@@ -9,6 +9,7 @@ import com.liftlog.app.domain.model.Exercise
 import com.liftlog.app.domain.model.ExerciseCategory
 import com.liftlog.app.domain.model.ExerciseType
 import com.liftlog.app.domain.model.SetEntry
+import com.liftlog.app.domain.model.SetOutcome
 import com.liftlog.app.domain.model.SessionExercise
 import com.liftlog.app.domain.model.WeightConvention
 import com.liftlog.app.domain.model.WeightUnit
@@ -135,13 +136,12 @@ class Task5ExitLockViewModelTest {
         vm.commitSessionNotes()
         vm.onExerciseNotesChange(0, "hijacked")
         vm.commitExerciseNotes(0)
-        vm.onWeightUnitSelected(WeightUnit.LB)
+        vm.onSetWeightUnitSelected(0, 0, WeightUnit.LB)
         vm.onDurationTextChange(0, 0, "77")
-        vm.toggleWarmup(0, 0, true)
-        vm.toggleComplete(0, 0, false)
         vm.addSet(0)
+        vm.addWarmUpSet(0)
+        vm.setNoWeights(0, true)
         vm.removeSet(0, 0)
-        vm.moveSet(0, 0, 1)
         vm.addExercise(exerciseThree)
         vm.removeExercise(1)
         vm.moveExercise(0, 1)
@@ -171,7 +171,7 @@ class Task5ExitLockViewModelTest {
         assertEquals(setZeroZero.targetMinText, locked.exercises[0].sets[0].targetMinText)
         assertEquals(setZeroZero.targetMaxText, locked.exercises[0].sets[0].targetMaxText)
         assertEquals(setZeroZero.rirText, locked.exercises[0].sets[0].rirText)
-        assertTrue(locked.exercises[0].sets[0].isCompleted)
+        assertEquals(SetOutcome.COMPLETED, locked.exercises[0].sets[0].outcome)
         assertFalse(locked.exercises[0].sets[0].isWarmup)
         assertEquals(
             before.exercises.map { it.sessionExerciseId },
@@ -250,8 +250,10 @@ class Task5ExitLockViewModelTest {
         sessionRepository().saveSessionExercise(e0.copy(notes = "ex note 0"))
         sessionRepository().saveSessionExercise(e1.copy(notes = "ex note 1"))
         val s00 = sessionRepository().appendSet(e0.sessionExerciseId)
+        // Target met by the logged reps — the derived outcome is COMPLETED (a logged value
+        // below the target minimum would derive FAILED).
         sessionRepository().saveSet(
-            s00.copy(weightKg = 70.0, actualReps = 5, targetRepMin = 6, targetRepMax = 8, isCompleted = true),
+            s00.copy(weightKg = 70.0, actualReps = 5, targetRepMin = 5, targetRepMax = 8, isCompleted = true),
         )
         val s01 = sessionRepository().appendSet(e0.sessionExerciseId)
         sessionRepository().saveSet(

@@ -152,11 +152,8 @@ class Task5ExitLockUiTest {
         composeRule.onNodeWithTag("weight_field_0_0").assertIsNotEnabled()
         composeRule.onNodeWithTag("reps_field_0_0").assertIsNotEnabled()
         composeRule.onNodeWithTag("weight_unit_0_0").assertIsNotEnabled()
-        composeRule.onNodeWithTag("set_complete_0_0").assertIsNotEnabled()
-        composeRule.onNodeWithTag("set_warmup_0_0").assertIsNotEnabled()
-        composeRule.onNodeWithTag("set_move_up_0_0").assertIsNotEnabled()
-        composeRule.onNodeWithTag("set_move_down_0_0").assertIsNotEnabled()
         composeRule.onNodeWithTag("set_details_0_0").assertIsNotEnabled()
+        composeRule.onNodeWithTag("exercise_add_set_0").assertIsNotEnabled()
         composeRule.onNodeWithTag("exercise_notes_0").assertIsNotEnabled()
         composeRule.onNodeWithTag("exercise_remove_0").assertIsNotEnabled()
         // View state is not a mutation: collapse/expand and the exit routes stay active.
@@ -175,7 +172,7 @@ class Task5ExitLockUiTest {
         } catch (_: Throwable) {
         }
         try {
-            composeRule.onNodeWithTag("set_complete_0_0").performClick()
+            composeRule.onNodeWithTag("exercise_add_set_0").performClick()
         } catch (_: Throwable) {
         }
         assertEquals(weightBefore, composeRule.fieldText("weight_field_0_0"))
@@ -189,6 +186,10 @@ class Task5ExitLockUiTest {
         assertEquals(1, lockedState.exercises[0].sets.size)
 
         // Bottom-of-list controls: scroll (the list itself stays scrollable), then assert.
+        composeRule.scrollWorkoutListUntilVisible("exercise_add_warmup_0", "workout_list")
+        composeRule.onNodeWithTag("exercise_add_warmup_0").assertIsNotEnabled()
+        composeRule.scrollWorkoutListUntilVisible("exercise_no_weights_0", "workout_list")
+        composeRule.onNodeWithTag("exercise_no_weights_0").assertIsNotEnabled()
         composeRule.scrollWorkoutListUntilVisible("add_exercise_button", "workout_list")
         composeRule.onNodeWithTag("add_exercise_button").assertIsNotEnabled()
         composeRule.scrollWorkoutListUntilVisible("finish_workout", "workout_list")
@@ -261,7 +262,7 @@ class Task5ExitLockUiTest {
         assertFalse("Navigation must not run while the flush is in flight", exited.get())
         assertTrue(vm.state.value.isExiting)
         composeRule.onNodeWithTag("weight_field_0_0").assertIsNotEnabled()
-        composeRule.onNodeWithTag("set_complete_0_0").assertIsNotEnabled()
+        composeRule.onNodeWithTag("exercise_add_set_0").assertIsNotEnabled()
 
         // Release the mutex: the suspended flush fails on the vanished row and must restore
         // editability — `isExiting` flips back to false, the deterministic failure latch.
@@ -275,7 +276,7 @@ class Task5ExitLockUiTest {
         assertEquals("88", vm.state.value.exercises[0].sets[0].weightText)
         composeRule.onNodeWithTag("weight_field_0_0").assertIsEnabled()
         composeRule.onNodeWithTag("reps_field_0_0").assertIsEnabled()
-        composeRule.onNodeWithTag("set_complete_0_0").assertIsEnabled()
+        composeRule.onNodeWithTag("exercise_add_set_0").assertIsEnabled()
         assertNull("The failed flush must write nothing", runBlocking { sessionRepository().getSet(set.setId) })
         val stored = runBlocking { sessionRepository().getSession(session.sessionId) }!!
         assertEquals(session.startedAt, stored.startedAt)

@@ -12,6 +12,8 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.liftlog.app.AppContainer
 import com.liftlog.app.MainActivity
@@ -209,6 +211,13 @@ class Task5UiTest {
         // The notice is the list's LAST item — scroll it into view before asserting (lazy
         // items below the fold are not composed).
         composeRule.scrollWorkoutListUntilVisible("completed_edit_notice", "workout_list")
+        // The notice is the list's last item — the reps field is now far above the fold, and
+        // a tap on a clipped node is a silent no-op: scroll back UP with real input (the
+        // down-only scroll helpers can't move the content back) before opening the dropdown.
+        repeat(6) {
+            composeRule.onNodeWithTag("workout_list").performTouchInput { swipeDown() }
+            composeRule.waitForIdle()
+        }
         composeRule.selectDropdownOption("reps_field_0_0", "7")
         composeRule.awaitCondition {
             runBlocking { sessionRepository().getSets(firstSessionExerciseId(session.sessionId)).single() }

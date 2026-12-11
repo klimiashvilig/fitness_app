@@ -10,6 +10,7 @@ import com.liftlog.app.domain.model.ExerciseCategory
 import com.liftlog.app.domain.model.ExerciseType
 import com.liftlog.app.domain.model.POUNDS_PER_KILOGRAM
 import com.liftlog.app.domain.model.SetEntry
+import com.liftlog.app.domain.model.SetOutcome
 import com.liftlog.app.domain.model.SessionExercise
 import com.liftlog.app.domain.model.WeightConvention
 import com.liftlog.app.domain.model.WeightUnit
@@ -303,7 +304,7 @@ class Task6WeightUnitTransitionTest {
         assertEquals(before.sets.first { it.setId == sets[0].setId }.targetRepMin, sets[0].targetRepMin)
         assertEquals(before.sets.first { it.setId == sets[0].setId }.targetRepMax, sets[0].targetRepMax)
         assertEquals(before.sets.first { it.setId == sets[0].setId }.rir, sets[0].rir)
-        assertTrue(sets[0].isCompleted)
+        assertEquals(SetOutcome.COMPLETED, sets[0].outcome)
         assertTrue(sets[0].isWarmup)
         assertEquals("6", sets[0].repsText)
         assertEquals("4", sets[0].targetMinText)
@@ -364,7 +365,7 @@ class Task6WeightUnitTransitionTest {
         assertEquals("4", state.exercises[0].sets[0].targetMinText)
         assertEquals("6", state.exercises[0].sets[0].targetMaxText)
         assertEquals("2", state.exercises[0].sets[0].rirText)
-        assertTrue(state.exercises[0].sets[0].isCompleted)
+        assertEquals(SetOutcome.COMPLETED, state.exercises[0].sets[0].outcome)
         assertTrue(state.exercises[0].sets[0].isWarmup)
         assertEquals("", state.exercises[0].sets[1].weightText) // null weight stays empty
         assertEquals("8", state.exercises[0].sets[1].repsText)
