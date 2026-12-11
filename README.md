@@ -14,9 +14,13 @@ data leaves the device is an explicit JSON backup export you choose to save.
   and duration are typed (weight has a kg/lb selector right in the field), reps are chosen
   from a dropdown; the active workout autosaves as you type.
 - **History** — browse completed sessions and edit a finished session (sets, targets, notes).
-- **Exercise library** — 53 predefined exercises (seeded at first launch, never overwritten),
+- **Exercise library** — 56 predefined exercises (seeded at first launch, never overwritten),
   custom exercises, and archive-only removal (exercises are never deleted, so history stays
   intact).
+- **Exercise picker** — adding an exercise to a routine or an active workout offers a
+  "＋ Custom exercise" row first: an inline create form (name, category, measures, load, and
+  the weight convention when weighted) with live duplicate-aware suggestions — typing a name
+  similar to an existing one offers up to five matches to pick instead of creating a duplicate.
 - **Progress charts** — weight-over-time and duration-over-time charts per exercise, grouped
   by exact target rep range, plus all-time records and Epley-estimated 1RM (always labelled as
   an estimate), and a bodyweight chart. The y axis is fitted to the data (never anchored at 0),

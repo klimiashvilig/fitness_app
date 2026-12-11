@@ -106,6 +106,19 @@ High level (details in `SessionRepository` and `ActiveWorkoutViewModel`):
 
 ## Input conventions
 
+### Exercise picker create flow
+
+The shared `ExercisePickerSheet` (routine editor + active workout; the Progress screen reuses
+it read-only) can offer an inline custom-exercise creation (`allowCreateCustom`). The first row
+is always "＋ Custom exercise"; its form collects name, category, measures, load, and the
+weight convention (weighted loads only) and saves through `ExerciseRepository.saveExercise` —
+the same validation boundary the library editor uses, with the legacy type column written as
+the load mode's frozen alias. As the name is typed, `similarExercises` (pure: normalized token,
+prefix, compact spaceless, and small-typo matching) offers up to five similar existing
+exercises; a normalized duplicate name is rejected with an explicit error before the repository
+is touched. The created exercise is delivered to the picker's `onPick` exactly like choosing an
+existing one.
+
 - Weight and duration are **typed** fields; reps are **chosen from a dropdown** (0–100 plus
   any stored value outside that range, and a "—" choice that clears the value).
 - A compact **kg/lb selector sits inside every weight field** (workout sets, bodyweight
