@@ -4,6 +4,7 @@ import androidx.room.withTransaction
 import com.liftlog.app.data.db.LiftLogDatabase
 import com.liftlog.app.data.db.dao.BackupDao
 import java.io.InputStream
+import kotlinx.coroutines.CancellationException
 
 /**
  * Replaces ALL local data from a backup file (BACKUP.md — restore sequence). Steps happen
@@ -26,11 +27,12 @@ class BackupRestorer(
     private val backupDao: BackupDao,
     private val settings: BackupSettingsPort,
     /**
-     * Test seam: called inside the transaction after each inserted row, with the table name
-     * and the row's index in that table's array. A no-op in production; tests throw through
-     * it to simulate a mid-transaction write failure.
+     * Test seam: called inside the transaction at fixed stages — "after_deletes" once all
+     * deletes are done, then "after_insert:<tableName>" after each table's batch insert.
+     * A no-op in production; tests throw (or cancel) through it to simulate a mid-transaction
+     * write failure at a precise point.
      */
-    private val onRowInserted: (tableName: String, indexInTable: Int) -> Unit = { _, _ -> },
+    private val onStage: (stage: String) -> Unit = { },
 ) {
 
     /** Per-table row counts of a decoded, validated backup (the restore preview). */
@@ -78,41 +80,35 @@ class BackupRestorer(
                 backupDao.deleteAllRoutines()
                 backupDao.deleteAllBodyweightMeasurements()
                 backupDao.deleteAllExercises()
+                onStage("after_deletes")
 
-                val exercises = file.tables.exercises.map { it.toEntity() }
-                backupDao.insertExercises(exercises)
-                exercises.forEachIndexed { index, _ -> onRowInserted("exercises", index) }
+                backupDao.insertExercises(file.tables.exercises.map { it.toEntity() })
+                onStage("after_insert:exercises")
 
-                val routines = file.tables.workoutRoutines.map { it.toEntity() }
-                backupDao.insertRoutines(routines)
-                routines.forEachIndexed { index, _ -> onRowInserted("workout_routines", index) }
+                backupDao.insertRoutines(file.tables.workoutRoutines.map { it.toEntity() })
+                onStage("after_insert:workout_routines")
 
-                val routineExercises = file.tables.routineExercises.map { it.toEntity() }
-                backupDao.insertRoutineExercises(routineExercises)
-                routineExercises.forEachIndexed { index, _ ->
-                    onRowInserted("routine_exercises", index)
-                }
+                backupDao.insertRoutineExercises(file.tables.routineExercises.map { it.toEntity() })
+                onStage("after_insert:routine_exercises")
 
-                val sessions = file.tables.workoutSessions.map { it.toEntity() }
-                backupDao.insertSessions(sessions)
-                sessions.forEachIndexed { index, _ -> onRowInserted("workout_sessions", index) }
+                backupDao.insertSessions(file.tables.workoutSessions.map { it.toEntity() })
+                onStage("after_insert:workout_sessions")
 
-                val sessionExercises = file.tables.sessionExercises.map { it.toEntity() }
-                backupDao.insertSessionExercises(sessionExercises)
-                sessionExercises.forEachIndexed { index, _ ->
-                    onRowInserted("session_exercises", index)
-                }
+                backupDao.insertSessionExercises(file.tables.sessionExercises.map { it.toEntity() })
+                onStage("after_insert:session_exercises")
 
-                val setEntries = file.tables.setEntries.map { it.toEntity() }
-                backupDao.insertSetEntries(setEntries)
-                setEntries.forEachIndexed { index, _ -> onRowInserted("set_entries", index) }
+                backupDao.insertSetEntries(file.tables.setEntries.map { it.toEntity() })
+                onStage("after_insert:set_entries")
 
-                val bodyweight = file.tables.bodyweightMeasurements.map { it.toEntity() }
-                backupDao.insertBodyweightMeasurements(bodyweight)
-                bodyweight.forEachIndexed { index, _ ->
-                    onRowInserted("bodyweight_measurements", index)
-                }
+                backupDao.insertBodyweightMeasurements(
+                    file.tables.bodyweightMeasurements.map { it.toEntity() },
+                )
+                onStage("after_insert:bodyweight_measurements")
             }
+        } catch (cancellation: CancellationException) {
+            // Cancellation rolls the transaction back like any other exception, but must
+            // NOT be reported as a restore failure — the coroutine is ending, not the restore.
+            throw cancellation
         } catch (error: Exception) {
             throw RestoreFailedException(
                 "Restore failed and your data was not changed. ${error.message.orEmpty()}".trim(),
