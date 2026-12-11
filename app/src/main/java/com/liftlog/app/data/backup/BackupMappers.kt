@@ -12,6 +12,7 @@ import com.liftlog.app.domain.model.ExerciseType
 import com.liftlog.app.domain.model.LoadMode
 import com.liftlog.app.domain.model.MeasurementMode
 import com.liftlog.app.domain.model.WeightConvention
+import com.liftlog.app.domain.model.WeightUnit
 
 /**
  * Lossless mappers between the Room entities and the backup DTOs (BACKUP.md — file format).
@@ -79,6 +80,7 @@ fun RoutineExerciseEntity.toDto() = RoutineExerciseDto(
     exerciseId = exerciseId,
     exerciseOrder = exerciseOrder,
     targetSets = targetSets,
+    noWeights = noWeights,
     defaultRepMin = defaultRepMin,
     defaultRepMax = defaultRepMax,
     defaultDurationMinSeconds = defaultDurationMinSeconds,
@@ -92,6 +94,7 @@ fun RoutineExerciseDto.toEntity() = RoutineExerciseEntity(
     exerciseId = exerciseId,
     exerciseOrder = exerciseOrder,
     targetSets = targetSets,
+    noWeights = noWeights,
     defaultRepMin = defaultRepMin,
     defaultRepMax = defaultRepMax,
     defaultDurationMinSeconds = defaultDurationMinSeconds,
@@ -150,6 +153,7 @@ fun SetEntryEntity.toDto() = SetEntryDto(
     sessionExerciseId = sessionExerciseId,
     setNumber = setNumber,
     weightKg = weightKg,
+    weightUnit = weightUnit?.name,
     actualReps = actualReps,
     targetRepMin = targetRepMin,
     targetRepMax = targetRepMax,
@@ -168,6 +172,7 @@ fun SetEntryDto.toEntity() = SetEntryEntity(
     sessionExerciseId = sessionExerciseId,
     setNumber = setNumber,
     weightKg = weightKg,
+    weightUnit = weightUnit?.let { WeightUnit.valueOf(it) },
     actualReps = actualReps,
     targetRepMin = targetRepMin,
     targetRepMax = targetRepMax,
@@ -185,6 +190,7 @@ fun BodyweightMeasurementEntity.toDto() = BodyweightDto(
     measurementId = measurementId,
     measuredAt = measuredAt,
     weightKg = weightKg,
+    weightUnit = weightUnit?.name,
     notes = notes,
     createdAt = createdAt,
     updatedAt = updatedAt,
@@ -194,6 +200,7 @@ fun BodyweightDto.toEntity() = BodyweightMeasurementEntity(
     measurementId = measurementId,
     measuredAt = measuredAt,
     weightKg = weightKg,
+    weightUnit = weightUnit?.let { WeightUnit.valueOf(it) },
     notes = notes,
     createdAt = createdAt,
     updatedAt = updatedAt,

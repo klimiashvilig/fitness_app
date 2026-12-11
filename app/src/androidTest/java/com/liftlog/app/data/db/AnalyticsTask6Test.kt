@@ -265,7 +265,7 @@ class AnalyticsTask6Test {
             logSet(row.sessionExerciseId, 1, 72.5)
             sessionRepository.completeSession(session.sessionId, System.currentTimeMillis())
             val measurement = bodyweightRepository.saveMeasurement(
-                BodyweightMeasurement("", System.currentTimeMillis(), 82.5, null, 0L, 0L),
+                BodyweightMeasurement("", System.currentTimeMillis(), 82.5, null, null, 0L, 0L),
             )
             val setBefore = sessionRepository.getSets(row.sessionExerciseId).single().weightKg
 

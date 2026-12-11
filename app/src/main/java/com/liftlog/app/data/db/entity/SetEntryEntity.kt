@@ -5,6 +5,7 @@ import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import com.liftlog.app.domain.model.WeightUnit
 
 /**
  * Room entity for the `set_entries` table — the atomic workout record
@@ -47,6 +48,13 @@ data class SetEntryEntity(
 
     @ColumnInfo(name = "weight_kg")
     val weightKg: Double?,
+
+    /**
+     * The unit the weight was entered in — a declaration, never a conversion of the stored
+     * canonical kilograms. Null on legacy rows: they display in the global unit preference.
+     */
+    @ColumnInfo(name = "weight_unit")
+    val weightUnit: WeightUnit? = null,
 
     @ColumnInfo(name = "actual_reps")
     val actualReps: Int?,

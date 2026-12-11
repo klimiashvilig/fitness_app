@@ -82,6 +82,11 @@ data class RoutineExerciseDto(
     val exerciseId: String,
     val exerciseOrder: Int,
     val targetSets: Int,
+    /**
+     * "No weights" slot override. Optional with a `false` default so a schemaVersion 2 file
+     * (which predates the key) decodes to the neutral default; every v3 export writes it.
+     */
+    val noWeights: Boolean = false,
     val defaultRepMin: Int?,
     val defaultRepMax: Int?,
     val defaultDurationMinSeconds: Int?,
@@ -120,6 +125,12 @@ data class SetEntryDto(
     val sessionExerciseId: String,
     val setNumber: Int,
     val weightKg: Double?,
+    /**
+     * The unit the weight was entered in (KG/LB). Optional with a null default so a
+     * schemaVersion 2 file (which predates the key) decodes to the neutral legacy default;
+     * every v3 export writes it.
+     */
+    val weightUnit: String? = null,
     val actualReps: Int?,
     val targetRepMin: Int?,
     val targetRepMax: Int?,
@@ -138,6 +149,8 @@ data class BodyweightDto(
     val measurementId: String,
     val measuredAt: Long,
     val weightKg: Double,
+    /** The unit the measurement was entered in (KG/LB); optional for v2 files, as above. */
+    val weightUnit: String? = null,
     val notes: String?,
     val createdAt: Long,
     val updatedAt: Long,

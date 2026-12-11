@@ -89,7 +89,7 @@ class HistoryPreservationTask3Test {
         val exerciseB = saveExercise("Exercise B")
         val routine = routineRepository.createRoutineWithExercises(
             WorkoutRoutine("", "R", null, 0L, 0L),
-            listOf(RoutineExercise("", "", exerciseA.exerciseId, 1, 3, 5, 8, null, null, 90)),
+            listOf(RoutineExercise("", "", exerciseA.exerciseId, 1, 3, false, 5, 8, null, null, 90)),
         )
         val session = saveCompletedSession(routine.routineId, "R")
         val sessionExercise = sessionRepository.saveSessionExercise(
@@ -116,8 +116,8 @@ class HistoryPreservationTask3Test {
         routineRepository.saveRoutineWithExercises(
             routineRepository.getRoutine(routine.routineId)!!.copy(name = "R edited"),
             listOf(
-                RoutineExercise("", routine.routineId, exerciseB.exerciseId, 1, 5, 3, 5, null, null, 60),
-                RoutineExercise("", routine.routineId, exerciseA.exerciseId, 2, 3, null, null, null, null, null),
+                RoutineExercise("", routine.routineId, exerciseB.exerciseId, 1, 5, false, 3, 5, null, null, 60),
+                RoutineExercise("", routine.routineId, exerciseA.exerciseId, 2, 3, false, null, null, null, null, null),
             ),
         )
 
@@ -186,7 +186,7 @@ class HistoryPreservationTask3Test {
         val exercise = saveExercise("Exercise A")
         val routine = routineRepository.createRoutineWithExercises(
             WorkoutRoutine("", "Orig", null, 0L, 0L),
-            listOf(RoutineExercise("", "", exercise.exerciseId, 1, 3, null, null, null, null, null)),
+            listOf(RoutineExercise("", "", exercise.exerciseId, 1, 3, false, null, null, null, null, null)),
         )
         val session = saveCompletedSession(routine.routineId, "Orig")
 

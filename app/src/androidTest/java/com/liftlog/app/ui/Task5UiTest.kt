@@ -332,7 +332,7 @@ class Task5UiTest {
         val originalInstant = requireNotNull(localDateTimeToUtcMillis("2026-11-20", "06:00"))
         val seeded = runBlocking {
             bodyweightRepository().saveMeasurement(
-                BodyweightMeasurement("", originalInstant, 80.0, "old note", 0L, 0L),
+                BodyweightMeasurement("", originalInstant, 80.0, null, "old note", 0L, 0L),
             )
         }
         openProgress()
@@ -374,12 +374,12 @@ class Task5UiTest {
     fun deletingTheLatestMeasurementRecalculatesTheSummary() {
         val older = runBlocking {
             bodyweightRepository().saveMeasurement(
-                BodyweightMeasurement("", requireNotNull(localDateTimeToUtcMillis("2026-11-01", "07:00")), 82.0, null, 0L, 0L),
+                BodyweightMeasurement("", requireNotNull(localDateTimeToUtcMillis("2026-11-01", "07:00")), 82.0, null, null, 0L, 0L),
             )
         }
         val newest = runBlocking {
             bodyweightRepository().saveMeasurement(
-                BodyweightMeasurement("", requireNotNull(localDateTimeToUtcMillis("2026-11-08", "07:00")), 80.5, null, 0L, 0L),
+                BodyweightMeasurement("", requireNotNull(localDateTimeToUtcMillis("2026-11-08", "07:00")), 80.5, null, null, 0L, 0L),
             )
         }
         openProgress()
@@ -425,10 +425,10 @@ class Task5UiTest {
         )
         runBlocking {
             bodyweightRepository().saveMeasurement(
-                BodyweightMeasurement("", requireNotNull(localDateTimeToUtcMillis("2026-11-01", "07:00")), 82.0, null, 0L, 0L),
+                BodyweightMeasurement("", requireNotNull(localDateTimeToUtcMillis("2026-11-01", "07:00")), 82.0, null, null, 0L, 0L),
             )
             bodyweightRepository().saveMeasurement(
-                BodyweightMeasurement("", requireNotNull(localDateTimeToUtcMillis("2026-11-05", "07:30")), 81.6, null, 0L, 0L),
+                BodyweightMeasurement("", requireNotNull(localDateTimeToUtcMillis("2026-11-05", "07:30")), 81.6, null, null, 0L, 0L),
             )
         }
 
@@ -469,7 +469,7 @@ class Task5UiTest {
         )
         runBlocking {
             bodyweightRepository().saveMeasurement(
-                BodyweightMeasurement("", requireNotNull(localDateTimeToUtcMillis("2026-10-10", "09:15")), 79.9, "recreate note", 0L, 0L),
+                BodyweightMeasurement("", requireNotNull(localDateTimeToUtcMillis("2026-10-10", "09:15")), 79.9, null, "recreate note", 0L, 0L),
             )
         }
 

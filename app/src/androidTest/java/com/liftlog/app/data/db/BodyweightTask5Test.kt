@@ -47,7 +47,7 @@ class BodyweightTask5Test {
         // Irregular, non-midnight, millisecond-precision instants — never normalized (§4).
         val irregular = 1_733_123_456_789L
         val saved = repository.saveMeasurement(
-            BodyweightMeasurement("", irregular, 82.35, "morning, fasted", 0L, 0L),
+            BodyweightMeasurement("", irregular, 82.35, null, "morning, fasted", 0L, 0L),
         )
         val reloaded = repository.getMeasurement(saved.measurementId)!!
         assertEquals(irregular, reloaded.measuredAt)
@@ -162,14 +162,14 @@ class BodyweightTask5Test {
         assertThrows(IllegalArgumentException::class.java) {
             runBlocking {
                 repository.saveMeasurement(
-                    BodyweightMeasurement("", 0L, 80.0, null, 0L, 0L),
+                    BodyweightMeasurement("", 0L, 80.0, null, null, 0L, 0L),
                 )
             }
         }
         assertThrows(IllegalArgumentException::class.java) {
             runBlocking {
                 repository.saveMeasurement(
-                    BodyweightMeasurement("", -1L, 80.0, null, 0L, 0L),
+                    BodyweightMeasurement("", -1L, 80.0, null, null, 0L, 0L),
                 )
             }
         }
@@ -184,7 +184,7 @@ class BodyweightTask5Test {
         assertThrows(IllegalArgumentException::class.java) {
             runBlocking {
                 repository.saveMeasurement(
-                    BodyweightMeasurement("", 1_000L, weightKg, null, 0L, 0L),
+                    BodyweightMeasurement("", 1_000L, weightKg, null, null, 0L, 0L),
                 )
             }
         }
@@ -192,6 +192,6 @@ class BodyweightTask5Test {
 
     private suspend fun measurement(measuredAt: Long, weightKg: Double, note: String) =
         repository.saveMeasurement(
-            BodyweightMeasurement("", measuredAt, weightKg, note, 0L, 0L),
+            BodyweightMeasurement("", measuredAt, weightKg, null, note, 0L, 0L),
         )
 }

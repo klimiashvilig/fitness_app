@@ -378,6 +378,6 @@ class Task4CorrectiveTest {
         max: Int?,
     ): WorkoutRoutine = routineRepository.createRoutineWithExercises(
         WorkoutRoutine("", "Corrective routine $exerciseId", null, 0L, 0L),
-        listOf(RoutineExercise("", "", exerciseId, 1, targetSets, min, max, null, null, null)),
+        listOf(RoutineExercise("", "", exerciseId, 1, targetSets, false, min, max, null, null, null)),
     )
 }

@@ -18,7 +18,7 @@ file, and restore from such a file by replacing all local data.
 A backup file is **plain, UNENCRYPTED JSON** (UTF-8, one JSON object):
 
 - `formatVersion` (Int) — backup format version, currently `1`.
-- `schemaVersion` (Int) — Room schema version the tables mirror, currently `2`.
+- `schemaVersion` (Int) — Room schema version the tables mirror, currently `3`.
 - `appVersionName` (String) — app version that wrote the file.
 - `exportedAtEpochMs` (Long) — export time, UTC epoch milliseconds.
 - `tables` — seven arrays, one per database table (all columns of every row, lossless):
@@ -29,8 +29,18 @@ A backup file is **plain, UNENCRYPTED JSON** (UTF-8, one JSON object):
   `weight_unit`, `appearance`, `visual_style`. The last-backup timestamp is deliberately
   NOT exported (it describes the source device, not the user's data).
 
-Files with `formatVersion != 1` or `schemaVersion != 2` are rejected with a clear message
-(newer file / older file).
+Files with `formatVersion != 1` are rejected with a clear message (newer file / older
+file). Restoring accepts `schemaVersion` **2 and 3**:
+
+- A **v3** file carries every current column, including `set_entries.weightUnit`,
+  `bodyweight_measurements.weightUnit` (`"KG"`/`"LB"`/null — the unit the entry was
+  entered in) and `routine_exercises.noWeights` (boolean).
+- A **v2** file predates those keys; the three additive fields decode to their neutral
+  defaults (null unit / `false`) and everything else restores verbatim. The codec stays
+  strict otherwise — unknown or mis-typed keys still fail.
+- Files older than schema version 2 are rejected.
+
+The export always writes schemaVersion 3 with all keys present.
 
 ### Input ceiling
 
@@ -47,7 +57,9 @@ failure rejects the file with a typed `BackupValidationException`:
 2. Foreign keys resolve inside the payload: `routine_exercises` → routines + exercises;
    `session_exercises` → sessions + exercises; `set_entries` → session exercises.
 3. Enum-valued columns parse to the existing enum types (`MeasurementMode`, `LoadMode`,
-   `WeightConvention`, `ExerciseCategory`, legacy `ExerciseType`).
+   `WeightConvention`, `ExerciseCategory`, legacy `ExerciseType`), plus the per-entry
+   `weight_unit` (`KG`/`LB`/null on `set_entries` and `bodyweight_measurements`).
+   `no_weights` is a JSON boolean enforced by the strict codec.
 4. Basic value sanity: weight ≥ 0, reps ≥ 0, rir 0..10, target min ≤ max, duration in
    1..86400 seconds. Snapshot-consistency checks are NOT applied: legacy "L1/L2 anomaly"
    row shapes that the shipped MIGRATION_1_2 can produce (rep targets on DURATION-snapshot
@@ -167,6 +179,9 @@ Homebrew command-line-tools SDK): `liftlog_api24` (API 24, serial `emulator-5556
 Each item below is NOT RUN — it requires a real phone and the owner's hands:
 
 - [ ] Install the debug build; log a workout; add a bodyweight entry; change weight unit to lb.
+- [ ] **Export a backup BEFORE installing the new (schema 3) build**, then restore that OLD
+      (schemaVersion 2) file after the upgrade — it must restore with entry units defaulting
+      to the global preference and no "No weights" flags set.
 - [ ] Settings → Export backup → save to Downloads. Confirm "Last backup" updates.
 - [ ] Copy the .json OFF the phone (cloud drive or computer). The file is unencrypted.
 - [ ] Uninstall the app, reinstall, Settings → Restore from backup → pick the file.

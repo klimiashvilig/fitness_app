@@ -86,7 +86,7 @@ class RoomRelationshipsTest {
         routineRepository.replaceRoutineExercises(
             routine.routineId,
             listOf(
-                RoutineExercise("", routine.routineId, exercise.exerciseId, 1, 3, null, null, null, null, null),
+                RoutineExercise("", routine.routineId, exercise.exerciseId, 1, 3, false, null, null, null, null, null),
             ),
         )
         val session = sessionRepository.saveSession(
@@ -164,15 +164,15 @@ class RoomRelationshipsTest {
         routineRepository.replaceRoutineExercises(
             routine.routineId,
             listOf(
-                RoutineExercise("", routine.routineId, squat.exerciseId, 1, 5, null, null, null, null, null),
+                RoutineExercise("", routine.routineId, squat.exerciseId, 1, 5, false, null, null, null, null, null),
             ),
         )
 
         // A replacement whose second slot references a missing exercise must fail the whole
         // transaction — the original slot set has to survive untouched.
         val broken = listOf(
-            RoutineExercise("", routine.routineId, press.exerciseId, 1, 3, null, null, null, null, null),
-            RoutineExercise("", routine.routineId, "missing-exercise", 2, 3, null, null, null, null, null),
+            RoutineExercise("", routine.routineId, press.exerciseId, 1, 3, false, null, null, null, null, null),
+            RoutineExercise("", routine.routineId, "missing-exercise", 2, 3, false, null, null, null, null, null),
         )
         assertNotNull(captureFailure<SQLException> {
             routineRepository.replaceRoutineExercises(routine.routineId, broken)

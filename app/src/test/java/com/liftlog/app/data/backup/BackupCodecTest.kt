@@ -1,6 +1,8 @@
 package com.liftlog.app.data.backup
 
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -74,7 +76,7 @@ class BackupCodecTest {
 
     @Test
     fun newerSchemaVersionIsRejected() {
-        val json = BackupCodec.encode(BackupFixtures.validFile().copy(schemaVersion = 3))
+        val json = BackupCodec.encode(BackupFixtures.validFile().copy(schemaVersion = 4))
         val error = expectFormatFailure(json)
         assertTrue(error.message!!.contains("newer", ignoreCase = true))
     }
@@ -84,6 +86,27 @@ class BackupCodecTest {
         val json = BackupCodec.encode(BackupFixtures.validFile().copy(schemaVersion = 1))
         val error = expectFormatFailure(json)
         assertTrue(error.message!!.contains("older", ignoreCase = true))
+    }
+
+    @Test
+    fun supportedSchemaVersionsAreAccepted() {
+        // The current schema version round-trips.
+        BackupCodec.decode(
+            BackupCodec.encode(BackupFixtures.validFile().copy(schemaVersion = 3)),
+        )
+        // So does the oldest supported version: a file without the additive v3 keys decodes
+        // them to their neutral defaults (null unit / false) instead of failing.
+        val v2Like = BackupCodec
+            .encode(BackupFixtures.validFile().copy(schemaVersion = 2))
+            .toString(Charsets.UTF_8)
+            .replace("\"weightUnit\":\"KG\",", "")
+            .replace("\"weightUnit\":null,", "")
+            .replace("\"noWeights\":false,", "")
+        val decoded = BackupCodec.decode(v2Like.toByteArray(Charsets.UTF_8))
+        assertEquals(2, decoded.schemaVersion)
+        assertNull(decoded.tables.setEntries.single().weightUnit)
+        assertNull(decoded.tables.bodyweightMeasurements.single().weightUnit)
+        assertEquals(false, decoded.tables.routineExercises.single().noWeights)
     }
 
     @Test

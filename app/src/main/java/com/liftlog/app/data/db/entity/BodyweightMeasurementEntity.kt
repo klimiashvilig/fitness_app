@@ -4,6 +4,7 @@ import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import com.liftlog.app.domain.model.WeightUnit
 
 /**
  * Room entity for the `bodyweight_measurements` table (ARCHITECTURE.md §5.2).
@@ -29,6 +30,13 @@ data class BodyweightMeasurementEntity(
 
     @ColumnInfo(name = "weight_kg")
     val weightKg: Double,
+
+    /**
+     * The unit the measurement was entered in — the canonical kilograms stay untouched.
+     * Null on legacy rows: they display in the global unit preference.
+     */
+    @ColumnInfo(name = "weight_unit")
+    val weightUnit: WeightUnit? = null,
 
     @ColumnInfo(name = "notes")
     val notes: String?,

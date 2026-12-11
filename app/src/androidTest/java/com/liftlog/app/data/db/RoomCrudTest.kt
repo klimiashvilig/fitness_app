@@ -116,8 +116,8 @@ class RoomCrudTest {
         routineRepository.replaceRoutineExercises(
             routine.routineId,
             listOf(
-                RoutineExercise("", routine.routineId, exercise.exerciseId, 1, 3, 6, 8, null, null, 90),
-                RoutineExercise("", routine.routineId, exercise.exerciseId, 2, 3, 8, 10, null, null, null),
+                RoutineExercise("", routine.routineId, exercise.exerciseId, 1, 3, false, 6, 8, null, null, 90),
+                RoutineExercise("", routine.routineId, exercise.exerciseId, 2, 3, false, 8, 10, null, null, null),
             ),
         )
         var slots = routineRepository.getRoutineExercises(routine.routineId)
@@ -128,7 +128,7 @@ class RoomCrudTest {
         // Replace keeps the transaction atomic (see RoomRelationshipsTest for rollback).
         routineRepository.replaceRoutineExercises(
             routine.routineId,
-            listOf(RoutineExercise("", routine.routineId, exercise.exerciseId, 1, 5, null, null, null, null, null)),
+            listOf(RoutineExercise("", routine.routineId, exercise.exerciseId, 1, 5, false, null, null, null, null, null)),
         )
         assertEquals(1, routineRepository.getRoutineExercises(routine.routineId).size)
 
@@ -200,13 +200,13 @@ class RoomCrudTest {
     @Test
     fun bodyweightCrudAndLatestOrdering() = runBlocking {
         val first = bodyweightRepository.saveMeasurement(
-            BodyweightMeasurement("", 1_000L, 82.5, "morning", 0L, 0L),
+            BodyweightMeasurement("", 1_000L, 82.5, null, "morning", 0L, 0L),
         )
         val second = bodyweightRepository.saveMeasurement(
-            BodyweightMeasurement("", 2_000L, 82.1, null, 0L, 0L),
+            BodyweightMeasurement("", 2_000L, 82.1, null, null, 0L, 0L),
         )
         val outOfOrder = bodyweightRepository.saveMeasurement(
-            BodyweightMeasurement("", 1_500L, 82.3, null, 0L, 0L),
+            BodyweightMeasurement("", 1_500L, 82.3, null, null, 0L, 0L),
         )
 
         // Newest measurement time first, regardless of insertion order (plan §8.3).

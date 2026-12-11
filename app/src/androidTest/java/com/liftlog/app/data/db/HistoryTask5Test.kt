@@ -147,7 +147,7 @@ class HistoryTask5Test {
         val exercise = saveExercise("Bench Press")
         val routine = routineRepository.createRoutineWithExercises(
             WorkoutRoutine("", "Push Day", null, 0L, 0L),
-            listOf(RoutineExercise("", "", exercise.exerciseId, 1, 2, 6, 8, null, null, null)),
+            listOf(RoutineExercise("", "", exercise.exerciseId, 1, 2, false, 6, 8, null, null, null)),
         )
         val routineSlotsBefore = routineRepository.getRoutineExercises(routine.routineId)
         val session = startCompletedFromRoutine(routine.routineId, startedAt = 10_000L, completedAt = 16_000L)
@@ -311,14 +311,14 @@ class HistoryTask5Test {
         val exercise = saveExercise("Delete Scope")
         val routine = routineRepository.createRoutineWithExercises(
             WorkoutRoutine("", "Shared Routine", null, 0L, 0L),
-            listOf(RoutineExercise("", "", exercise.exerciseId, 1, 1, null, null, null, null, null)),
+            listOf(RoutineExercise("", "", exercise.exerciseId, 1, 1, false, null, null, null, null, null)),
         )
         val routineSlotsBefore = routineRepository.getRoutineExercises(routine.routineId)
         val doomed = startCompletedFromRoutine(routine.routineId, startedAt = 1_000L, completedAt = 2_000L)
         val keeper = startCompletedFromRoutine(routine.routineId, startedAt = 3_000L, completedAt = 4_000L)
         val keeperSetsBefore = setsById(keeper.sessionId)
         val measurement = bodyweightRepository.saveMeasurement(
-            BodyweightMeasurement("", 5_000L, 80.0, null, 0L, 0L),
+            BodyweightMeasurement("", 5_000L, 80.0, null, null, 0L, 0L),
         )
 
         sessionRepository.deleteSession(doomed.sessionId)

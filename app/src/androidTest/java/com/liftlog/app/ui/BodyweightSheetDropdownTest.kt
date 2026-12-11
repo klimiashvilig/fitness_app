@@ -126,7 +126,7 @@ class BodyweightSheetDropdownTest {
         val originalInstant = requireNotNull(localDateTimeToUtcMillis("2025-11-20", "06:00"))
         val seeded = runBlocking {
             bodyweightRepository().saveMeasurement(
-                BodyweightMeasurement("", originalInstant, 80.0, "seed", 0L, 0L),
+                BodyweightMeasurement("", originalInstant, 80.0, null, "seed", 0L, 0L),
             )
         }
         composeRule.onNodeWithText("Progress").performClick()

@@ -54,7 +54,7 @@ class RoutineTask3Test {
         val exercise = saveExercise("Bench Press")
         val created = routineRepository.createRoutineWithExercises(
             WorkoutRoutine("", "Push Day", "Heavy pressing", 0L, 0L),
-            listOf(RoutineExercise("", "", exercise.exerciseId, 1, 3, 6, 8, null, null, 90)),
+            listOf(RoutineExercise("", "", exercise.exerciseId, 1, 3, false, 6, 8, null, null, 90)),
         )
         assertTrue(created.routineId.isNotBlank())
         assertEquals(1, routineRepository.getRoutines().size)
@@ -70,7 +70,7 @@ class RoutineTask3Test {
         // Atomic slot replacement through the editor-save primitive.
         routineRepository.saveRoutineWithExercises(
             renamed.copy(description = null),
-            listOf(RoutineExercise("", created.routineId, exercise.exerciseId, 1, 5, null, null, null, null, null)),
+            listOf(RoutineExercise("", created.routineId, exercise.exerciseId, 1, 5, false, null, null, null, null, null)),
         )
         val slots = routineRepository.getRoutineExercises(created.routineId)
         assertEquals(1, slots.size)
@@ -89,8 +89,8 @@ class RoutineTask3Test {
         val original = routineRepository.createRoutineWithExercises(
             WorkoutRoutine("", "Push Day", "desc", 0L, 0L),
             listOf(
-                RoutineExercise("", "", exerciseA.exerciseId, 1, 3, 6, 8, null, null, 90),
-                RoutineExercise("", "", exerciseB.exerciseId, 2, 5, 3, 5, null, null, null),
+                RoutineExercise("", "", exerciseA.exerciseId, 1, 3, false, 6, 8, null, null, 90),
+                RoutineExercise("", "", exerciseB.exerciseId, 2, 5, false, 3, 5, null, null, null),
             ),
         )
 
@@ -124,7 +124,7 @@ class RoutineTask3Test {
         // Independence: editing the copy never mutates the original.
         routineRepository.replaceRoutineExercises(
             copy.routineId,
-            listOf(RoutineExercise("", copy.routineId, exerciseA.exerciseId, 1, 1, null, null, null, null, null)),
+            listOf(RoutineExercise("", copy.routineId, exerciseA.exerciseId, 1, 1, false, null, null, null, null, null)),
         )
         assertEquals(2, routineRepository.getRoutineExercises(original.routineId).size)
         assertEquals(1, routineRepository.getRoutineExercises(copy.routineId).size)
@@ -146,9 +146,9 @@ class RoutineTask3Test {
         val routine = routineRepository.createRoutineWithExercises(
             WorkoutRoutine("", "R", null, 0L, 0L),
             listOf(
-                RoutineExercise("", "", exerciseA.exerciseId, 1, 3, null, null, null, null, null),
-                RoutineExercise("", "", exerciseB.exerciseId, 2, 3, null, null, null, null, null),
-                RoutineExercise("", "", exerciseC.exerciseId, 3, 3, null, null, null, null, null),
+                RoutineExercise("", "", exerciseA.exerciseId, 1, 3, false, null, null, null, null, null),
+                RoutineExercise("", "", exerciseB.exerciseId, 2, 3, false, null, null, null, null, null),
+                RoutineExercise("", "", exerciseC.exerciseId, 3, 3, false, null, null, null, null, null),
             ),
         )
 
@@ -171,7 +171,7 @@ class RoutineTask3Test {
         val exercise = saveExercise("Bench Press")
         val routine = routineRepository.createRoutineWithExercises(
             WorkoutRoutine("", "Persist Day", "notes", 0L, 0L),
-            listOf(RoutineExercise("", "", exercise.exerciseId, 1, 4, 6, 8, null, null, 120)),
+            listOf(RoutineExercise("", "", exercise.exerciseId, 1, 4, false, 6, 8, null, null, 120)),
         )
 
         database.close()
@@ -196,7 +196,7 @@ class RoutineTask3Test {
         val exercise = saveExercise("Bench Press")
         val routine = routineRepository.createRoutineWithExercises(
             WorkoutRoutine("", "R", null, 0L, 0L),
-            listOf(RoutineExercise("", "", exercise.exerciseId, 1, 3, 5, 8, null, null, 60)),
+            listOf(RoutineExercise("", "", exercise.exerciseId, 1, 3, false, 5, 8, null, null, 60)),
         )
         val before = routineRepository.getRoutineExercises(routine.routineId)
 
@@ -245,7 +245,7 @@ class RoutineTask3Test {
         val error = runCatching {
             routineRepository.createRoutineWithExercises(
                 WorkoutRoutine("", "Ghost", null, 0L, 0L),
-                listOf(RoutineExercise("", "", "no-such-exercise-id", 1, 3, null, null, null, null, null)),
+                listOf(RoutineExercise("", "", "no-such-exercise-id", 1, 3, false, null, null, null, null, null)),
             )
         }.exceptionOrNull()
         assertNotNull(error)

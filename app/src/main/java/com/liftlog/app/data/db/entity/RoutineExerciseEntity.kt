@@ -52,6 +52,10 @@ data class RoutineExerciseEntity(
     @ColumnInfo(name = "target_sets")
     val targetSets: Int,
 
+    /** Per-slot "No weights" override for exercises whose base load mode allows load. */
+    @ColumnInfo(name = "no_weights", defaultValue = "0")
+    val noWeights: Boolean = false,
+
     @ColumnInfo(name = "default_rep_min")
     val defaultRepMin: Int?,
 

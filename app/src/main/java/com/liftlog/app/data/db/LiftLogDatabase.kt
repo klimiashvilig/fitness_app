@@ -69,6 +69,9 @@ abstract class LiftLogDatabase : RoomDatabase() {
          *
          * Version 2 (Task 7, plan §24A.4 / ARCHITECTURE.md §20.3): the additive timed-exercise
          * migration — 12 `ALTER TABLE` columns + 5 backfill `UPDATE`s. Never destructive.
+         * Version 3: the entry-unit and no-weights migration — 3 additive `ALTER TABLE`
+         * columns (`set_entries.weight_unit`, `bodyweight_measurements.weight_unit` TEXT NULL;
+         * `routine_exercises.no_weights` INTEGER NOT NULL DEFAULT 0). Never destructive.
          *
          * Predefined-exercise seeding (§5.4/§5.5; catalog frozen in Task 3) deliberately
          * does NOT bump this version: seeding is an idempotent `INSERT OR IGNORE` path
@@ -76,7 +79,26 @@ abstract class LiftLogDatabase : RoomDatabase() {
          * [SeedExercises.catalog] with fixed UUIDs), which also populates an already-created
          * version-1 database. See [SeedExercises] for the full seeding lifecycle.
          */
-        const val CURRENT_VERSION = 2
+        const val CURRENT_VERSION = 3
+
+        /**
+         * The additive v2 → v3 migration: one nullable TEXT column per weight-carrying table
+         * (the unit each entry was entered in — never a conversion of the canonical kilograms)
+         * and one defaulted flag per routine slot. Pre-existing rows keep NULL / 0; nothing is
+         * rewritten or reinterpreted.
+         */
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE set_entries ADD COLUMN weight_unit TEXT")
+                db.execSQL(
+                    "ALTER TABLE bodyweight_measurements ADD COLUMN weight_unit TEXT",
+                )
+                db.execSQL(
+                    "ALTER TABLE routine_exercises ADD COLUMN " +
+                        "no_weights INTEGER NOT NULL DEFAULT 0",
+                )
+            }
+        }
 
         /**
          * The approved additive v1 → v2 migration (plan §24A.4 / ARCHITECTURE.md §20.3):

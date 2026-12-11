@@ -359,7 +359,7 @@ class Task4CorrectiveUiTest {
         liftLogAppUnderTest().container.routineRepository.createRoutineWithExercises(
             WorkoutRoutine("", name, null, 0L, 0L),
             slots.mapIndexed { index, (exerciseId, sets, range) ->
-                RoutineExercise("", "", exerciseId, index + 1, sets, range.first, range.second, null, null, null)
+                RoutineExercise("", "", exerciseId, index + 1, sets, false, range.first, range.second, null, null, null)
             },
         )
     }

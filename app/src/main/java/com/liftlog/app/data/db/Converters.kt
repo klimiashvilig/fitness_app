@@ -6,6 +6,7 @@ import com.liftlog.app.domain.model.ExerciseType
 import com.liftlog.app.domain.model.LoadMode
 import com.liftlog.app.domain.model.MeasurementMode
 import com.liftlog.app.domain.model.WeightConvention
+import com.liftlog.app.domain.model.WeightUnit
 
 /**
  * Room type converters for the domain enums (ARCHITECTURE.md §5.1): enums are stored as
@@ -46,4 +47,10 @@ class LiftLogConverters {
 
     @TypeConverter
     fun toExerciseCategory(value: String): ExerciseCategory = ExerciseCategory.valueOf(value)
+
+    @TypeConverter
+    fun fromWeightUnit(value: WeightUnit): String = value.name
+
+    @TypeConverter
+    fun toWeightUnit(value: String): WeightUnit = WeightUnit.valueOf(value)
 }

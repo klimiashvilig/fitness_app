@@ -93,6 +93,14 @@ object BackupValidator {
                     "Bodyweight measurement ${row.measurementId} has a negative weight.",
                 )
             }
+            row.weightUnit?.let {
+                parseEnum<WeightUnit>("bodyweight_measurements.${row.measurementId}.weight_unit", it)
+            }
+        }
+        file.tables.setEntries.forEach { row ->
+            row.weightUnit?.let {
+                parseEnum<WeightUnit>("set_entries.${row.setId}.weight_unit", it)
+            }
         }
 
         val unfinished = file.tables.workoutSessions.count { it.completedAt == null }

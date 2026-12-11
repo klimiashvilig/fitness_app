@@ -50,15 +50,18 @@ data class SessionExercise(
  * A single logged set — the atomic record of a workout (plan §7.2, ARCHITECTURE.md §5.2).
  *
  * [targetRepMin]/[targetRepMax] are COPIED from the resolved effective range at creation
- * time and are never inferred later from [actualReps] (ARCHITECTURE.md §5.2/§8.1).
- * [weightKg] is stored in the canonical unit (kilograms, unrounded — ARCHITECTURE.md §5.1);
- * unit conversion happens only at UI boundaries in later tasks.
+ * time and are never inferred later from [actualReps]. [weightKg] is stored in the canonical
+ * unit (kilograms, unrounded); [weightUnit] records the unit the number was entered in — a
+ * declaration, never a conversion of the stored kilograms. Legacy rows have a null
+ * [weightUnit] and display in the global unit preference.
  */
 data class SetEntry(
     val setId: String,
     val sessionExerciseId: String,
     val setNumber: Int,
     val weightKg: Double?,
+    /** The unit the weight was entered in; null on legacy rows (display: global preference). */
+    val weightUnit: WeightUnit? = null,
     val actualReps: Int?,
     val targetRepMin: Int?,
     val targetRepMax: Int?,

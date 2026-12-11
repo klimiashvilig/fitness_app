@@ -50,11 +50,13 @@ class SchemaMigrationTest {
         // The migration runs and the result validates against the committed 2.json.
         helper.runMigrationsAndValidate(DB_NAME, 2, true, LiftLogDatabase.MIGRATION_1_2)
 
+        // Reopening the (still version-2) file through the production schema requires the
+        // registered migration chain to carry it to the current version.
         val migrated = androidx.room.Room.databaseBuilder(
             InstrumentationRegistry.getInstrumentation().targetContext,
             LiftLogDatabase::class.java,
             DB_NAME,
-        ).build()
+        ).addMigrations(LiftLogDatabase.MIGRATION_1_2, LiftLogDatabase.MIGRATION_2_3).build()
         val raw = migrated.openHelper.writableDatabase
         raw.use { database ->
             // ---- Exercise-level backfills (§24A.3 mapping table) ----
@@ -187,6 +189,139 @@ class SchemaMigrationTest {
                         "OR default_duration_max_seconds IS NOT NULL",
                 ),
             )
+        }
+    }
+
+    // ---- v2 → v3 migration (entry units + no-weights flag) ----
+
+    @Test
+    fun migratesV2ToV3PreservingEverythingAndDefaultingNewColumns() {
+        val helper = helper()
+        val db = helper.createDatabase(V3_DB_NAME, 2)
+        seedV2Data(db)
+        db.close()
+
+        // The full v1 → v2 → v3 chain runs; the result validates against the committed 3.json.
+        helper.runMigrationsAndValidate(
+            V3_DB_NAME,
+            3,
+            true,
+            LiftLogDatabase.MIGRATION_1_2,
+            LiftLogDatabase.MIGRATION_2_3,
+        )
+
+        val migrated = androidx.room.Room.databaseBuilder(
+            InstrumentationRegistry.getInstrumentation().targetContext,
+            LiftLogDatabase::class.java,
+            V3_DB_NAME,
+        ).build()
+        val raw = migrated.openHelper.writableDatabase
+        raw.use { database ->
+            // Every stored value survives byte-identical.
+            raw.query(
+                "SELECT set_number, weight_kg, actual_reps, target_rep_min, target_rep_max, " +
+                    "is_warmup, is_completed, rir, created_at, updated_at, " +
+                    "actual_duration_seconds FROM set_entries WHERE set_id = ?",
+                arrayOf<Any?>("set-a"),
+            ).use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals(70.25, cursor.getDouble(1), 0.0)
+                assertEquals(6, cursor.getInt(2))
+                assertEquals(1, cursor.getInt(5)) // warm-up flag untouched
+                assertEquals(1, cursor.getInt(6)) // completion untouched
+                assertEquals(LEGACY_TS, cursor.getLong(8))
+                assertEquals(LEGACY_TS + 5, cursor.getLong(9))
+                assertEquals(90, cursor.getInt(10)) // duration untouched
+            }
+            // The new columns exist and default exactly as specified: NULL units on every
+            // pre-existing row, 0 for the routine-slot flag — nothing was backfilled or guessed.
+            assertEquals(
+                0,
+                count(
+                    database,
+                    "set_entries WHERE weight_unit IS NOT NULL",
+                ),
+            )
+            assertEquals(
+                0,
+                count(
+                    database,
+                    "bodyweight_measurements WHERE weight_unit IS NOT NULL",
+                ),
+            )
+            assertEquals(
+                0,
+                count(
+                    database,
+                    "routine_exercises WHERE no_weights <> 0",
+                ),
+            )
+            // Identity and timestamps untouched everywhere.
+            raw.query(
+                "SELECT session_name, completed_at FROM workout_sessions WHERE session_id = ?",
+                arrayOf<Any?>("session-a"),
+            ).use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("V2 session", cursor.getString(0))
+                assertEquals(LEGACY_TS + 99, cursor.getLong(1))
+            }
+        }
+    }
+
+    /** Seeds a minimal but complete v2 database (raw SQL against the committed 2.json). */
+    private fun seedV2Data(db: SupportSQLiteDatabase) {
+        db.beginTransaction()
+        try {
+            db.execSQL(
+                "INSERT INTO exercises (exercise_id, name, category, equipment, exercise_type, " +
+                    "weight_convention, default_rep_min, default_rep_max, measurement_mode, " +
+                    "load_mode, default_duration_min_seconds, default_duration_max_seconds, " +
+                    "is_custom, is_archived, created_at, updated_at) " +
+                    "VALUES ('ex-a', 'Bench Press', 'CHEST', 'Barbell', 'WEIGHTED', " +
+                    "'COMBINED_TOTAL', 4, 6, 'REPS', 'EXTERNAL_WEIGHT', NULL, NULL, 0, 0, ?, ?)",
+                arrayOf<Any?>(LEGACY_TS, LEGACY_TS),
+            )
+            db.execSQL(
+                "INSERT INTO workout_routines (routine_id, name, description, created_at, " +
+                    "updated_at) VALUES ('routine-a', 'Push day', NULL, ?, ?)",
+                arrayOf<Any?>(LEGACY_TS, LEGACY_TS),
+            )
+            db.execSQL(
+                "INSERT INTO routine_exercises (routine_exercise_id, routine_id, exercise_id, " +
+                    "exercise_order, target_sets, default_rep_min, default_rep_max, " +
+                    "default_duration_min_seconds, default_duration_max_seconds, " +
+                    "default_rest_seconds) VALUES ('slot-a', 'routine-a', 'ex-a', 1, 3, 4, 6, " +
+                    "NULL, NULL, 90)",
+            )
+            db.execSQL(
+                "INSERT INTO workout_sessions (session_id, routine_id, routine_name_snapshot, " +
+                    "session_name, started_at, completed_at, notes, created_at, updated_at) " +
+                    "VALUES ('session-a', 'routine-a', 'Push day', 'V2 session', ?, ?, NULL, " +
+                    "?, ?)",
+                arrayOf<Any?>(LEGACY_TS, LEGACY_TS + 99, LEGACY_TS, LEGACY_TS + 99),
+            )
+            db.execSQL(
+                "INSERT INTO session_exercises (session_exercise_id, session_id, exercise_id, " +
+                    "exercise_order, notes, measurement_mode, load_mode, weight_convention) " +
+                    "VALUES ('se-a', 'session-a', 'ex-a', 1, NULL, 'REPS', " +
+                    "'EXTERNAL_WEIGHT', 'COMBINED_TOTAL')",
+            )
+            db.execSQL(
+                "INSERT INTO set_entries (set_id, session_exercise_id, set_number, weight_kg, " +
+                    "actual_reps, target_rep_min, target_rep_max, actual_duration_seconds, " +
+                    "target_duration_min_seconds, target_duration_max_seconds, is_warmup, " +
+                    "is_completed, rir, created_at, updated_at) " +
+                    "VALUES ('set-a', 'se-a', 1, 70.25, 6, 4, 6, 90, NULL, NULL, 1, 1, 2, ?, ?)",
+                arrayOf<Any?>(LEGACY_TS, LEGACY_TS + 5),
+            )
+            db.execSQL(
+                "INSERT INTO bodyweight_measurements (measurement_id, measured_at, weight_kg, " +
+                    "notes, created_at, updated_at) VALUES ('bw-a', ?, 82.5, NULL, ?, ?)",
+                arrayOf<Any?>(LEGACY_TS, LEGACY_TS, LEGACY_TS),
+            )
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
         }
     }
 
@@ -381,6 +516,7 @@ class SchemaMigrationTest {
 
     private companion object {
         const val DB_NAME = "liftlog-migration-test.db"
+        const val V3_DB_NAME = "liftlog-migration-v3-test.db"
         const val BAD_DB_NAME = "liftlog-migration-bad.db"
         const val LEGACY_TS = 1_796_000_000_000L
 

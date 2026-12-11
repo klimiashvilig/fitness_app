@@ -78,7 +78,7 @@ class Task7WorkoutTest {
             WorkoutRoutine("", "Rehab Day", null, 0L, 0L),
             listOf(
                 RoutineExercise(
-                    "", "", spanishSquat.exerciseId, 1, 3,
+                    "", "", spanishSquat.exerciseId, 1, 3, false,
                     null, null, null, null, null,
                 ),
             ),
@@ -124,7 +124,7 @@ class Task7WorkoutTest {
         val routine2 = routineRepository.createRoutineWithExercises(
             WorkoutRoutine("", "Slot Day", null, 0L, 0L),
             listOf(
-                RoutineExercise("", "", slotOverride.exerciseId, 1, 1, null, null, 25, 35, null),
+                RoutineExercise("", "", slotOverride.exerciseId, 1, 1, false, null, null, 25, 35, null),
             ),
         )
         val session2 = sessionRepository.startWorkoutFromRoutine(routine2.routineId, System.currentTimeMillis())
@@ -149,7 +149,7 @@ class Task7WorkoutTest {
         )
         val routine = routineRepository.createRoutineWithExercises(
             WorkoutRoutine("", "Mixed Day", null, 0L, 0L),
-            listOf(RoutineExercise("", "", mixed.exerciseId, 1, 1, null, null, null, null, null)),
+            listOf(RoutineExercise("", "", mixed.exerciseId, 1, 1, false, null, null, null, null, null)),
         )
         val session = sessionRepository.startWorkoutFromRoutine(routine.routineId, System.currentTimeMillis())
         val set = sessionRepository.getSets(

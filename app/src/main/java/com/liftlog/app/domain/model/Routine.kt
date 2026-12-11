@@ -25,6 +25,12 @@ data class RoutineExercise(
     val exerciseId: String,
     val exerciseOrder: Int,
     val targetSets: Int,
+    /**
+     * Per-slot "No weights" override: a started workout snapshots the exercise's load mode
+     * through [effectiveLoadMode], so a no-weights slot starts with no weight fields even
+     * though the exercise's base load mode allows external load.
+     */
+    val noWeights: Boolean = false,
     val defaultRepMin: Int?,
     val defaultRepMax: Int?,
     /** Routine-slot target duration defaults (seconds; Task 7, plan §24A.3). */

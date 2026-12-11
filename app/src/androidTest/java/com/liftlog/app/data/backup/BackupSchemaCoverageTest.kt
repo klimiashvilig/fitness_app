@@ -17,7 +17,7 @@ import org.junit.runner.RunWith
 
 /**
  * Schema-coverage contract for the backup format: every column of every table in the bundled
- * Room schema `2.json` must be represented in the backup DTO (column `default_rep_min` ↔ DTO
+ * Room schema `3.json` must be represented in the backup DTO (column `default_rep_min` ↔ DTO
  * property `defaultRepMin`), in BOTH directions — a column missing from a DTO, or a DTO
  * property with no column, fails this test. Adding a column to the schema without extending
  * the DTOs and mappers breaks the build's test suite here (BACKUP.md — lossless mapping).
@@ -31,11 +31,11 @@ class BackupSchemaCoverageTest {
         // the schema must be read through the instrumentation context, not the app's context.
         val context = InstrumentationRegistry.getInstrumentation().context
         val schema = context.assets
-            .open("com.liftlog.app.data.db.LiftLogDatabase/2.json")
+            .open("com.liftlog.app.data.db.LiftLogDatabase/3.json")
             .bufferedReader()
             .use { it.readText() }
         val database = JSONObject(schema).getJSONObject("database")
-        assertEquals(2, database.getInt("version"))
+        assertEquals(3, database.getInt("version"))
 
         val entities = database.getJSONArray("entities")
         for (i in 0 until entities.length()) {

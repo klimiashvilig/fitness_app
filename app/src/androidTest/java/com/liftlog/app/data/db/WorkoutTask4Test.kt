@@ -68,8 +68,8 @@ class WorkoutTask4Test {
         val routine = routineRepository.createRoutineWithExercises(
             WorkoutRoutine("", "Push Day", null, 0L, 0L),
             listOf(
-                RoutineExercise("", "", bench.exerciseId, 1, 3, 6, 8, null, null, 90),
-                RoutineExercise("", "", squat.exerciseId, 2, 2, null, null, null, null, null),
+                RoutineExercise("", "", bench.exerciseId, 1, 3, false, 6, 8, null, null, 90),
+                RoutineExercise("", "", squat.exerciseId, 2, 2, false, null, null, null, null, null),
             ),
         )
         val routineSlotsBefore = routineRepository.getRoutineExercises(routine.routineId)
@@ -459,7 +459,7 @@ class WorkoutTask4Test {
         val exercise = saveExercise("Bench Press")
         val routine = routineRepository.createRoutineWithExercises(
             WorkoutRoutine("", "Push Day", null, 0L, 0L),
-            listOf(RoutineExercise("", "", exercise.exerciseId, 1, 3, 6, 8, null, null, null)),
+            listOf(RoutineExercise("", "", exercise.exerciseId, 1, 3, false, 6, 8, null, null, null)),
         )
         val session = sessionRepository.startWorkoutFromRoutine(routine.routineId, 1_000L)
         val sessionExercise = sessionRepository.getSessionExercises(session.sessionId).single()
@@ -473,7 +473,7 @@ class WorkoutTask4Test {
         routineRepository.saveRoutine(routine.copy(name = "Push Day v2"))
         routineRepository.replaceRoutineExercises(
             routine.routineId,
-            listOf(RoutineExercise("", routine.routineId, exercise.exerciseId, 1, 5, 1, 2, null, null, null)),
+            listOf(RoutineExercise("", routine.routineId, exercise.exerciseId, 1, 5, false, 1, 2, null, null, null)),
         )
         routineRepository.deleteRoutine(routine.routineId)
 
@@ -606,7 +606,7 @@ class WorkoutTask4Test {
         max: Int?,
     ): WorkoutRoutine = routineRepository.createRoutineWithExercises(
         WorkoutRoutine("", "Routine for $exerciseId", null, 0L, 0L),
-        listOf(RoutineExercise("", "", exerciseId, 1, targetSets, min, max, null, null, null)),
+        listOf(RoutineExercise("", "", exerciseId, 1, targetSets, false, min, max, null, null, null)),
     )
 
     /** Logs one completed set in a started session and optionally finishes that session. */
