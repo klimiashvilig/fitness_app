@@ -9,6 +9,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.liftlog.app.AppContainer
 import com.liftlog.app.MainActivity
@@ -166,7 +167,8 @@ class Task6UiTest {
         // The window keeps ALL data reachable: the old series' legend chip stays tappable.
         composeRule.onNodeWithText("8–10 reps").assertExists()
         // One step back brings the 40-day-old session into the window: 100 ± 5 → 95–105 kg.
-        composeRule.scrollUntilVisible("chart_window_back", "exercise_progress_list")
+        composeRule.onNodeWithTag("exercise_progress_list")
+            .performScrollToNode(hasTestTag("chart_window_back"))
         composeRule.onNodeWithTag("chart_window_back").performClick()
         composeRule.awaitCondition {
             val stepped = composeRule.onNodeWithTag("chart_range_summary")
@@ -205,8 +207,14 @@ class Task6UiTest {
         }
         // Hide the ONLY-remaining visible path: hiding BOTH series shows the honest
         // all-hidden state (the legend stays visible so the series can be brought back).
-        composeRule.onNodeWithTag("legend_chip_RepRangeBucket(targetRepMin=4, targetRepMax=6)")
-            .performClick()
+        // The legend sits below the chart — scroll each chip into view before tapping it
+        // (a tap outside the viewport silently misses on the small emulator screen).
+        val chip46 = "legend_chip_RepRangeBucket(targetRepMin=4, targetRepMax=6)"
+        composeRule.onNodeWithTag("exercise_progress_list")
+            .performScrollToNode(hasTestTag(chip46))
+        composeRule.onNodeWithTag(chip46).performClick()
+        composeRule.onNodeWithTag("exercise_progress_list")
+            .performScrollToNode(hasTestTag(chipTag))
         composeRule.onNodeWithTag(chipTag).performClick()
         composeRule.awaitCondition {
             composeRule.onAllNodesWithText(
@@ -216,6 +224,8 @@ class Task6UiTest {
         // The legend chips remain present while everything is hidden.
         composeRule.onNodeWithTag(chipTag).assertExists()
         // Bringing one back re-renders the chart.
+        composeRule.onNodeWithTag("exercise_progress_list")
+            .performScrollToNode(hasTestTag(chipTag))
         composeRule.onNodeWithTag(chipTag).performClick()
         composeRule.awaitCondition {
             composeRule.onAllNodes(hasTestTag("liftlog_chart")).fetchSemanticsNodes().isNotEmpty() &&
