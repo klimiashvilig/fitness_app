@@ -54,6 +54,11 @@ failure rejects the file with a typed `BackupValidationException`:
    sets; weight under a no-load snapshot) are **accepted verbatim**.
 5. At most ONE unfinished session (`completed_at == null`).
 6. All seven table keys must be present; every array may be empty.
+7. Portable preferences must parse to the app's stored types: `weight_unit` is one of
+   `KG`/`LB`, `appearance` one of `SYSTEM`/`LIGHT`/`DARK`, `visual_style` one of
+   `MODERN`/`RETRO`. A missing (or null) preference key is accepted — the app default
+   applies after restore — so a hand-edited file can never write arbitrary strings into
+   DataStore.
 
 Validation never touches the database.
 
@@ -86,7 +91,9 @@ Validation never touches the database.
    `workout_routines`, `routine_exercises`, `workout_sessions`, `session_exercises`,
    `set_entries`, `bodyweight_measurements`).
 7. Any exception inside the transaction → Room rolls back → typed
-   `RestoreFailedException`. Live data is unchanged afterwards.
+   `RestoreFailedException`. Live data is unchanged afterwards. Coroutine **cancellation**
+   inside the transaction also rolls back, but propagates as cancellation — it is NOT
+   wrapped into `RestoreFailedException` and the job ends cancelled.
 8. After the database commit, the portable preferences are applied in ONE DataStore edit.
    If that fails, the result reports **"data restored, settings could not be applied"**;
    the database is NOT rolled back.
@@ -101,9 +108,21 @@ payload's `exercises` table is the whole truth after restore.
 Restore is all-or-nothing inside one Room transaction; any failure leaves the live dataset
 unchanged. The 32 MiB check bounds the INPUT FILE only; it is not a guarantee about free
 space for SQLite journal/WAL growth. A storage failure during the restore transaction rolls
-back like any other failure. **Real disk-full (ENOSPC) behavior is covered only by Room's
-transaction rollback and is not separately tested**; the atomicity test simulates a write
-failure mid-transaction via an injectable hook, which is not the same as real ENOSPC.
+back like any other failure.
+
+Automated rollback coverage is a **SIMULATED write failure** via a staged fault-injection
+hook inside the transaction (`RestoreAtomicityTest`, instrumentation): the restore of a
+valid, deliberately DIFFERENT backup is made to fail at each stage in turn — `after_deletes`,
+`after_insert:exercises`, `after_insert:set_entries`, and
+`after_insert:bodyweight_measurements` (the last insert, just before commit) — and for every
+stage the test asserts `RestoreFailedException`, that all seven tables equal the pre-restore
+snapshot row for row, and that the DataStore preferences were not touched. A control run
+with no injected failure proves the restore really replaces the data, so the rollback
+assertions cannot pass vacuously. A second test cancels the restore job from the hook
+mid-transaction and asserts the transaction rolled back, the job ends cancelled, and the
+cancellation is not wrapped. **Real disk-full (ENOSPC) behavior is covered only by Room's
+transaction rollback and is not separately tested**; the staged hook is not the same as real
+ENOSPC.
 
 ## Unencrypted-file warning and threat note
 
@@ -124,15 +143,33 @@ When the Keystore key is lost or the database file is unreadable, the app throws
 
 This is a documented manual procedure — **manual, not covered by automated tests**.
 
-## Manual verification checklist (for the owner)
+## Automated verification results
 
-Each item NOT RUN until actually performed:
+Performed 2026-12-10 on two headless ARM64 emulators (Android Studio AVDs backed by the
+Homebrew command-line-tools SDK): `liftlog_api24` (API 24, serial `emulator-5556`) and
+`liftlog_api31` (API 31, serial `emulator-5554`).
 
-- [ ] NOT RUN — Export a backup with non-empty data (history, bodyweight, a routine, lb
-      weight unit); confirm the file is readable JSON on disk.
-- [ ] NOT RUN — Uninstall the app, reinstall it, restore from that file.
-- [ ] NOT RUN — Confirm workout history, charts/records, bodyweight measurements, routines,
-      and the pounds weight-unit preference are all present after restore.
-- [ ] NOT RUN — Confirm "Last backup:" shows the export date after an export.
-- [ ] NOT RUN — Restore refusal while a workout is active; clear app data → relaunch →
-      restore recovery path above.
+- **JVM unit tests** (`:app:testDebugUnitTest`): 193/193 pass (was 186; +5 validator
+  preference tests, +2 stream-helper tests).
+- **Instrumentation suite** (`:app:connectedDebugAndroidTest`): 212/212 pass on the API 24
+  emulator AND 212/212 on the API 31 emulator (201 pre-existing tests + 11 backup tests:
+  `BackupRoundTripTest`, `BackupSchemaCoverageTest`, `ExportVerificationTest`,
+  `RestoreAtomicityTest`, `RestoreRejectsActiveWorkoutTest`, `SettingsBackupUiTest`).
+- **Flaky check**: the six backup test classes (11 tests) were re-run 3× on the API 24
+  emulator; every run 11/11 — no non-determinism observed.
+- **Production-wiring smoke**: debug APK installed and `MainActivity` launched on both
+  emulators; no `FATAL EXCEPTION` in logcat after launch.
+- **Lint** (`:app:lintDebug`): 0 errors, 2 warnings (both pre-existing dependency-version
+  notes).
+
+## Owner manual verification on a real phone
+
+Each item below is NOT RUN — it requires a real phone and the owner's hands:
+
+- [ ] Install the debug build; log a workout; add a bodyweight entry; change weight unit to lb.
+- [ ] Settings → Export backup → save to Downloads. Confirm "Last backup" updates.
+- [ ] Copy the .json OFF the phone (cloud drive or computer). The file is unencrypted.
+- [ ] Uninstall the app, reinstall, Settings → Restore from backup → pick the file.
+- [ ] Check: History, Progress charts, bodyweight chart, routines, weight unit, appearance.
+- [ ] Confirm restore is refused while a workout is in progress.
+- [ ] NOT RUN — Recovery path above: clear app data → relaunch → restore from the file.
