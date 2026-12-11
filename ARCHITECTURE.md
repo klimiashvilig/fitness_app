@@ -104,6 +104,18 @@ High level (details in `SessionRepository` and `ActiveWorkoutViewModel`):
 - **Finish** stamps `completed_at`; **discard** deletes the session rows (CASCADE). Nothing
   is ever abandoned or auto-deleted silently.
 
+## Input conventions
+
+- Weight and duration are **typed** fields; reps are **chosen from a dropdown** (0–100 plus
+  any stored value outside that range, and a "—" choice that clears the value).
+- A compact **kg/lb selector sits inside every weight field** (workout sets, bodyweight
+  sheet). It writes the SAME app-wide preference Settings uses — there is no per-entry unit.
+- Switching a unit never reinterprets typed digits: every weight field re-renders from the
+  exact canonical kilogram value (a valid uncommitted edit rides through its exact canonical
+  kg). The bodyweight sheet instead CONVERTS its typed text when the unit flips.
+- The bodyweight date is three **year/month/day dropdowns** (day clamps when the month
+  shrinks, e.g. Mar 31 → Feb 28/29); the time stays a typed `HH:mm` field.
+
 ## Analytics
 
 All computed in `domain/analytics/` from completed-session set rows; nothing is persisted:
@@ -140,15 +152,16 @@ it is refused while a workout is in progress.
   (`LiftLogApp.replaceContainerForTesting`) backed by `TestDatabaseHarness`, so production
   data and key material are never touched. Most ViewModel logic is verified on-device because
   ViewModels reach dependencies through the Application container rather than constructors.
-- Last verified run (per BACKUP.md, 2026-12-10): **193/193 JVM unit tests**;
-  **212/212 instrumentation tests** on both an API 24 and an API 31 emulator;
+- Last verified run (last verified 2026-12-10): **206/206 JVM unit tests**;
+  **204/204 instrumentation tests** on both an API 24 and an API 31 emulator;
   lint clean (0 errors). These counts move as tests are added — treat them as "last verified",
   not current truth.
 
 ## Known limitations and technical debt
 
-- `ActiveWorkoutViewModel` is 1805 lines and `ActiveWorkoutScreen` is 1291 lines — by far
+- `ActiveWorkoutViewModel` is 1602 lines and `ActiveWorkoutScreen` is 1237 lines — by far
   the largest files; candidate for splitting.
+- Units are not stored per entry — display always follows the global unit preference.
 - ViewModels use `(application as LiftLogApp).container` instead of constructor injection,
   which is why most ViewModel behavior can only be tested on-device.
 - Source comments still cite section numbers from the archived architecture document

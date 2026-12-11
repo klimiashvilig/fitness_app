@@ -10,8 +10,9 @@ data leaves the device is an explicit JSON backup export you choose to save.
   target rep-range or duration ranges.
 - **Workouts** — start a session from a routine or repeat a previous session; one active
   session at a time.
-- **Set entry** — log weight, reps, RIR, and duration per set, with warm-up flags; the active
-  workout autosaves as you type.
+- **Set entry** — log weight, reps, RIR, and duration per set, with warm-up flags: weight
+  and duration are typed (weight has a kg/lb selector right in the field), reps are chosen
+  from a dropdown; the active workout autosaves as you type.
 - **History** — browse completed sessions and edit a finished session (sets, targets, notes).
 - **Exercise library** — 53 predefined exercises (seeded at first launch, never overwritten),
   custom exercises, and archive-only removal (exercises are never deleted, so history stays
@@ -19,9 +20,10 @@ data leaves the device is an explicit JSON backup export you choose to save.
 - **Progress charts** — weight-over-time and duration-over-time charts per exercise, grouped
   by exact target rep range, plus all-time records and Epley-estimated 1RM (always labelled as
   an estimate), and a bodyweight chart.
-- **Bodyweight tracking** — log bodyweight measurements over time.
-- **kg / lb** — weights are always stored in kilograms; the display unit (kg or lb) is a
-  setting converted at the UI boundary.
+- **Bodyweight tracking** — log bodyweight measurements over time; the date is chosen from
+  year/month/day dropdowns and the weight field carries the same in-field kg/lb selector.
+- **kg / lb** — weights are always stored in kilograms; the display unit (kg or lb) is one
+  app-wide setting that can be switched right at any weight input — it applies everywhere.
 - **Themes** — light / dark / system appearance, plus Modern and Retro visual styles.
 - **Backup / restore** — export everything to a plain JSON file and restore it on this or
   another device. See [BACKUP.md](BACKUP.md) — it is the source of truth for this feature.
