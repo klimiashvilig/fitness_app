@@ -1,0 +1,105 @@
+# LiftLog
+
+LiftLog is a local-first Android workout tracker: a personal project with no network access,
+no accounts, and no sync. All data lives in an encrypted on-device database, and the only way
+data leaves the device is an explicit JSON backup export you choose to save.
+
+## Features
+
+- **Routines** — create and edit workout routines: ordered exercises with target sets and
+  target rep-range or duration ranges.
+- **Workouts** — start a session from a routine or repeat a previous session; one active
+  session at a time.
+- **Set entry** — log weight, reps, RIR, and duration per set, with warm-up flags; the active
+  workout autosaves as you type.
+- **History** — browse completed sessions and edit a finished session (sets, targets, notes).
+- **Exercise library** — 53 predefined exercises (seeded at first launch, never overwritten),
+  custom exercises, and archive-only removal (exercises are never deleted, so history stays
+  intact).
+- **Progress charts** — weight-over-time and duration-over-time charts per exercise, grouped
+  by exact target rep range, plus all-time records and Epley-estimated 1RM (always labelled as
+  an estimate), and a bodyweight chart.
+- **Bodyweight tracking** — log bodyweight measurements over time.
+- **kg / lb** — weights are always stored in kilograms; the display unit (kg or lb) is a
+  setting converted at the UI boundary.
+- **Themes** — light / dark / system appearance, plus Modern and Retro visual styles.
+- **Backup / restore** — export everything to a plain JSON file and restore it on this or
+  another device. See [BACKUP.md](BACKUP.md) — it is the source of truth for this feature.
+
+## Not implemented yet
+
+- Rest timer (routines store a rest-seconds value, but nothing counts it down).
+- Volume-per-session analytics.
+- App lock / biometrics (a placeholder row exists in Settings).
+- CSV export, encrypted backups, merge restore, scheduled/automatic backups, cloud sync.
+
+## Tech stack
+
+Versions read from `gradle/libs.versions.toml` and `app/build.gradle.kts`:
+
+- Kotlin 2.5.0, Android Gradle Plugin 9.5.3 (KSP 2.3.15 for Room).
+- Jetpack Compose (BOM 2026.12.00), navigation-compose 2.10.2, Material 3.
+- Vico 3.4.0 for charts.
+- Room 2.8.5 over SQLCipher (`net.zetetic:sqlcipher-android` 4.21.0, AndroidX SQLite 2.7.0).
+- DataStore Preferences 1.3.0, kotlinx.serialization 1.13.0, coroutines 1.11.0.
+- minSdk 24, targetSdk 37, compileSdk 37 (minor 2). Java source/target compatibility 17
+  (`jvmToolchain(17)`).
+
+## Build, run, and test
+
+```
+./gradlew :app:assembleDebug          # debug APK
+./gradlew :app:testDebugUnitTest      # JVM unit tests
+./gradlew :app:lintDebug              # lint
+./gradlew :app:connectedDebugAndroidTest   # instrumentation tests (device/emulator needed)
+```
+
+Setup notes (observed on the machine where this project is developed; other machines may differ):
+
+- `gradle/gradle-daemon-jvm.properties` pins the Gradle daemon to a **Java 25** toolchain
+  (`toolchainVersion=25`); a JDK 25 is needed to run Gradle (Android Studio's bundled JBR works).
+- The Android SDK location comes from `local.properties` (`sdk.dir`). On this machine it points
+  at `/opt/homebrew/share/android-commandlinetools`, while `~/Library/Android/sdk` has no system
+  images — emulators need `ANDROID_SDK_ROOT` set to the Homebrew SDK path accordingly.
+
+## Data and privacy
+
+The database is SQLCipher-encrypted with a device-bound Android Keystore key; Android auto
+backup is disabled (`allowBackup=false` plus data-extraction rules that exclude everything).
+The ONLY way to move or save your data is **Settings → Export backup** — a plain, UNENCRYPTED
+JSON file. Uninstalling the app or losing the device without a backup loses all data.
+Details: [BACKUP.md](BACKUP.md).
+
+## Project layout
+
+Single `:app` module, package root `com.liftlog.app`:
+
+- `LiftLogApp.kt` — Application + `AppContainer` (manual DI service locator; lazy graph).
+- `MainActivity.kt` — single activity hosting the Compose navigation shell.
+- `data/` — Room database (`db/`, `db/entity`, `db/dao`), SQLCipher key handling (`crypto/`),
+  repositories (`repo/`), DataStore preferences (`prefs/`), backup export/restore (`backup/`).
+- `domain/` — pure models (`domain/model`) and analytics (`domain/analytics`: records, Epley
+  1RM, chart aggregation, date-range filtering).
+- `ui/` — Compose screens per feature (`home`, `train`, `workout`, `history`,
+  `exerciselibrary`, `progress`, `bodyweight`, `settings`), navigation (`nav`), shared
+  components/charts (`components`), theming (`theme`).
+
+## Docs map
+
+- `README.md` — this file: features, stack, commands.
+- `ARCHITECTURE.md` — current-state architecture note.
+- `BACKUP.md` — source of truth for backup/restore.
+- `AGENTS.md` — guide for AI coding agents working in this repo.
+- `docs/archive/` — archived design history (old full README, architecture, and project
+  plan). Historical only; section numbers cited in source comments refer to
+  `docs/archive/ARCHITECTURE_FULL.md`.
+
+## Roadmap (all not started)
+
+- Rest timer.
+- Encrypted backup files.
+- Merge-restore (instead of replace-all).
+- Scheduled/automatic backups.
+- CSV export.
+- App lock / biometrics.
+- Cloud sync (would end the local-first model).
