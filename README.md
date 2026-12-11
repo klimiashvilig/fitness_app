@@ -19,7 +19,11 @@ data leaves the device is an explicit JSON backup export you choose to save.
   intact).
 - **Progress charts** — weight-over-time and duration-over-time charts per exercise, grouped
   by exact target rep range, plus all-time records and Epley-estimated 1RM (always labelled as
-  an estimate), and a bodyweight chart.
+  an estimate), and a bodyweight chart. The y axis is fitted to the data (never anchored at 0),
+  every logged point is drawn as a visible marker, and a 1M–1Y range shows one window at a time
+  with the newest data at the right edge — drag horizontally (or use the ◀ ▶ buttons) to scroll
+  back through earlier history; a text line under each chart reports the visible dates and the
+  y range.
 - **Bodyweight tracking** — log bodyweight measurements over time; the date is chosen from
   year/month/day dropdowns and the weight field carries the same in-field kg/lb selector.
 - **kg / lb** — weights are always stored in kilograms; the display unit (kg or lb) is one

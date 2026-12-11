@@ -132,6 +132,21 @@ All computed in `domain/analytics/` from completed-session set rows; nothing is 
 - `DateRangeFilter` — calendar-correct date-window boundaries from one captured reference
   instant.
 
+### Charts
+
+All progress charts render through `ui/components/charts/LiftLogChart.kt` (Vico). The chart
+receives ALL points for its series and windows them itself: for a 1M–1Y range chip it shows one
+calendar-length window (`ChartWindowMath`, built on `DateRangeFilter`'s month arithmetic) with
+the newest data at the right edge; a horizontal drag or the ◀ ▶ buttons move the window one
+step, and ALL shows the full history without scrolling. This own-window-state approach was
+chosen over Vico-native scrolling because Vico 3.4.0 exposes no pixel↔data mapping of the
+visible x range, so the y axis could not re-fit while scrolling natively. The y axis is fitted
+to the points inside the visible window by `chartYBounds` (padded ~12.5% per side, rounded
+outward to nice tick steps, never anchored at 0) via a fixed Y `CartesianLayerRangeProvider`;
+the X range stays intrinsic — pinning epoch-millis x bounds makes Vico's axis-step GCD collapse
+and hang. Every logged point is drawn as a filled circle marker, and a `chart_range_summary`
+text line under each chart reports the visible dates and y range for accessibility and tests.
+
 ## Backup and restore
 
 See **BACKUP.md** — it is the source of truth. In short: Settings → Export backup writes a
