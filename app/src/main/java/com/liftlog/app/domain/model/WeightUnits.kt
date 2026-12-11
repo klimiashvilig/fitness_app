@@ -81,3 +81,16 @@ fun formatWeightDelta(kgDelta: Double, unit: WeightUnit): String {
     val rounded = Math.round(displayWeightValue(kgDelta, unit) * 10) / 10.0
     return String.format(java.util.Locale.ROOT, "%+.1f ${weightUnitLabel(unit)}", rounded)
 }
+
+/**
+ * Re-renders typed weight text from [from] to [to] (the in-field unit selector's conversion):
+ * when the text parses as a finite number it comes back converted through the same shared
+ * helpers every screen uses — never ad hoc arithmetic; when it is empty or unparseable the
+ * text is returned VERBATIM (a half-typed buffer survives a unit switch exactly as entered).
+ */
+fun convertWeightInputText(text: String, from: WeightUnit, to: WeightUnit): String {
+    if (from == to) return text
+    val value = text.trim().toDoubleOrNull()
+    if (value == null || !value.isFinite()) return text
+    return formatWeightInputValue(canonicalWeightValue(value, from), to)
+}
