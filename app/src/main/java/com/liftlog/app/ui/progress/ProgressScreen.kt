@@ -52,18 +52,25 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.liftlog.app.domain.analytics.ChartDateRange
 import com.liftlog.app.domain.model.BodyweightMeasurement
 import com.liftlog.app.domain.model.WeightUnit
+import com.liftlog.app.domain.model.convertWeightInputText
 import com.liftlog.app.domain.model.displayWeightValue
 import com.liftlog.app.domain.model.formatWeight
 import com.liftlog.app.domain.model.formatWeightDelta
 import com.liftlog.app.domain.model.weightUnitLabel
 import com.liftlog.app.ui.bodyweight.BodyweightWeightParse
+import com.liftlog.app.ui.bodyweight.clampDay
+import com.liftlog.app.ui.bodyweight.daysInMonth
 import com.liftlog.app.ui.bodyweight.formatBodyweightForInput
-import com.liftlog.app.ui.bodyweight.formatLocalDateText
 import com.liftlog.app.ui.bodyweight.formatLocalTimeText
+import com.liftlog.app.ui.bodyweight.localDateParts
 import com.liftlog.app.ui.bodyweight.localDateTimeToUtcMillis
 import com.liftlog.app.ui.bodyweight.parseBodyweightWeightText
+import com.liftlog.app.ui.bodyweight.yearOptions
 import com.liftlog.app.ui.components.ExercisePickerSheet
+import com.liftlog.app.ui.components.LiftLogDropdown
+import com.liftlog.app.ui.components.LiftLogDropdownOption
 import com.liftlog.app.ui.components.SectionCard
+import com.liftlog.app.ui.components.WeightUnitSelector
 import com.liftlog.app.ui.components.charts.LiftLogChartPoint
 import com.liftlog.app.ui.components.charts.LiftLogChartSeries
 import com.liftlog.app.ui.components.charts.LiftLogLineChart
@@ -77,6 +84,12 @@ import java.util.Locale
 
 /** Scroll cap for the measurement editor sheet (bounded + scrollable, as elsewhere). */
 private val EditorSheetMaxHeight = 560.dp
+
+/** Month labels for the bodyweight date dropdowns (index 0 = January). */
+private val MONTH_NAMES = listOf(
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+    "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+)
 
 /**
  * Progress screen (plan §5.3). Since Task 6 BOTH sections are real:
@@ -178,6 +191,7 @@ fun ProgressScreen(
             isSaving = state.isSaving,
             weightUnit = state.weightUnit,
             onDismiss = { showAddEditor = false },
+            onWeightUnitSelected = viewModel::setWeightUnit,
             onSave = { measurement ->
                 showAddEditor = false
                 viewModel.saveMeasurement(measurement)
@@ -194,6 +208,7 @@ fun ProgressScreen(
                 isSaving = state.isSaving,
                 weightUnit = state.weightUnit,
                 onDismiss = { editingMeasurementId = null },
+                onWeightUnitSelected = viewModel::setWeightUnit,
                 onSave = { updated ->
                     editingMeasurementId = null
                     viewModel.saveMeasurement(updated)
@@ -518,11 +533,12 @@ private fun MeasurementRow(
 
 /**
  * Add/edit measurement sheet. A new measurement defaults to the **current local date/time**;
- * an edit is prepopulated from the stored instant converted to local date/time. The fields
- * use strict, unambiguous patterns (`yyyy-MM-dd`, 24-hour `HH:mm`) so the stored instant is
- * always exactly the local date/time shown — invalid input blocks the save with an inline
- * message and is never silently replaced by the current time. The weight field is edited in
- * the user's display unit and converted to canonical kilograms on save (Task 6, KI-8).
+ * an edit is prepopulated from the stored instant converted to local date/time. The date is
+ * chosen from year/month/day dropdowns (a dropdown-built date is always a real calendar date),
+ * and the time stays a typed 24-hour `HH:mm` field — a malformed time blocks the save with an
+ * inline message and is never silently replaced. The weight field is typed in the display unit
+ * with an in-field kg/lb selector; switching the unit CONVERTS the typed text (it never resets
+ * it) and the value is stored as canonical kilograms on save.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -531,19 +547,34 @@ private fun MeasurementEditorSheet(
     isSaving: Boolean,
     weightUnit: WeightUnit,
     onDismiss: () -> Unit,
+    onWeightUnitSelected: (WeightUnit) -> Unit,
     onSave: (BodyweightMeasurement) -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val colors = LocalLiftLogColors.current
     val now = remember { System.currentTimeMillis() }
-    var weightText by remember(initial, weightUnit) {
+    val initialDateParts = remember(initial, now) { localDateParts(initial?.measuredAt ?: now) }
+    var weightText by remember(initial) {
         mutableStateOf(initial?.let { formatBodyweightForInput(it.weightKg, weightUnit) }.orEmpty())
     }
-    var dateText by remember(initial) { mutableStateOf(formatLocalDateText(initial?.measuredAt ?: now)) }
+    var selectedYear by remember(initial) { mutableStateOf(initialDateParts.first) }
+    var selectedMonth by remember(initial) { mutableStateOf(initialDateParts.second) }
+    var selectedDay by remember(initial) { mutableStateOf(initialDateParts.third) }
     var timeText by remember(initial) { mutableStateOf(formatLocalTimeText(initial?.measuredAt ?: now)) }
     var notesText by remember(initial) { mutableStateOf(initial?.notes.orEmpty()) }
-    var weightError by remember(initial, weightUnit) { mutableStateOf<String?>(null) }
+    var weightError by remember(initial) { mutableStateOf<String?>(null) }
     var dateTimeError by remember(initial) { mutableStateOf<String?>(null) }
+    // The unit the typed weight text is currently expressed in. When the app-wide preference
+    // changes, the text is CONVERTED from the old unit to the new one — never reset, never
+    // reinterpreted; an empty or unparseable buffer survives verbatim.
+    var textUnit by remember(initial) { mutableStateOf(weightUnit) }
+    LaunchedEffect(weightUnit) {
+        if (textUnit != weightUnit) {
+            weightText = convertWeightInputText(weightText, textUnit, weightUnit)
+            textUnit = weightUnit
+            weightError = null
+        }
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -570,7 +601,7 @@ private fun MeasurementEditorSheet(
         OutlinedTextField(
             value = weightText,
             onValueChange = { weightText = it; weightError = null },
-            label = { Text("Weight (${weightUnitLabel(weightUnit)})") },
+            label = { Text("Weight") },
             singleLine = true,
             isError = weightError != null,
             supportingText = weightError?.let { error -> { Text(error) } },
@@ -578,40 +609,77 @@ private fun MeasurementEditorSheet(
                 keyboardType = KeyboardType.Decimal,
                 imeAction = ImeAction.Next,
             ),
+            trailingIcon = {
+                WeightUnitSelector(
+                    unit = weightUnit,
+                    onSelect = onWeightUnitSelected,
+                    testTag = "bodyweight_weight_unit",
+                )
+            },
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("bodyweight_weight_input"),
         )
+        // Date as three dropdowns: an impossible date can never be built, so the day list
+        // always matches the selected year/month (Mar 31 → Feb clamps to 28/29).
+        val currentYear = remember(now) { localDateParts(now).first }
         Row(horizontalArrangement = Arrangement.spacedBy(LiftLogSpacing.sm)) {
-            OutlinedTextField(
-                value = dateText,
-                onValueChange = { dateText = it; dateTimeError = null },
-                label = { Text("Date (yyyy-mm-dd)") },
-                singleLine = true,
-                isError = dateTimeError != null,
-                keyboardOptions = KeyboardOptions(
-                    keyboardType = KeyboardType.Number,
-                    imeAction = ImeAction.Next,
-                ),
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("bodyweight_date_input"),
+            LiftLogDropdown(
+                label = "Year",
+                selectedLabel = selectedYear.toString(),
+                options = yearOptions(currentYear, selectedYear).map { year ->
+                    LiftLogDropdownOption(key = year.toString(), label = year.toString())
+                },
+                onSelect = { key ->
+                    selectedYear = key.toInt()
+                    selectedDay = clampDay(selectedYear, selectedMonth, selectedDay)
+                    dateTimeError = null
+                },
+                testTag = "bodyweight_year",
+                modifier = Modifier.weight(1.2f),
             )
-            OutlinedTextField(
-                value = timeText,
-                onValueChange = { timeText = it; dateTimeError = null },
-                label = { Text("Time (HH:MM)") },
-                singleLine = true,
-                isError = dateTimeError != null,
-                keyboardOptions = KeyboardOptions(
-                    keyboardType = KeyboardType.Number,
-                    imeAction = ImeAction.Done,
-                ),
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("bodyweight_time_input"),
+            LiftLogDropdown(
+                label = "Month",
+                selectedLabel = MONTH_NAMES[selectedMonth - 1],
+                options = (1..12).map { month ->
+                    LiftLogDropdownOption(key = month.toString(), label = MONTH_NAMES[month - 1])
+                },
+                onSelect = { key ->
+                    selectedMonth = key.toInt()
+                    selectedDay = clampDay(selectedYear, selectedMonth, selectedDay)
+                    dateTimeError = null
+                },
+                testTag = "bodyweight_month",
+                modifier = Modifier.weight(1f),
+            )
+            LiftLogDropdown(
+                label = "Day",
+                selectedLabel = selectedDay.toString(),
+                options = (1..daysInMonth(selectedYear, selectedMonth)).map { day ->
+                    LiftLogDropdownOption(key = day.toString(), label = day.toString())
+                },
+                onSelect = { key ->
+                    selectedDay = key.toInt()
+                    dateTimeError = null
+                },
+                testTag = "bodyweight_day",
+                modifier = Modifier.weight(1f),
             )
         }
+        OutlinedTextField(
+            value = timeText,
+            onValueChange = { timeText = it; dateTimeError = null },
+            label = { Text("Time (HH:MM)") },
+            singleLine = true,
+            isError = dateTimeError != null,
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Number,
+                imeAction = ImeAction.Done,
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("bodyweight_time_input"),
+        )
         if (dateTimeError != null) {
             Text(
                 text = dateTimeError!!,
@@ -639,9 +707,9 @@ private fun MeasurementEditorSheet(
                     is BodyweightWeightParse.Invalid -> parsedWeight.message
                 }
                 weightError = weightProblem
-                val measuredAt = localDateTimeToUtcMillis(dateText, timeText)
+                val measuredAt = localDateTimeToUtcMillis(selectedYear, selectedMonth, selectedDay, timeText)
                 dateTimeError = if (measuredAt == null) {
-                    "Enter a real date and time, e.g. 2026-12-06 and 07:30"
+                    "Enter a real time, e.g. 07:30"
                 } else {
                     null
                 }

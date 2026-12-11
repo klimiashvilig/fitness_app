@@ -116,6 +116,14 @@ class ProgressViewModel(application: Application) : AndroidViewModel(application
         recomputeFilteredWindow()
     }
 
+    /**
+     * Writes the app-wide kg/lb weight-unit preference — the SAME setting Settings uses (no
+     * per-entry unit exists). Every weight field in the app re-renders from canonical kilograms.
+     */
+    fun setWeightUnit(value: WeightUnit) {
+        viewModelScope.launch { settingsRepository.setWeightUnit(value) }
+    }
+
     /** Restarts the reactive queries after a load failure (recoverable error state). */
     fun retry() {
         _state.update { it.copy(isLoading = true, errorMessage = null) }

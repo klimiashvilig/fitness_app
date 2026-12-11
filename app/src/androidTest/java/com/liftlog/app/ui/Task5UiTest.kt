@@ -4,6 +4,7 @@ import com.liftlog.app.domain.model.MeasurementMode
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -208,7 +209,7 @@ class Task5UiTest {
         // The notice is the list's LAST item — scroll it into view before asserting (lazy
         // items below the fold are not composed).
         composeRule.scrollWorkoutListUntilVisible("completed_edit_notice", "workout_list")
-        composeRule.setFieldText("reps_field_0_0", "7")
+        composeRule.selectDropdownOption("reps_field_0_0", "7")
         composeRule.awaitCondition {
             runBlocking { sessionRepository().getSets(firstSessionExerciseId(session.sessionId)).single() }
                 .actualReps == 7
@@ -277,11 +278,18 @@ class Task5UiTest {
         }
 
         // A new measurement defaults to the current local date/time; the test overrides all
-        // fields with an unambiguous, verifiable instant.
+        // fields with an unambiguous, verifiable instant — the date via the year/month/day
+        // dropdowns, the time typed.
         composeRule.setFieldText("bodyweight_weight_input", "82.5")
-        composeRule.setFieldText("bodyweight_date_input", "2026-12-01")
+        composeRule.selectDropdownOption("bodyweight_year", "2026")
+        composeRule.selectDropdownOption("bodyweight_month", "12")
+        composeRule.selectDropdownOption("bodyweight_day", "1")
         composeRule.setFieldText("bodyweight_time_input", "07:15")
         composeRule.setFieldText("bodyweight_notes_input", "T5 morning weigh-in")
+        // The sheet is taller now (three date dropdowns) — scroll Save above the keyboard.
+        composeRule.onNodeWithTag("bodyweight_editor")
+            .performScrollToNode(hasTestTag("bodyweight_save"))
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("bodyweight_save").performClick()
 
         // The row and the summary reflect the persisted record.
@@ -340,9 +348,14 @@ class Task5UiTest {
         composeRule.awaitCondition { fieldText("bodyweight_weight_input") == "80" }
 
         composeRule.setFieldText("bodyweight_weight_input", "81.5")
-        composeRule.setFieldText("bodyweight_date_input", "2026-12-02")
+        composeRule.selectDropdownOption("bodyweight_year", "2026")
+        composeRule.selectDropdownOption("bodyweight_month", "12")
+        composeRule.selectDropdownOption("bodyweight_day", "2")
         composeRule.setFieldText("bodyweight_time_input", "08:45")
         composeRule.setFieldText("bodyweight_notes_input", "T5 edited note")
+        composeRule.onNodeWithTag("bodyweight_editor")
+            .performScrollToNode(hasTestTag("bodyweight_save"))
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("bodyweight_save").performClick()
 
         composeRule.awaitCondition {
