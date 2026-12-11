@@ -88,17 +88,28 @@ class WorkoutDomainTest {
     }
 
     @Test
-    fun summaryCountsCompletedAndIncompleteSetsSeparately() {
+    fun summaryCountsCompletedFailedAndNotLoggedWorkingSetsSeparately() {
+        // Counts are DERIVED from what was logged under the session exercise's snapshot —
+        // warm-ups are counted separately and never as working sets.
+        val exercises = listOf(SessionExercise("se-1", "s-1", "ex-1", 1, null))
+        val exercisesById = exercises.associateBy { it.sessionExerciseId }
         val sets = listOf(
-            set(setId = "1", isCompleted = true),
-            set(setId = "2", isCompleted = true),
-            set(setId = "3", isCompleted = false),
+            // REPS mode, no external weight: reps alone log the set; no target → completed.
+            set(setId = "1", actualReps = 8),
+            // Below the target minimum → failed.
+            set(setId = "2", setNumber = 2, actualReps = 2, targetMin = 5, targetMax = 8),
+            // Nothing entered → not logged.
+            set(setId = "3", setNumber = 3),
+            // A warm-up: excluded from every working-set count.
+            set(setId = "4", setNumber = 4, actualReps = 9, isWarmup = true),
         )
-        val counts = SetCounts.of(sets)
+        val counts = SetCounts.of(sets, exercisesById)
         assertEquals(3, counts.total)
-        assertEquals(2, counts.completed)
-        assertEquals(1, counts.incomplete)
-        assertEquals(0, SetCounts.of(emptyList()).total)
+        assertEquals(1, counts.completed)
+        assertEquals(1, counts.failed)
+        assertEquals(1, counts.notLogged)
+        assertEquals(1, counts.warmUp)
+        assertEquals(0, SetCounts.of(emptyList(), exercisesById).total)
     }
 
     @Test
@@ -128,15 +139,16 @@ class WorkoutDomainTest {
             SessionExercise("se-2", "s-1", "ex-2", 2, null),
         )
         val sets = listOf(
-            set(setId = "1", isCompleted = true),
-            set(setId = "2", isCompleted = false),
+            set(setId = "1", actualReps = 8),
+            set(setId = "2", setNumber = 2),
         )
         val summary = WorkoutSummary.of(session, exercises, sets)
         assertEquals("Push Day", summary.sessionName)
         assertEquals(99_000L, summary.durationMillis)
         assertEquals(2, summary.exerciseCount)
+        // Derived: the reps-only set is completed (no target), the empty one not logged.
         assertEquals(1, summary.setCounts.completed)
-        assertEquals(1, summary.setCounts.incomplete)
+        assertEquals(1, summary.setCounts.notLogged)
     }
 
     @Test

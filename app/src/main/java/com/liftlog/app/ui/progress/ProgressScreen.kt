@@ -52,7 +52,6 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.liftlog.app.domain.analytics.ChartDateRange
 import com.liftlog.app.domain.model.BodyweightMeasurement
 import com.liftlog.app.domain.model.WeightUnit
-import com.liftlog.app.domain.model.convertWeightInputText
 import com.liftlog.app.domain.model.displayWeightValue
 import com.liftlog.app.domain.model.formatWeight
 import com.liftlog.app.domain.model.formatWeightDelta
@@ -563,17 +562,6 @@ private fun MeasurementEditorSheet(
     var notesText by remember(initial) { mutableStateOf(initial?.notes.orEmpty()) }
     var weightError by remember(initial) { mutableStateOf<String?>(null) }
     var dateTimeError by remember(initial) { mutableStateOf<String?>(null) }
-    // The unit the typed weight text is currently expressed in. When the app-wide preference
-    // changes, the text is CONVERTED from the old unit to the new one — never reset, never
-    // reinterpreted; an empty or unparseable buffer survives verbatim.
-    var textUnit by remember(initial) { mutableStateOf(weightUnit) }
-    LaunchedEffect(weightUnit) {
-        if (textUnit != weightUnit) {
-            weightText = convertWeightInputText(weightText, textUnit, weightUnit)
-            textUnit = weightUnit
-            weightError = null
-        }
-    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,

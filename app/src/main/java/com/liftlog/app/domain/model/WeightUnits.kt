@@ -83,14 +83,38 @@ fun formatWeightDelta(kgDelta: Double, unit: WeightUnit): String {
 }
 
 /**
- * Re-renders typed weight text from [from] to [to] (the in-field unit selector's conversion):
- * when the text parses as a finite number it comes back converted through the same shared
- * helpers every screen uses — never ad hoc arithmetic; when it is empty or unparseable the
- * text is returned VERBATIM (a half-typed buffer survives a unit switch exactly as entered).
+ * The display unit for a single logged value: the unit IT was entered in, or — for legacy
+ * rows with a null entered unit — the global unit preference. Every screen renders lone
+ * values through this rule so "110 lb" always reads back as exactly what was typed.
  */
-fun convertWeightInputText(text: String, from: WeightUnit, to: WeightUnit): String {
-    if (from == to) return text
-    val value = text.trim().toDoubleOrNull()
-    if (value == null || !value.isFinite()) return text
-    return formatWeightInputValue(canonicalWeightValue(value, from), to)
+fun displayUnitFor(entryUnit: WeightUnit?, globalUnit: WeightUnit): WeightUnit =
+    entryUnit ?: globalUnit
+
+/**
+ * Parses typed weight text as a number IN [unit] and converts it to canonical kilograms.
+ * The unit declares the number's unit — it never re-renders the digits. Returns null for
+ * empty, unparseable, non-finite, or negative text (the caller treats null as "nothing
+ * typed yet" or an invalid buffer, never as zero).
+ */
+fun typedWeightToCanonicalKg(text: String, unit: WeightUnit): Double? {
+    val value = text.trim().toDoubleOrNull() ?: return null
+    if (!value.isFinite() || value < 0.0) return null
+    return canonicalWeightValue(value, unit)
 }
+
+/**
+ * Renders canonical kilograms for display in an entry's OWN entered unit (falling back to
+ * the global unit for legacy null-unit rows): one decimal, trailing ".0" dropped — "110 lb"
+ * entered as 110 lb reads back as exactly "110 lb", never a rounded reinterpretation.
+ * Display only: the stored value keeps full precision.
+ */
+fun formatEntryWeight(kg: Double?, entryUnit: WeightUnit?, globalUnit: WeightUnit): String? =
+    kg?.let { formatWeight(it, displayUnitFor(entryUnit, globalUnit)) }
+
+/**
+ * Input-field rendering of canonical kilograms in an entry's OWN entered unit (legacy null
+ * rows fall back to the global unit): two-decimal precision, no unit suffix, no trailing
+ * ".0" — a stored 110 lb round-trips back as exactly "110". Never writes back.
+ */
+fun formatEntryWeightForInput(kg: Double?, entryUnit: WeightUnit?, globalUnit: WeightUnit): String? =
+    kg?.let { formatWeightInputValue(it, displayUnitFor(entryUnit, globalUnit)) }

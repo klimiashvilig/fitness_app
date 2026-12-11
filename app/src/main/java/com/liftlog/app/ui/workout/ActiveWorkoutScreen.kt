@@ -1131,7 +1131,7 @@ private fun WorkoutSummaryView(
                             (if (summary.exerciseCount == 1) "exercise" else "exercises") +
                             " · ${summary.setCounts.total} sets · " +
                             "${summary.setCounts.completed} completed · " +
-                            "${summary.setCounts.incomplete} incomplete",
+                            "${summary.setCounts.failed} failed",
                         style = MaterialTheme.typography.bodyMedium.tabular(),
                         color = colors.textSecondary,
                     )
@@ -1141,10 +1141,11 @@ private fun WorkoutSummaryView(
                         style = MaterialTheme.typography.bodySmall.tabular(),
                         color = colors.textSecondary,
                     )
-                    if (summary.setCounts.incomplete > 0) {
+                    if (summary.setCounts.notLogged > 0) {
                         Text(
-                            text = "Incomplete sets are recorded as incomplete — they are not " +
-                                "counted as logged work.",
+                            text = "${summary.setCounts.notLogged} not-logged " +
+                                (if (summary.setCounts.notLogged == 1) "set is" else "sets are") +
+                                " recorded as not logged — they are not counted as logged work.",
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.textSecondary,
                         )

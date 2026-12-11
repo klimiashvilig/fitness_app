@@ -1,29 +1,54 @@
 package com.liftlog.app.domain.model
 
 /**
- * Completed/incomplete set counts for a session (plan §7.4 summary). Pure Kotlin so the
- * counting rules are JVM-unit-testable without Android (ARCHITECTURE.md §16.1).
- *
- * Incomplete sets stay incomplete: the summary reports them as incomplete and never claims
- * they were logged (Task 4 completion rules).
+ * Working-set counts for a session summary. Only WORKING sets are counted — warm-up sets
+ * are reported separately and never counted as completed, failed, or not-logged. Each
+ * working set's [completed]/[failed]/[notLogged] classification comes from the derived
+ * [setOutcome] rule under its session exercise's snapshot; a failed set still counts as
+ * performed (analytics keep using `is_completed`).
  */
 data class SetCounts(
     val total: Int,
     val completed: Int,
-    val incomplete: Int,
+    val failed: Int,
+    val notLogged: Int,
+    /** Warm-up sets — excluded from every working-set count above. */
+    val warmUp: Int,
 ) {
     companion object {
-        fun of(sets: List<SetEntry>): SetCounts = SetCounts(
-            total = sets.size,
-            completed = sets.count { it.isCompleted },
-            incomplete = sets.count { !it.isCompleted },
-        )
+        /**
+         * Counts the sets by outcome. [exercisesById] maps session-exercise ids to their
+         * frozen configuration snapshots; a set whose snapshot is missing (defensive — the
+         * foreign key makes this impossible in stored data) counts as not logged.
+         */
+        fun of(sets: List<SetEntry>, exercisesById: Map<String, SessionExercise>): SetCounts {
+            val working = sets.filterNot { it.isWarmup }
+            var completed = 0
+            var failed = 0
+            var notLogged = 0
+            working.forEach { set ->
+                val snapshot = exercisesById[set.sessionExerciseId]
+                when (snapshot?.let { setOutcome(set, it) }) {
+                    SetOutcome.COMPLETED -> completed++
+                    SetOutcome.FAILED -> failed++
+                    else -> notLogged++
+                }
+            }
+            return SetCounts(
+                total = working.size,
+                completed = completed,
+                failed = failed,
+                notLogged = notLogged,
+                warmUp = sets.count { it.isWarmup },
+            )
+        }
     }
 }
 
 /**
- * The post-workout summary shown after finishing (plan §7.4): session identity, duration,
- * exercise count, and completed vs incomplete set counts.
+ * The post-workout summary shown after finishing: session identity, duration, exercise
+ * count, and the derived working-set counts (completed / failed / not logged, warm-ups
+ * separate).
  *
  * Duration is derived from the stored UTC-millisecond timestamps only — never from wall-clock
  * drift or in-memory state. When the session is not completed, or the stored timestamps are
@@ -49,7 +74,7 @@ data class WorkoutSummary(
             completedAt = session.completedAt,
             durationMillis = sessionDurationMillis(session.startedAt, session.completedAt),
             exerciseCount = exercises.size,
-            setCounts = SetCounts.of(sets),
+            setCounts = SetCounts.of(sets, exercises.associateBy { it.sessionExerciseId }),
         )
     }
 }
