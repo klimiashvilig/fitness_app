@@ -28,11 +28,13 @@ import com.patrykandpatrick.vico.compose.cartesian.CartesianChartHost
 import com.patrykandpatrick.vico.compose.cartesian.axis.HorizontalAxis
 import com.patrykandpatrick.vico.compose.cartesian.axis.VerticalAxis
 import com.patrykandpatrick.vico.compose.cartesian.data.CartesianChartModelProducer
+import com.patrykandpatrick.vico.compose.cartesian.data.CartesianLayerRangeProvider
 import com.patrykandpatrick.vico.compose.cartesian.data.CartesianValueFormatter
 import com.patrykandpatrick.vico.compose.cartesian.data.lineModel
 import com.patrykandpatrick.vico.compose.cartesian.layer.LineCartesianLayer
 import com.patrykandpatrick.vico.compose.cartesian.layer.rememberLine
 import com.patrykandpatrick.vico.compose.cartesian.layer.rememberLineCartesianLayer
+import com.patrykandpatrick.vico.compose.cartesian.marker.CartesianMarkerController
 import com.patrykandpatrick.vico.compose.cartesian.marker.DefaultCartesianMarker
 import com.patrykandpatrick.vico.compose.cartesian.marker.LineCartesianLayerMarkerTarget
 import com.patrykandpatrick.vico.compose.cartesian.marker.rememberDefaultCartesianMarker
@@ -48,16 +50,19 @@ import com.liftlog.app.ui.theme.LocalLiftLogColors
 import kotlinx.coroutines.launch
 
 /**
- * Thin adapter layer over the Vico chart library (ARCHITECTURE.md §8/§2.2): the domain
- * analytics models never see Vico types, and screens never call Vico APIs directly. Charts
- * are styled exclusively from LiftLog theme tokens supplied by the callers.
+ * Thin adapter layer over the Vico chart library: the domain analytics models never see Vico
+ * types, and screens never call Vico APIs directly. Charts are styled exclusively from LiftLog
+ * theme tokens supplied by the callers.
  *
- * Interaction model (verified against the Vico 3.4.0 API): tapping the chart shows the
- * library marker whose label text is resolved through [tooltipFor] — the caller maps the
- * tapped point (series key + x/y) back to its aggregated source data. The resolved text is
- * ALSO mirrored to [onSelection] so a Compose text card can present the same information:
- * the chart itself is canvas-drawn, so a mirrored text element is what makes point
- * inspection available to screen readers and to UI tests (plan §3.5: never color-only).
+ * Chart model (verified against the Vico 3.4.0 API):
+ * - The Y axis is fitted to the plotted data via [chartYBounds] and a fixed
+ *   [CartesianLayerRangeProvider] — it is never anchored at 0.
+ * - Every logged point is drawn with a filled circle marker in the series color
+ *   ([LineCartesianLayer.PointProvider]); a one-point series stays visible.
+ * - Tapping the chart shows the library marker whose label text is resolved through [tooltipFor]
+ *   and is ALSO mirrored to [onSelection] so a Compose text card can present the same
+ *   information: the chart is canvas-drawn, so the mirrored text element is what makes point
+ *   inspection available to screen readers and to UI tests.
  */
 
 /** One plotted point: [x] is the chart's numeric x-value (e.g. a local-day-start instant). */
@@ -78,9 +83,12 @@ data class LiftLogChartSeries(
     val points: List<LiftLogChartPoint>,
 )
 
+/** Marker radius for logged data points (~6 dp diameter dots). */
+private val PointMarkerSize = 6.dp
+
 /**
- * Multi-series line chart with labeled axes and tap markers. Empty [series] renders an empty
- * chart — callers show their own honest empty state instead.
+ * Multi-series line chart with a data-fitted y axis, point markers, and tap markers. An empty
+ * [series] list renders nothing — callers show their own honest empty state instead.
  */
 @Composable
 fun LiftLogLineChart(
@@ -114,6 +122,18 @@ fun LiftLogLineChart(
                 }
             }
         }
+    }
+
+    // The Y axis is fitted to the plotted data. The X range is deliberately left INTRINSIC:
+    // pinning it explicitly is a trap with epoch-millis values — Vico derives the x-axis label
+    // step from the GCD of the data deltas and the offset to the pinned minX, which collapses
+    // to a hair-thin step for arbitrary timestamps.
+    val yBounds = chartYBounds(series.flatMap { line -> line.points.map { it.y } })
+    val rangeProvider = remember(yBounds) {
+        CartesianLayerRangeProvider.fixed(
+            minY = yBounds?.first,
+            maxY = yBounds?.second,
+        )
     }
 
     // Selection mirror: the marker's label text is resolved during the draw pass; forwarding
@@ -165,9 +185,22 @@ fun LiftLogLineChart(
                 series.map { line ->
                     LineCartesianLayer.rememberLine(
                         fill = LineCartesianLayer.LineFill.single(Fill(line.color)),
+                        pointProvider = remember(line.color) {
+                            // A visible dot at every logged point (single-point series included).
+                            LineCartesianLayer.PointProvider.single(
+                                LineCartesianLayer.Point(
+                                    component = ShapeComponent(
+                                        fill = Fill(line.color),
+                                        shape = CircleShape,
+                                    ),
+                                    size = PointMarkerSize,
+                                ),
+                            )
+                        },
                     )
                 },
             ),
+            rangeProvider = rangeProvider,
         ),
         startAxis = VerticalAxis.rememberStart(
             valueFormatter = CartesianValueFormatter { _, value, _ -> yAxisLabel(value) },
@@ -176,22 +209,27 @@ fun LiftLogLineChart(
             valueFormatter = CartesianValueFormatter { _, value, _ -> xAxisLabel(value) },
         ),
         marker = marker,
+        // Toggle-on-tap keeps the marker (and its mirrored text) visible after the finger is
+        // lifted — tap-to-inspect is a deliberate, inspectable interaction, not a press-only
+        // flash. Tapping the same point again hides it.
+        markerController = CartesianMarkerController.rememberToggleOnTap(),
     )
 
     CartesianChartHost(
         chart = chart,
         modelProducer = modelProducer,
         // Chart scrolling is disabled: chart interaction must not interfere with scrolling
-        // the surrounding screen (plan §11 / Task 6 requirement); taps still reach the marker.
+        // the surrounding screen; taps still reach the marker.
         scrollState = rememberVicoScrollState(scrollEnabled = false),
         modifier = modifier.testTag("liftlog_chart"),
     )
 }
 
 /**
- * Always-visible text legend (plan §3.5: series identity is never color-only). Tapping a chip
+ * Always-visible text legend (series identity is never color-only). Tapping a chip
  * toggles that series' visibility — implemented by the caller filtering the series list, so
- * no fragile custom chart behavior is involved (Vico has no built-in legend toggle).
+ * no fragile custom chart behavior is involved (Vico has no built-in legend toggle). The
+ * chart re-fits its y axis to the remaining visible series.
  */
 @Composable
 fun LiftLogChartLegend(
