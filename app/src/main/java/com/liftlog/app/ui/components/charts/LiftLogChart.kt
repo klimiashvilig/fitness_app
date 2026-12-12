@@ -34,6 +34,8 @@ import androidx.compose.ui.unit.sp
 import com.patrykandpatrick.vico.compose.cartesian.CartesianChartHost
 import com.patrykandpatrick.vico.compose.cartesian.axis.HorizontalAxis
 import com.patrykandpatrick.vico.compose.cartesian.axis.VerticalAxis
+import com.patrykandpatrick.vico.compose.cartesian.axis.rememberAxisGuidelineComponent
+import com.patrykandpatrick.vico.compose.cartesian.axis.rememberAxisTickComponent
 import com.patrykandpatrick.vico.compose.cartesian.data.CartesianChartModelProducer
 import com.patrykandpatrick.vico.compose.cartesian.data.CartesianLayerRangeProvider
 import com.patrykandpatrick.vico.compose.cartesian.data.CartesianValueFormatter
@@ -104,6 +106,9 @@ private val ChartAreaMinHeight = 220.dp
 /** Marker radius for logged data points (~6 dp diameter dots). */
 private val PointMarkerSize = 6.dp
 
+/** Small tick marks on the start axis. */
+private val AxisTickLength = 4.dp
+
 /**
  * Multi-series line chart with a data-fitted y axis, point markers, tap markers, and a
  * scrollable history window. [series] carries ALL points (the chart windows them itself
@@ -158,6 +163,10 @@ fun LiftLogLineChart(
         }
     }
     val yBounds = chartYBounds(windowedSeries.flatMap { line -> line.points.map { it.y } })
+    // The tick step comes from the SAME pure fit as the bounds (never recomputed here): a
+    // fixed-step placer puts a label/tick/guideline at every step between the bounds, which
+    // the bounds are exact multiples of by construction.
+    val yAxis = chartYAxis(windowedSeries.flatMap { line -> line.points.map { it.y } })
 
     LaunchedEffect(windowedSeries, modelProducer) {
         modelProducer.runTransaction {
@@ -229,6 +238,20 @@ fun LiftLogLineChart(
         guideline = null,
     )
 
+    // Axis components are styled EXCLUSIVELY from theme tokens: the library defaults are not
+    // theme-aware (labels drawn in a fixed dark color vanish in dark appearance) and the
+    // default item placer guesses a step from the axis magnitude instead of the fit's nice
+    // step — which collapsed the whole axis to a single label for narrow, high-magnitude
+    // ranges. Tick labels are short numerics; the unit is stated once in the summary line.
+    val axisLabelComponent = rememberTextComponent(
+        style = TextStyle(
+            color = colors.textSecondary,
+            fontSize = 12.sp,
+        ),
+    )
+    val axisTickComponent = rememberAxisTickComponent(fill = Fill(colors.divider))
+    val axisGuidelineComponent = rememberAxisGuidelineComponent(fill = Fill(colors.divider))
+
     val chart = rememberCartesianChart(
         rememberLineCartesianLayer(
             lineProvider = LineCartesianLayer.LineProvider.series(
@@ -253,10 +276,22 @@ fun LiftLogLineChart(
             rangeProvider = rangeProvider,
         ),
         startAxis = VerticalAxis.rememberStart(
-            valueFormatter = CartesianValueFormatter { _, value, _ -> yAxisLabel(value) },
+            valueFormatter = CartesianValueFormatter { _, value, _ ->
+                formatChartTickLabel(value)
+            },
+            label = axisLabelComponent,
+            tick = axisTickComponent,
+            tickLength = AxisTickLength,
+            guideline = axisGuidelineComponent,
+            itemPlacer = if (yAxis != null) {
+                VerticalAxis.ItemPlacer.step(step = { yAxis.step })
+            } else {
+                VerticalAxis.ItemPlacer.step()
+            },
         ),
         bottomAxis = HorizontalAxis.rememberBottom(
             valueFormatter = CartesianValueFormatter { _, value, _ -> xAxisLabel(value) },
+            label = axisLabelComponent,
         ),
         marker = marker,
         // Toggle-on-tap keeps the marker (and its mirrored text) visible after the finger is

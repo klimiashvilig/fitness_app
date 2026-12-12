@@ -1,5 +1,7 @@
 package com.liftlog.app.ui.components.charts
 
+import java.math.BigDecimal
+import java.math.RoundingMode
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -20,12 +22,24 @@ import kotlin.math.pow
  *   to ≥ 0 and stays below the minimum unless the data itself reaches 0.
  */
 fun chartYBounds(values: List<Double>): Pair<Double, Double>? {
+    val axis = chartYAxis(values) ?: return null
+    return axis.min to axis.max
+}
+
+/**
+ * The y-axis fit PLUS the "nice" tick step the bounds were rounded to — the axis tick placer
+ * consumes the step directly instead of recomputing (or guessing) it, so ticks align with the
+ * bounds and the label step stays clean.
+ */
+fun chartYAxis(values: List<Double>): ChartYAxis? {
     if (values.isEmpty()) return null
     val min = values.min()
     val max = values.max()
     if (min == max) {
         val half = maxOf(abs(min) * 0.05, 1.0)
-        return (min - half) to (min + half)
+        // A symmetric band around one value: one step per half makes the bounds land on ticks
+        // (min, middle, max).
+        return ChartYAxis(min - half, min + half, half)
     }
     val span = max - min
     val pad = span * 0.125
@@ -36,8 +50,40 @@ fun chartYBounds(values: List<Double>): Pair<Double, Double>? {
     val upper = ceil(upperTarget / step - TICK_EPSILON) * step
     // Never drag the axis below zero for non-negative data (weights/bodyweight never are).
     if (min >= 0.0 && lower < 0.0) lower = 0.0
-    return lower to upper
+    return ChartYAxis(lower, upper, step)
 }
+
+/** The fitted y-axis range with its "nice" tick step. */
+data class ChartYAxis(
+    val min: Double,
+    val max: Double,
+    val step: Double,
+)
+
+/**
+ * Tick values from [axis]: every multiple of [ChartYAxis.step] starting at the lower bound,
+ * through the upper bound (the bounds are step multiples by construction, so the last tick is
+ * the upper bound). Bounded count as a safety net against pathological inputs.
+ */
+fun chartTickValues(axis: ChartYAxis): List<Double> {
+    require(axis.step > 0.0)
+    val count = ((axis.max - axis.min) / axis.step).toInt()
+    if (count < 0 || count > MAX_TICKS) return listOf(axis.min)
+    return (0..count).map { i -> axis.min + i * axis.step }
+}
+
+private const val MAX_TICKS = 50
+
+/**
+ * Short, numeric tick label: the value with at most 4 decimals and no trailing zeros
+ * ("100", "102.5"). The unit is stated once per chart (the range-summary line), never
+ * repeated on every tick.
+ */
+fun formatChartTickLabel(value: Double): String =
+    BigDecimal(value)
+        .setScale(4, RoundingMode.HALF_UP)
+        .stripTrailingZeros()
+        .toPlainString()
 
 private const val TICK_EPSILON = 1e-9
 
