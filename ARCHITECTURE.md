@@ -33,28 +33,42 @@ lets instrumentation tests swap in an isolated container before launch.
 
 ## Data model
 
-Seven tables (verified against `app/schemas/com.liftlog.app.data.db.LiftLogDatabase/2.json`,
-database version 2):
+Seven tables (verified against `app/schemas/com.liftlog.app.data.db.LiftLogDatabase/3.json`,
+database version 3):
 
 - `exercises` — the exercise catalog: predefined seeds plus user-created rows; name,
   category, equipment, legacy type, measurement/load mode, weight convention, archive flag.
 - `workout_routines` — routine name/description.
 - `routine_exercises` — ordered routine slots: target set count, target rep/duration ranges,
-  optional rest seconds. FK → `workout_routines` (CASCADE), FK → `exercises` (RESTRICT).
+  optional rest seconds, and the slot's `no_weights` flag. FK → `workout_routines` (CASCADE),
+  FK → `exercises` (RESTRICT).
 - `workout_sessions` — a workout: `routine_id` (intentionally NO foreign key) and
   `routine_name_snapshot`, so routine edits/deletes never rewrite history.
 - `session_exercises` — an exercise within a session; snapshots `measurement_mode`,
   `load_mode`, `weight_convention` at creation. FK → `workout_sessions` (CASCADE),
   FK → `exercises` (RESTRICT).
-- `set_entries` — individual sets: weight_kg, actual reps, target rep/duration ranges
-  (copied at set creation), duration seconds, warm-up and completion flags, RIR.
-  FK → `session_exercises` (CASCADE).
-- `bodyweight_measurements` — timestamped bodyweight entries.
+- `set_entries` — individual sets: weight_kg, the entered `weight_unit` (NULL for rows that
+  predate per-entry units), actual reps, target rep/duration ranges (copied at set creation),
+  duration seconds, warm-up flag, the DERIVED `is_completed` flag, RIR. FK →
+  `session_exercises` (CASCADE).
+- `bodyweight_measurements` — timestamped bodyweight entries with the entered `weight_unit`
+  (NULL for legacy rows).
 
 Key modelling decisions (each verified in code):
 
-- **Weights are stored canonically in kilograms** (`weight_kg` columns). The kg/lb display
-  preference converts only at the UI boundary; stored values are never rewritten.
+- **Weights are stored canonically in kilograms** (`weight_kg` columns). Each weight entry
+  also stores the unit its digits were typed in (`weight_unit`; NULL on legacy rows). The
+  in-field kg/lb selector DECLARES that unit — it never converts the digits. Single values
+  render in their own unit; charts, records, and aggregates use the app-wide preference. A
+  NULL-unit row displays in the app-wide preference.
+- **Set completion is DERIVED** (`is_completed`): the repository computes it from what was
+  logged against the session exercise's snapshot (required channels filled), never from a
+  manual control. Reporting additionally derives an outcome — a logged working set FAILED if
+  any logged channel is below its target minimum, else COMPLETED (`domain/model/SetRules.kt`).
+  Warm-up sets use the same logging rule but are excluded from working-set counts.
+- **"No weights"** is a per-routine-slot flag and a per-exercise in-workout toggle. It drops
+  external weight from the effective load mode (bodyweight movements stay BODYWEIGHT_ONLY);
+  turning it on for an exercise clears that exercise's stored weights.
 - **Session exercises snapshot their configuration** (measurement mode, load mode, weight
   convention) so later edits to the exercise library cannot rewrite logged history.
 - **Set targets are copied at creation** — target rep/duration ranges live on the set row,
@@ -65,14 +79,16 @@ Key modelling decisions (each verified in code):
 ## Migrations policy
 
 - Room schema export is on via the KSP arg `room.schemaLocation`; every exported schema under
-  `app/schemas/com.liftlog.app.data.db.LiftLogDatabase/` (`1.json`, `2.json`) is committed, and schemas are bundled into the
+  `app/schemas/com.liftlog.app.data.db.LiftLogDatabase/` (`1.json`, `2.json`, `3.json`) is
+  committed, and schemas are bundled into the
   instrumentation-test APK as assets for contract checks.
 - There is deliberately **no `fallbackToDestructiveMigration`** anywhere
   (`LiftLogDatabaseFactory`, `LiftLogDatabase`). A schema mismatch must fail loudly, never
   destroy data.
 - A migration is tested with `MigrationTestHelper` against the committed schemas by
-  `SchemaMigrationTest` (androidTest), which builds a real legacy v1 database, migrates it,
-  and asserts byte-identical data preservation plus exact snapshot backfill.
+  `SchemaMigrationTest` (androidTest), which builds real legacy v1/v2 databases, migrates
+  them, and asserts byte-identical data preservation plus exact snapshot backfill; v3 adds
+  nullable/defaulted columns, so legacy rows land on NULL / `false`.
 
 ## Security and persistence
 
@@ -122,10 +138,9 @@ existing one.
 - Weight and duration are **typed** fields; reps are **chosen from a dropdown** (0–100 plus
   any stored value outside that range, and a "—" choice that clears the value).
 - A compact **kg/lb selector sits inside every weight field** (workout sets, bodyweight
-  sheet). It writes the SAME app-wide preference Settings uses — there is no per-entry unit.
-- Switching a unit never reinterprets typed digits: every weight field re-renders from the
-  exact canonical kilogram value (a valid uncommitted edit rides through its exact canonical
-  kg). The bodyweight sheet instead CONVERTS its typed text when the unit flips.
+  sheet). It DECLARES the typed number's unit and stores it with the entry (`weight_unit`);
+  it never converts the digits and never writes the app-wide preference. Legacy NULL-unit
+  rows re-render when the app-wide preference changes; rows with a stored unit never do.
 - The bodyweight date is three **year/month/day dropdowns** (day clamps when the month
   shrinks, e.g. Mar 31 → Feb 28/29); the time stays a typed `HH:mm` field.
 
@@ -163,10 +178,12 @@ text line under each chart reports the visible dates and y range for accessibili
 ## Backup and restore
 
 See **BACKUP.md** — it is the source of truth. In short: Settings → Export backup writes a
-plain UNENCRYPTED JSON file (format version 1, schema version 2, all seven tables losslessly
+plain UNENCRYPTED JSON file (format version 1, schema version 3, all seven tables losslessly
 plus three portable preferences). Restore reads, validates, previews row counts, then applies
 in ONE all-or-nothing Room transaction: delete-all in reverse-FK order, insert in FK order;
-any exception rolls the whole restore back. Restore is replace-all — there is no merge — and
+any exception rolls the whole restore back. Restore accepts backup schema versions 2 and 3
+(older backups are refused; missing unit/no-weights fields default to NULL / `false`).
+Restore is replace-all — there is no merge — and
 it is refused while a workout is in progress.
 
 ## Testing strategy
@@ -180,16 +197,15 @@ it is refused while a workout is in progress.
   (`LiftLogApp.replaceContainerForTesting`) backed by `TestDatabaseHarness`, so production
   data and key material are never touched. Most ViewModel logic is verified on-device because
   ViewModels reach dependencies through the Application container rather than constructors.
-- Last verified run (last verified 2026-12-10): **206/206 JVM unit tests**;
-  **204/204 instrumentation tests** on both an API 24 and an API 31 emulator;
+- Last verified run (last verified 2026-12-11): **255/255 JVM unit tests**;
+  **236/236 instrumentation tests** on both an API 24 and an API 31 emulator;
   lint clean (0 errors). These counts move as tests are added — treat them as "last verified",
   not current truth.
 
 ## Known limitations and technical debt
 
-- `ActiveWorkoutViewModel` is 1602 lines and `ActiveWorkoutScreen` is 1237 lines — by far
+- `ActiveWorkoutViewModel` is 1517 lines and `ActiveWorkoutScreen` is 1237 lines — by far
   the largest files; candidate for splitting.
-- Units are not stored per entry — display always follows the global unit preference.
 - ViewModels use `(application as LiftLogApp).container` instead of constructor injection,
   which is why most ViewModel behavior can only be tested on-device.
 - Source comments still cite section numbers from the archived architecture document

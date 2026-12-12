@@ -7,12 +7,18 @@ data leaves the device is an explicit JSON backup export you choose to save.
 ## Features
 
 - **Routines** — create and edit workout routines: ordered exercises with target sets and
-  target rep-range or duration ranges.
+  target rep-range or duration ranges, plus a per-exercise "No weights" flag in the slot's
+  defaults sheet (the slot records no external weight when a workout starts from it).
 - **Workouts** — start a session from a routine or repeat a previous session; one active
   session at a time.
-- **Set entry** — log weight, reps, RIR, and duration per set, with warm-up flags: weight
-  and duration are typed (weight has a kg/lb selector right in the field), reps are chosen
-  from a dropdown; the active workout autosaves as you type.
+- **Set entry** — log weight, reps, RIR, and duration per set, with warm-up sets (an
+  "Add warm-up set" row inserts one above the first working set): weight and duration are
+  typed (weight has a kg/lb selector right in the field that declares the typed number's
+  unit), reps are chosen from a dropdown; the active workout autosaves as you type. Each
+  set shows a derived status — not logged / logged, met target / failed: below target — as
+  an icon with an explicit label, never a manual completion button. Every exercise also
+  carries an in-workout "No weights" toggle (confirming first, then clearing the stored
+  weights of that exercise).
 - **History** — browse completed sessions and edit a finished session (sets, targets, notes).
 - **Exercise library** — 56 predefined exercises (seeded at first launch, never overwritten),
   custom exercises, and archive-only removal (exercises are never deleted, so history stays
@@ -29,9 +35,13 @@ data leaves the device is an explicit JSON backup export you choose to save.
   back through earlier history; a text line under each chart reports the visible dates and the
   y range.
 - **Bodyweight tracking** — log bodyweight measurements over time; the date is chosen from
-  year/month/day dropdowns and the weight field carries the same in-field kg/lb selector.
-- **kg / lb** — weights are always stored in kilograms; the display unit (kg or lb) is one
-  app-wide setting that can be switched right at any weight input — it applies everywhere.
+  year/month/day dropdowns and the weight field carries the same declaring kg/lb selector.
+- **kg / lb** — weights are always stored in kilograms. The in-field kg/lb selector on every
+  weight entry (workout sets, bodyweight) DECLARES the unit of the typed number: flipping it
+  never converts the digits and never touches the app-wide preference. Single values render
+  in their own entered unit; charts, records, and aggregates use the one app-wide preference
+  (Settings). Entries recorded before per-entry units existed (NULL unit) display in the
+  app-wide preference.
 - **Themes** — light / dark / system appearance, plus Modern and Retro visual styles.
 - **Backup / restore** — export everything to a plain JSON file and restore it on this or
   another device. See [BACKUP.md](BACKUP.md) — it is the source of truth for this feature.
