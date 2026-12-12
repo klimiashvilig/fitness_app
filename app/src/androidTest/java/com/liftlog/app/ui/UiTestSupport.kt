@@ -48,6 +48,27 @@ internal fun ComposeTestRule.awaitCondition(timeoutMillis: Long = 30_000, condit
 }
 
 /**
+ * Waits until some node tagged [tag] carries a [SemanticsProperties.ContentDescription]
+ * containing [substring]. Asserting a status label directly after a repository-state wait
+ * races recomposition: the data can be committed before the label re-renders, so UI-label
+ * assertions after data waits must poll the label itself.
+ */
+internal fun ComposeTestRule.awaitContentDescriptionContains(
+    tag: String,
+    substring: String,
+    timeoutMillis: Long = 30_000,
+) {
+    waitUntil(timeoutMillis = timeoutMillis) {
+        onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() &&
+            runCatching {
+                onNodeWithTag(tag).fetchSemanticsNode()
+                    .config[SemanticsProperties.ContentDescription]
+                    .any { it.contains(substring) }
+            }.getOrDefault(false)
+    }
+}
+
+/**
  * Focus-safe, verified field replacement: click (focus) → clear → type → verify the field's
  * [SemanticsProperties.EditableText] actually equals [text], retrying on mismatch.
  *

@@ -182,8 +182,7 @@ class ActiveWorkoutUiTest {
         // Weight only: the set is NOT logged — the status indicator says so (never color-only).
         typeAndCommit("weight_field_0_0", "100")
         composeRule.awaitCondition { committedSets().first().weightKg == 100.0 }
-        composeRule.onNodeWithTag("set_status_0_0")
-            .assertContentDescriptionContains("not logged", substring = true)
+        composeRule.awaitContentDescriptionContains("set_status_0_0", "not logged")
 
         // Reps complete the required channels: logged immediately, no manual control involved.
         composeRule.selectDropdownOption("reps_field_0_0", "6")
@@ -191,8 +190,7 @@ class ActiveWorkoutUiTest {
         composeRule.awaitCondition {
             committedSets().first().isCompleted && !committedSets()[1].isCompleted
         }
-        composeRule.onNodeWithTag("set_status_0_0")
-            .assertContentDescriptionContains("logged, met target", substring = true)
+        composeRule.awaitContentDescriptionContains("set_status_0_0", "logged, met target")
 
         // Override the target range above the logged reps through the details sheet:
         // the live status flips to FAILED (below target) — still logged, still performed.
@@ -205,14 +203,12 @@ class ActiveWorkoutUiTest {
             val set = committedSets().first()
             set.targetRepMin == 7 && set.targetRepMax == 8
         }
-        composeRule.onNodeWithTag("set_status_0_0")
-            .assertContentDescriptionContains("failed: below target", substring = true)
+        composeRule.awaitContentDescriptionContains("set_status_0_0", "failed: below target")
 
         // Clearing a required value un-logs the set.
         composeRule.selectDropdownOption("reps_field_0_0", "none")
         composeRule.awaitCondition { !committedSets().first().isCompleted }
-        composeRule.onNodeWithTag("set_status_0_0")
-            .assertContentDescriptionContains("not logged", substring = true)
+        composeRule.awaitContentDescriptionContains("set_status_0_0", "not logged")
     }
 
     @Test
