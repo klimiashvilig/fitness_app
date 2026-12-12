@@ -190,7 +190,6 @@ fun ProgressScreen(
             isSaving = state.isSaving,
             weightUnit = state.weightUnit,
             onDismiss = { showAddEditor = false },
-            onWeightUnitSelected = viewModel::setWeightUnit,
             onSave = { measurement ->
                 showAddEditor = false
                 viewModel.saveMeasurement(measurement)
@@ -207,7 +206,6 @@ fun ProgressScreen(
                 isSaving = state.isSaving,
                 weightUnit = state.weightUnit,
                 onDismiss = { editingMeasurementId = null },
-                onWeightUnitSelected = viewModel::setWeightUnit,
                 onSave = { updated ->
                     editingMeasurementId = null
                     viewModel.saveMeasurement(updated)
@@ -340,7 +338,7 @@ private fun BodyweightSection(
             // Summary stays based on the FULL chronological dataset — never the chart filter.
             val (latest, previous) = latestAndPrevious
             Text(
-                text = formatWeight(latest.weightKg, state.weightUnit),
+                text = formatWeight(latest.weightKg, latest.weightUnit ?: state.weightUnit),
                 style = MaterialTheme.typography.headlineSmall.tabular(),
                 color = colors.textPrimary,
                 modifier = Modifier.testTag("bodyweight_latest"),
@@ -493,7 +491,7 @@ private fun MeasurementRow(
     ) {
         Column(Modifier.weight(1f)) {
             Text(
-                text = formatWeight(measurement.weightKg, weightUnit),
+                text = formatWeight(measurement.weightKg, measurement.weightUnit ?: weightUnit),
                 style = MaterialTheme.typography.bodyLarge.tabular(),
                 color = colors.textPrimary,
                 modifier = Modifier.testTag("bodyweight_row_weight_$index"),
@@ -545,15 +543,24 @@ private fun MeasurementEditorSheet(
     isSaving: Boolean,
     weightUnit: WeightUnit,
     onDismiss: () -> Unit,
-    onWeightUnitSelected: (WeightUnit) -> Unit,
     onSave: (BodyweightMeasurement) -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val colors = LocalLiftLogColors.current
     val now = remember { System.currentTimeMillis() }
     val initialDateParts = remember(initial, now) { localDateParts(initial?.measuredAt ?: now) }
+    // The in-field selector DECLARES the typed number's unit and never converts the digits,
+    // and it never touches the app-wide preference. A new entry starts from the global
+    // preference; an edit starts from the stored row's own (declared) unit.
+    var selectedUnit by remember(initial) {
+        mutableStateOf(initial?.weightUnit ?: weightUnit)
+    }
     var weightText by remember(initial) {
-        mutableStateOf(initial?.let { formatBodyweightForInput(it.weightKg, weightUnit) }.orEmpty())
+        mutableStateOf(
+            initial?.let {
+                formatBodyweightForInput(it.weightKg, it.weightUnit ?: weightUnit)
+            }.orEmpty(),
+        )
     }
     var selectedYear by remember(initial) { mutableStateOf(initialDateParts.first) }
     var selectedMonth by remember(initial) { mutableStateOf(initialDateParts.second) }
@@ -598,8 +605,8 @@ private fun MeasurementEditorSheet(
             ),
             trailingIcon = {
                 WeightUnitSelector(
-                    unit = weightUnit,
-                    onSelect = onWeightUnitSelected,
+                    unit = selectedUnit,
+                    onSelect = { selectedUnit = it },
                     testTag = "bodyweight_weight_unit",
                 )
             },
@@ -686,11 +693,11 @@ private fun MeasurementEditorSheet(
         )
         Button(
             onClick = {
-                val parsedWeight = parseBodyweightWeightText(weightText, weightUnit)
+                val parsedWeight = parseBodyweightWeightText(weightText, selectedUnit)
                 val weightProblem = when (parsedWeight) {
                     is BodyweightWeightParse.Valid -> null
                     is BodyweightWeightParse.Empty ->
-                        "Enter the weight in ${weightUnitLabel(weightUnit)}"
+                        "Enter the weight in ${weightUnitLabel(selectedUnit)}"
                     is BodyweightWeightParse.Invalid -> parsedWeight.message
                 }
                 weightError = weightProblem
@@ -707,6 +714,8 @@ private fun MeasurementEditorSheet(
                             measuredAt = measuredAt,
                             // Canonical kilograms (converted at the input boundary, §5.1).
                             weightKg = (parsedWeight as BodyweightWeightParse.Valid).value,
+                            // The typed number's declared unit travels with the row.
+                            weightUnit = selectedUnit,
                             notes = notesText.trim().ifBlank { null },
                             createdAt = 0L,
                             updatedAt = 0L,

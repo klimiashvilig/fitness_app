@@ -203,7 +203,7 @@ private fun BodyweightCard(
                 verticalArrangement = Arrangement.spacedBy(LiftLogSpacing.xxs),
             ) {
                 Text(
-                    text = formatWeight(latest.weightKg, state.weightUnit),
+                    text = formatWeight(latest.weightKg, latest.weightUnit ?: state.weightUnit),
                     style = MaterialTheme.typography.bodyLarge.tabular(),
                     color = colors.textPrimary,
                 )
