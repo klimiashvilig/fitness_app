@@ -1,5 +1,6 @@
 package com.liftlog.app.ui.exerciselibrary
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -26,6 +27,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,6 +49,9 @@ import com.liftlog.app.ui.components.ErrorState
 import com.liftlog.app.ui.components.LoadingState
 import com.liftlog.app.ui.components.descriptionLabel
 import com.liftlog.app.ui.components.displayLabel
+import com.liftlog.app.ui.common.UnsavedChangesDialog
+import com.liftlog.app.ui.common.exerciseDraftOf
+import com.liftlog.app.ui.common.isExerciseDraftDirty
 import com.liftlog.app.domain.model.showsDuration
 import com.liftlog.app.domain.model.showsReps
 import com.liftlog.app.ui.theme.LiftLogSpacing
@@ -69,6 +76,7 @@ import kotlinx.coroutines.launch
 fun ExerciseEditorScreen(
     exerciseId: String?,
     onBack: () -> Unit,
+    onSaved: (String) -> Unit = {},
     viewModel: ExerciseEditorViewModel = viewModel(),
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -76,6 +84,15 @@ fun ExerciseEditorScreen(
     val colors = LocalLiftLogColors.current
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    var discardDialogOpen by rememberSaveable { mutableStateOf(false) }
+
+    // Unsaved-changes guard: every exit (top-bar back, system back) confirms first while the
+    // draft differs from the loaded snapshot; a clean draft leaves immediately.
+    val isDirty = isExerciseDraftDirty(state.initialDraft, exerciseDraftOf(state))
+    val requestExit = {
+        if (isDirty && !state.saved) discardDialogOpen = true else onBack()
+    }
+    BackHandler { requestExit() }
 
     LaunchedEffect(exerciseId) { viewModel.load(exerciseId) }
 
@@ -87,7 +104,14 @@ fun ExerciseEditorScreen(
         }
     }
     LaunchedEffect(state.saved) {
-        if (state.saved) onBack()
+        if (state.saved) {
+            // The confirmation is reported on the screen the editor returns to.
+            state.savedConfirmation?.let { confirmation ->
+                viewModel.consumeSavedConfirmation()
+                onSaved(confirmation)
+            }
+            onBack()
+        }
     }
 
     Scaffold(
@@ -98,7 +122,7 @@ fun ExerciseEditorScreen(
                     state.isBuiltIn -> "Built-in exercise"
                     else -> "Edit exercise"
                 },
-                onBack = onBack,
+                onBack = requestExit,
             )
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -348,6 +372,16 @@ fun ExerciseEditorScreen(
                 }
             }
         }
+    }
+
+    if (discardDialogOpen) {
+        UnsavedChangesDialog(
+            onKeepEditing = { discardDialogOpen = false },
+            onDiscard = {
+                discardDialogOpen = false
+                onBack()
+            },
+        )
     }
 }
 

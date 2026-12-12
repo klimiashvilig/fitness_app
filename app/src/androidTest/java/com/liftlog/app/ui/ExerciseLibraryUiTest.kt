@@ -149,9 +149,9 @@ class ExerciseLibraryUiTest {
         composeRule.setFieldText("exercise_name", "$name renamed")
         // The archive switch and save button sit below the fold on small screens — scroll
         // the editor list first so the switch is composed before it is clicked.
-        composeRule.scrollToText("Save changes", containerTag = "exercise_editor_list")
+        composeRule.scrollListToText("Save changes", "exercise_editor_list")
         composeRule.onNodeWithTag("exercise_archived_switch").performClick()
-        composeRule.scrollToText("Save & archive", containerTag = "exercise_editor_list")
+        composeRule.scrollListToText("Save & archive", "exercise_editor_list")
         composeRule.onNodeWithText("Save & archive").performClick()
 
         // The search query persists on the library; the archived exercise is now hidden.
@@ -190,7 +190,7 @@ class ExerciseLibraryUiTest {
         composeRule.awaitText("Built-in exercise")
         composeRule.onNodeWithText("Weight tracking").assertIsDisplayed()
         composeRule.setFieldText("exercise_name", "Bench Press UI Renamed")
-        composeRule.scrollToText("Save changes", containerTag = "exercise_editor_list")
+        composeRule.scrollListToText("Save changes", "exercise_editor_list")
         composeRule.onNodeWithText("Save changes").performClick()
 
         // Back on the library; the retained "bench" query already lists the renamed row.
@@ -201,7 +201,7 @@ class ExerciseLibraryUiTest {
         composeRule.onNodeWithText("Bench Press UI Renamed").performClick()
         composeRule.awaitText("Built-in exercise")
         composeRule.setFieldText("exercise_name", "Bench Press")
-        composeRule.scrollToText("Save changes", containerTag = "exercise_editor_list")
+        composeRule.scrollListToText("Save changes", "exercise_editor_list")
         composeRule.onNodeWithText("Save changes").performClick()
         composeRule.awaitText("New custom exercise")
         composeRule.awaitText("Bench Press")

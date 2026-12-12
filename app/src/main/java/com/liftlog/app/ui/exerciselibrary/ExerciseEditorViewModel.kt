@@ -12,6 +12,8 @@ import com.liftlog.app.domain.model.MeasurementMode
 import com.liftlog.app.domain.model.WeightConvention
 import com.liftlog.app.domain.model.legacyExerciseTypeAlias
 import com.liftlog.app.domain.model.tracksWeightConvention
+import com.liftlog.app.ui.common.ExerciseDraft
+import com.liftlog.app.ui.common.exerciseDraftOf
 import com.liftlog.app.ui.workout.MAX_DURATION_SECONDS
 import com.liftlog.app.ui.workout.MIN_DURATION_SECONDS
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -52,6 +54,11 @@ data class ExerciseEditorUiState(
     val errorMessage: String? = null,
     /** One-shot snackbar text. */
     val message: String? = null,
+    /** One-shot: save succeeded; the screen pops back and reports this confirmation once
+     *  on the screen it returns to. */
+    val savedConfirmation: String? = null,
+    /** The draft snapshot taken when loading finished; the dirtiness baseline. */
+    val initialDraft: ExerciseDraft? = null,
     /** One-shot: save succeeded; the screen pops back. */
     val saved: Boolean = false,
 )
@@ -81,33 +88,31 @@ class ExerciseEditorViewModel(application: Application) : AndroidViewModel(appli
             try {
                 exerciseRepository.ensureCatalogSeeded()
                 if (exerciseId == null) {
-                    _state.update {
-                        ExerciseEditorUiState(isLoading = false)
-                    }
+                    val blank = ExerciseEditorUiState(isLoading = false)
+                    _state.update { blank.copy(initialDraft = exerciseDraftOf(blank)) }
                 } else {
                     val exercise = exerciseRepository.getExercise(exerciseId)
                         ?: throw IllegalArgumentException("Exercise not found")
-                    _state.update {
-                        it.copy(
-                            isLoading = false,
-                            exerciseId = exercise.exerciseId,
-                            isBuiltIn = !exercise.isCustom,
-                            name = exercise.name,
-                            category = exercise.category,
-                            equipment = exercise.equipment.orEmpty(),
-                            exerciseType = exercise.exerciseType,
-                            loadMode = exercise.loadMode,
-                            measurementMode = exercise.measurementMode,
-                            weightConvention = exercise.weightConvention,
-                            defaultRepMinText = exercise.defaultRepMin?.toString().orEmpty(),
-                            defaultRepMaxText = exercise.defaultRepMax?.toString().orEmpty(),
-                            defaultDurationMinText =
-                                exercise.defaultDurationMinSeconds?.toString().orEmpty(),
-                            defaultDurationMaxText =
-                                exercise.defaultDurationMaxSeconds?.toString().orEmpty(),
-                            isArchived = exercise.isArchived,
-                        )
-                    }
+                    val loaded = _state.value.copy(
+                        isLoading = false,
+                        exerciseId = exercise.exerciseId,
+                        isBuiltIn = !exercise.isCustom,
+                        name = exercise.name,
+                        category = exercise.category,
+                        equipment = exercise.equipment.orEmpty(),
+                        exerciseType = exercise.exerciseType,
+                        loadMode = exercise.loadMode,
+                        measurementMode = exercise.measurementMode,
+                        weightConvention = exercise.weightConvention,
+                        defaultRepMinText = exercise.defaultRepMin?.toString().orEmpty(),
+                        defaultRepMaxText = exercise.defaultRepMax?.toString().orEmpty(),
+                        defaultDurationMinText =
+                            exercise.defaultDurationMinSeconds?.toString().orEmpty(),
+                        defaultDurationMaxText =
+                            exercise.defaultDurationMaxSeconds?.toString().orEmpty(),
+                        isArchived = exercise.isArchived,
+                    )
+                    _state.update { loaded.copy(initialDraft = exerciseDraftOf(loaded)) }
                 }
             } catch (error: Exception) {
                 _state.update {
@@ -181,6 +186,10 @@ class ExerciseEditorViewModel(application: Application) : AndroidViewModel(appli
 
     fun consumeMessage() {
         _state.update { it.copy(message = null) }
+    }
+
+    fun consumeSavedConfirmation() {
+        _state.update { it.copy(savedConfirmation = null) }
     }
 
     fun save() {
@@ -280,12 +289,17 @@ class ExerciseEditorViewModel(application: Application) : AndroidViewModel(appli
                     )
                 }
                 exerciseRepository.saveExercise(saved)
-                _state.update {
-                    it.copy(
+                // Saved: the editor pops back to the screen that opened it and reports the
+                // confirmation there; the draft baseline moves to the saved state so no discard
+                // prompt can appear on the way out.
+                _state.update { current ->
+                    val savedState = current.copy(
                         isSaving = false,
                         saved = true,
-                        message = if (snapshot.isArchived) "Exercise archived" else "Exercise saved",
+                        savedConfirmation =
+                            if (snapshot.isArchived) "Exercise archived" else "Exercise saved",
                     )
+                    savedState.copy(initialDraft = exerciseDraftOf(savedState))
                 }
             } catch (error: Exception) {
                 _state.update {

@@ -11,6 +11,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.liftlog.app.AppContainer
 import com.liftlog.app.MainActivity
@@ -97,13 +98,12 @@ class RoutineFlowUiTest {
         composeRule.onNodeWithTag("sheet_apply").performClick()
         composeRule.awaitText("5 sets × 6–8 · 90 s rest")
 
-        // Create → the editor replaces itself with the edit entry for the new routine.
+        // Saving returns to the screen that opened the editor and confirms once there.
         composeRule.scrollToText("Create routine", containerTag = "routine_editor_list")
         composeRule.onNodeWithText("Create routine").performClick()
-        composeRule.awaitText("Edit routine")
+        composeRule.awaitText("Routine created")
 
-        // Back on Train: the real routine list shows the persisted routine.
-        composeRule.onNodeWithContentDescription("Back").performClick()
+        // The real routine list shows the persisted routine.
         composeRule.awaitText(name)
 
         // Persistence proof through the repository (the database is the source of truth).
@@ -147,8 +147,7 @@ class RoutineFlowUiTest {
 
         composeRule.scrollToText("Create routine", containerTag = "routine_editor_list")
         composeRule.onNodeWithText("Create routine").performClick()
-        composeRule.awaitText("Edit routine")
-        composeRule.onNodeWithContentDescription("Back").performClick()
+        composeRule.awaitText("Routine created")
         composeRule.awaitText(name)
 
         // Persisted on the routine slot itself.
@@ -224,7 +223,12 @@ class RoutineFlowUiTest {
         composeRule.awaitText("3 sets")
         composeRule.scrollToText("Create routine", containerTag = "routine_editor_list")
         composeRule.onNodeWithText("Create routine").performClick()
+        composeRule.awaitText("Routine created")
+        // Saving returns to the Train list; reopen the routine's editor from its row.
+        composeRule.onNodeWithText(name).performClick()
         composeRule.awaitText("Edit routine")
+        // Wait until the loaded content is composed (edit mode) before scrolling the list.
+        composeRule.awaitText("Save changes")
         // Checkpoint 2: the create flow persisted the slot.
         val createdSlots = runBlocking {
             val created = liftLogAppUnderTest().container.routineRepository
@@ -299,10 +303,18 @@ class RoutineFlowUiTest {
         composeRule.setFieldText("routine_name", name)
         composeRule.scrollToText("Create routine", containerTag = "routine_editor_list")
         composeRule.onNodeWithText("Create routine").performClick()
+        composeRule.awaitText("Routine created")
+        // Saving returns to the Train list; reopen the routine's editor from its row.
+        composeRule.onNodeWithText(name).performClick()
         composeRule.awaitText("Edit routine")
+        // Wait until the loaded content is composed (edit mode) before scrolling the list.
+        composeRule.awaitText("Save changes")
 
-        // Cancel keeps the routine.
-        composeRule.scrollToText("Delete routine", containerTag = "routine_editor_list")
+        // Cancel keeps the routine. Scroll by SCROLL SEMANTICS (deterministic) rather than
+        // injected swipe gestures: the gesture path proved unreliable here right after the
+        // create→return flow on the small viewport.
+        composeRule.onNodeWithTag("routine_editor_list")
+            .performScrollToNode(hasText("Delete routine"))
         composeRule.onNodeWithText("Delete routine").performClick()
         composeRule.awaitText("Delete routine?")
         composeRule.onNodeWithText("Cancel").performClick()

@@ -14,6 +14,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.lifecycle.viewModelScope
@@ -45,6 +46,20 @@ internal fun ComposeTestRule.awaitText(text: String, timeoutMillis: Long = 30_00
 /** Same generous-timeout [waitUntil] for arbitrary conditions (default 30 s). */
 internal fun ComposeTestRule.awaitCondition(timeoutMillis: Long = 30_000, condition: () -> Boolean) {
     waitUntil(timeoutMillis = timeoutMillis) { condition() }
+}
+
+/**
+ * Scrolls the tagged lazy container until [text] is actually DISPLAYED, using the container's
+ * scroll semantics. [scrollToText] cannot be used for targets below the fold: a composed-but-
+ * clipped node satisfies its text query, so it stops scrolling before the node is reachable —
+ * the scroll-semantics path guarantees the item is scrolled into the viewport.
+ */
+internal fun ComposeTestRule.scrollListToText(text: String, containerTag: String) {
+    awaitCondition {
+        onAllNodesWithTag(containerTag).fetchSemanticsNodes().isNotEmpty()
+    }
+    onNodeWithTag(containerTag).performScrollToNode(hasText(text))
+    onNodeWithText(text).assertIsDisplayed()
 }
 
 /**

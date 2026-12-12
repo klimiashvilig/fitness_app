@@ -52,6 +52,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -59,6 +60,9 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.liftlog.app.domain.model.showsDuration
 import com.liftlog.app.domain.model.showsReps
 import com.liftlog.app.ui.components.BackTopBar
+import com.liftlog.app.ui.common.UnsavedChangesDialog
+import com.liftlog.app.ui.common.isRoutineDraftDirty
+import com.liftlog.app.ui.common.routineDraftOf
 import com.liftlog.app.ui.components.EmptyState
 import com.liftlog.app.ui.components.ErrorState
 import com.liftlog.app.ui.components.LoadingState
@@ -90,6 +94,7 @@ fun RoutineEditorScreen(
     routineId: String?,
     onBack: () -> Unit,
     onOpenRoutine: (String, Boolean) -> Unit,
+    onSaved: (String) -> Unit = {},
     viewModel: RoutineEditorViewModel = viewModel(),
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -99,6 +104,15 @@ fun RoutineEditorScreen(
     var pickerOpen by rememberSaveable { mutableStateOf(false) }
     var slotEditorIndex by rememberSaveable { mutableIntStateOf(-1) }
     var deleteDialogOpen by rememberSaveable { mutableStateOf(false) }
+    var discardDialogOpen by rememberSaveable { mutableStateOf(false) }
+
+    // Unsaved-changes guard: every in-editor exit (top-bar back, system back) confirms first
+    // while the draft differs from the loaded snapshot; a clean draft leaves immediately.
+    val isDirty = isRoutineDraftDirty(state.initialDraft, routineDraftOf(state))
+    val requestExit = {
+        if (isDirty && !state.closed) discardDialogOpen = true else onBack()
+    }
+    BackHandler { requestExit() }
 
     LaunchedEffect(routineId) { viewModel.load(routineId) }
 
@@ -120,14 +134,22 @@ fun RoutineEditorScreen(
         }
     }
     LaunchedEffect(state.closed) {
-        if (state.closed) onBack()
+        if (state.closed) {
+            // A successful save reports its confirmation on the screen the editor returns to;
+            // a delete leaves silently.
+            state.savedConfirmation?.let { confirmation ->
+                viewModel.consumeSavedConfirmation()
+                onSaved(confirmation)
+            }
+            onBack()
+        }
     }
 
     Scaffold(
         topBar = {
             BackTopBar(
                 title = if (routineId == null) "New routine" else "Edit routine",
-                onBack = onBack,
+                onBack = requestExit,
             )
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -299,6 +321,16 @@ fun RoutineEditorScreen(
                     noWeights,
                 )
                 slotEditorIndex = -1
+            },
+        )
+    }
+
+    if (discardDialogOpen) {
+        UnsavedChangesDialog(
+            onKeepEditing = { discardDialogOpen = false },
+            onDiscard = {
+                discardDialogOpen = false
+                onBack()
             },
         )
     }

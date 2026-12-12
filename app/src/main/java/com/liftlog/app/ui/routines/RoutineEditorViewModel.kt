@@ -11,6 +11,8 @@ import com.liftlog.app.domain.model.RoutineExercise
 import com.liftlog.app.domain.model.WorkoutRoutine
 import com.liftlog.app.domain.model.showsDuration
 import com.liftlog.app.domain.model.showsReps
+import com.liftlog.app.ui.common.RoutineDraft
+import com.liftlog.app.ui.common.routineDraftOf
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -59,10 +61,16 @@ data class RoutineEditorUiState(
     val errorMessage: String? = null,
     /** One-shot snackbar text; the screen consumes it via [consumeMessage]. */
     val message: String? = null,
+    /** One-shot: the save succeeded and the screen is popping — the confirmation the
+     *  ORIGINATING screen shows (the shell delivers it after the editor leaves). */
+    val savedConfirmation: String? = null,
+    /** The draft snapshot taken when loading finished; the dirtiness baseline. */
+    val initialDraft: RoutineDraft? = null,
     /** One-shot: open the editor for this routine ([replaceCurrent] pops the create entry). */
     val openRoutineId: String? = null,
     val replaceCurrent: Boolean = false,
-    /** One-shot: the routine was deleted; the screen pops back. */
+    /** One-shot: leave the editor without further navigation — after a successful save or a
+     *  delete; the screen pops back (and reports [savedConfirmation] on the save path). */
     val closed: Boolean = false,
 )
 
@@ -92,15 +100,16 @@ class RoutineEditorViewModel(application: Application) : AndroidViewModel(applic
                     .filter { !it.isArchived }
                     .sortedBy { it.name.lowercase() }
                 if (routineId == null) {
+                    val blank = _state.value.copy(
+                        isLoading = false,
+                        routineId = null,
+                        name = "",
+                        description = "",
+                        slots = emptyList(),
+                        availableExercises = available,
+                    )
                     _state.update {
-                        it.copy(
-                            isLoading = false,
-                            routineId = null,
-                            name = "",
-                            description = "",
-                            slots = emptyList(),
-                            availableExercises = available,
-                        )
+                        blank.copy(initialDraft = routineDraftOf(blank))
                     }
                 } else {
                     val routine = routineRepository.getRoutine(routineId)
@@ -128,15 +137,16 @@ class RoutineEditorViewModel(application: Application) : AndroidViewModel(applic
                                     ?: false,
                             )
                         }
+                    val loaded = _state.value.copy(
+                        isLoading = false,
+                        routineId = routineId,
+                        name = routine.name,
+                        description = routine.description.orEmpty(),
+                        slots = slots,
+                        availableExercises = available,
+                    )
                     _state.update {
-                        it.copy(
-                            isLoading = false,
-                            routineId = routineId,
-                            name = routine.name,
-                            description = routine.description.orEmpty(),
-                            slots = slots,
-                            availableExercises = available,
-                        )
+                        loaded.copy(initialDraft = routineDraftOf(loaded))
                     }
                 }
             } catch (error: Exception) {
@@ -251,14 +261,17 @@ class RoutineEditorViewModel(application: Application) : AndroidViewModel(applic
                         ),
                         exercises = snapshot.slots.toDomainRows(""),
                     )
-                    _state.update {
-                        it.copy(
-                            isSaving = false,
+                    // Saved: the editor pops back to the screen that opened it and reports the
+                    // confirmation once there; the draft baseline moves to the saved state so no
+                    // discard prompt can appear on the way out.
+                    _state.update { current ->
+                        val saved = current.copy(
                             routineId = created.routineId,
-                            message = "Routine created",
-                            openRoutineId = created.routineId,
-                            replaceCurrent = true,
+                            isSaving = false,
+                            savedConfirmation = "Routine created",
+                            closed = true,
                         )
+                        saved.copy(initialDraft = routineDraftOf(saved))
                     }
                 } else {
                     routineRepository.saveRoutineWithExercises(
@@ -271,7 +284,14 @@ class RoutineEditorViewModel(application: Application) : AndroidViewModel(applic
                         ),
                         exercises = snapshot.slots.toDomainRows(routineId),
                     )
-                    _state.update { it.copy(isSaving = false, message = "Routine saved") }
+                    _state.update { current ->
+                        val saved = current.copy(
+                            isSaving = false,
+                            savedConfirmation = "Routine saved",
+                            closed = true,
+                        )
+                        saved.copy(initialDraft = routineDraftOf(saved))
+                    }
                 }
             } catch (error: Exception) {
                 _state.update {
@@ -315,6 +335,10 @@ class RoutineEditorViewModel(application: Application) : AndroidViewModel(applic
 
     fun consumeMessage() {
         _state.update { it.copy(message = null) }
+    }
+
+    fun consumeSavedConfirmation() {
+        _state.update { it.copy(savedConfirmation = null) }
     }
 
     fun consumeNavigation() {

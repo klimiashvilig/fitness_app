@@ -11,10 +11,14 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import kotlinx.coroutines.flow.MutableSharedFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.navigation.NavDestination
@@ -56,6 +60,17 @@ fun LiftLogAppShell() {
     val currentEntry by navController.currentBackStackEntryAsState()
     val selectedTab = rememberSelectedTab(currentEntry?.destination)
 
+    // Editor confirmations ("Routine created", "Exercise saved", …) are delivered HERE, one
+    // shot: the editor hands the message over BEFORE popping itself, so it survives the editor
+    // leaving composition. The shell-level channel is not saved, so a recreation (rotation)
+    // never repeats a message.
+    val shellSnackbarHostState = remember { SnackbarHostState() }
+    val editorConfirmations = remember { MutableSharedFlow<String>(extraBufferCapacity = 4) }
+    LaunchedEffect(Unit) {
+        editorConfirmations.collect { message -> shellSnackbarHostState.showSnackbar(message) }
+    }
+    val onEditorSaved: (String) -> Unit = { message -> editorConfirmations.tryEmit(message) }
+
     val tabs = remember(navController) {
         listOf(
             TabEntry("Home", Icons.Filled.Home) { navController.navigate(HomeDestination) },
@@ -67,6 +82,7 @@ fun LiftLogAppShell() {
     }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(shellSnackbarHostState) },
         bottomBar = {
             NavigationBar {
                 tabs.forEachIndexed { index, tab ->
@@ -134,6 +150,7 @@ fun LiftLogAppShell() {
                     routineId = null,
                     onBack = { navController.navigateUp() },
                     onOpenRoutine = openRoutineEditor,
+                    onSaved = onEditorSaved,
                 )
             }
             composable<RoutineEditorDestination> { entry ->
@@ -141,6 +158,7 @@ fun LiftLogAppShell() {
                     routineId = entry.toRoute<RoutineEditorDestination>().routineId,
                     onBack = { navController.navigateUp() },
                     onOpenRoutine = openRoutineEditor,
+                    onSaved = onEditorSaved,
                 )
             }
 
@@ -206,12 +224,14 @@ fun LiftLogAppShell() {
                 ExerciseEditorScreen(
                     exerciseId = null,
                     onBack = { navController.navigateUp() },
+                    onSaved = onEditorSaved,
                 )
             }
             composable<ExerciseEditorDestination> { entry ->
                 ExerciseEditorScreen(
                     exerciseId = entry.toRoute<ExerciseEditorDestination>().exerciseId,
                     onBack = { navController.navigateUp() },
+                    onSaved = onEditorSaved,
                 )
             }
         }
