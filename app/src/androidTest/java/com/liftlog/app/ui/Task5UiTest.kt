@@ -173,15 +173,16 @@ class Task5UiTest {
                 .fetchSemanticsNodes().isNotEmpty()
         }
         // The empty set stays visibly absent: no invented weight/reps, explicit unspecified
-        // target. The set line is one merged Text node, so target/incomplete are substring
-        // assertions on the row scrolled into view by its tag.
+        // target. Its status is derived — a set with nothing logged reads "not logged". The
+        // set line is one merged Text node, so substring assertions run on the row scrolled
+        // into view by its tag.
         composeRule.scrollUntilVisible("detail_set_0_1", "detail_list")
         composeRule.awaitCondition {
             composeRule.onAllNodesWithText("target unspecified", substring = true)
                 .fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.awaitCondition {
-            composeRule.onAllNodesWithText("incomplete", substring = true)
+            composeRule.onAllNodesWithText("not logged", substring = true)
                 .fetchSemanticsNodes().isNotEmpty()
         }
         // Exercise and session notes; the second exercise honestly has no sets.

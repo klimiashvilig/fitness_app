@@ -36,6 +36,9 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.liftlog.app.domain.model.SetEntry
+import com.liftlog.app.domain.model.SetOutcome
+import com.liftlog.app.domain.model.SessionExercise
+import com.liftlog.app.domain.model.setOutcome
 import com.liftlog.app.domain.model.WorkoutSession
 import com.liftlog.app.domain.model.WeightUnit
 import com.liftlog.app.domain.model.formatWeight
@@ -56,9 +59,9 @@ import java.util.Date
 /**
  * Historical session detail (Task 5, plan §9.1): every persisted exercise and set exactly as
  * stored — weight/reps only when present, the target range stated explicitly (including
- * "unspecified"), the warm-up distinction, and completed/incomplete as text, never color
- * alone. Nothing is invented: absent values stay visibly absent and target ranges are never
- * inferred from actual reps.
+ * "unspecified"), the warm-up distinction, and the DERIVED set status (not logged /
+ * completed / failed: below target) as text, never color alone. Nothing is invented: absent
+ * values stay visibly absent and target ranges are never inferred from actual reps.
  *
  * The presentation is a compact logbook, not a card dashboard (plan §3.4). Edit opens the
  * Task 4 editor over the completed session (KI-10 resolution); Delete is behind an explicit
@@ -316,7 +319,12 @@ private fun ExerciseDetailBlock(
             )
         }
         block.sets.forEachIndexed { setIndex, set ->
-            SetDetailLine(set = set, tagIndex = "${index}_$setIndex", weightUnit = weightUnit)
+            SetDetailLine(
+                set = set,
+                snapshot = block.sessionExercise,
+                tagIndex = "${index}_$setIndex",
+                weightUnit = weightUnit,
+            )
         }
     }
 }
@@ -325,12 +333,20 @@ private fun ExerciseDetailBlock(
  * One historical set as a compact logbook line. Every element is explicit text: warm-up
  * distinction, weight/reps/duration only when present (Task 7: the stored duration channel is
  * displayed accurately — seconds, `m:ss` at a minute and above — and never reinterpreted),
- * the target range(s) (or "unspecified"), and the completed/incomplete state — never conveyed
- * by color alone (plan §3.5).
+ * the target range(s) (or "unspecified"), and the derived set status — never conveyed by
+ * color alone.
  */
 @Composable
-private fun SetDetailLine(set: SetEntry, tagIndex: String, weightUnit: WeightUnit) {
+private fun SetDetailLine(
+    set: SetEntry,
+    snapshot: SessionExercise,
+    tagIndex: String,
+    weightUnit: WeightUnit,
+) {
     val colors = LocalLiftLogColors.current
+    // The set's status is DERIVED from what was logged against its target — the same rule
+    // the workout editor and the summary counts use.
+    val outcome = setOutcome(set, snapshot)
     val line = buildString {
         append(if (set.isWarmup) "Warm-up ${set.setNumber}" else "Set ${set.setNumber}")
         val weight = set.weightKg?.let { formatWeight(it, weightUnit) }
@@ -355,12 +371,22 @@ private fun SetDetailLine(set: SetEntry, tagIndex: String, weightUnit: WeightUni
         }
         if (set.rir != null) append(" · RIR ${set.rir}")
         append(" · ")
-        append(if (set.isCompleted) "completed" else "incomplete")
+        append(
+            when (outcome) {
+                SetOutcome.NOT_LOGGED -> "not logged"
+                SetOutcome.COMPLETED -> "completed"
+                SetOutcome.FAILED -> "failed: below target"
+            },
+        )
     }
     Text(
         text = line,
         style = MaterialTheme.typography.bodyMedium.tabular(),
-        color = if (set.isCompleted) colors.textPrimary else colors.textSecondary,
+        color = when (outcome) {
+            SetOutcome.NOT_LOGGED -> colors.textSecondary
+            SetOutcome.COMPLETED -> colors.textPrimary
+            SetOutcome.FAILED -> colors.error
+        },
         modifier = Modifier
             .padding(start = LiftLogSpacing.sm)
             .testTag("detail_set_$tagIndex"),
