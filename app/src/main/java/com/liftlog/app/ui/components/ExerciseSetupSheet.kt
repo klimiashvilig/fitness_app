@@ -10,8 +10,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -78,6 +82,9 @@ fun ExerciseSetupSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        // Content scrolls: a drag inside the sheet must never dismiss or drag it. Dismissal
+        // stays available via the Close button, the scrim tap, and system back.
+        sheetGesturesEnabled = false,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(
@@ -90,11 +97,20 @@ fun ExerciseSetupSheet(
                 .padding(bottom = LiftLogSpacing.lg),
             verticalArrangement = Arrangement.spacedBy(LiftLogSpacing.xs),
         ) {
-            Text(
-                text = "Set up exercise",
-                style = MaterialTheme.typography.titleLarge,
-                color = colors.textPrimary,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Set up exercise",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = colors.textPrimary,
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(onClick = onDismiss, modifier = Modifier.testTag("setup_close")) {
+                    Icon(Icons.Filled.Close, contentDescription = "Close")
+                }
+            }
             Text(
                 text = exercise.name,
                 style = MaterialTheme.typography.bodyMedium,

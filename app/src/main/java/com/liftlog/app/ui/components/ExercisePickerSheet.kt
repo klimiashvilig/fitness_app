@@ -14,10 +14,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -88,6 +92,9 @@ fun ExercisePickerSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        // Content scrolls: a drag inside the list must never dismiss or drag the sheet.
+        // Dismissal stays available via the Close button, the scrim tap, and system back.
+        sheetGesturesEnabled = false,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(
@@ -95,11 +102,20 @@ fun ExercisePickerSheet(
                 .fillMaxWidth()
                 .padding(horizontal = LiftLogSpacing.md),
         ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleLarge,
-                color = colors.textPrimary,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = colors.textPrimary,
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(onClick = onDismiss, modifier = Modifier.testTag("picker_close")) {
+                    Icon(Icons.Filled.Close, contentDescription = "Close")
+                }
+            }
             Spacer(Modifier.heightIn(min = LiftLogSpacing.xs))
             if (creatingCustom && allowCreateCustom) {
                 CustomExerciseForm(

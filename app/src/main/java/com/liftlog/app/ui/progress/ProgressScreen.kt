@@ -14,6 +14,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
@@ -573,6 +574,9 @@ private fun MeasurementEditorSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        // Content scrolls: a drag inside the sheet must never dismiss or drag it. Dismissal
+        // stays available via the Close button, the scrim tap, and system back.
+        sheetGesturesEnabled = false,
         modifier = Modifier.fillMaxWidth(),
     ) {
     Column(
@@ -587,11 +591,20 @@ private fun MeasurementEditorSheet(
             .testTag("bodyweight_editor"),
         verticalArrangement = Arrangement.spacedBy(LiftLogSpacing.xs),
     ) {
-        Text(
-            text = if (initial == null) "Add measurement" else "Edit measurement",
-            style = MaterialTheme.typography.titleLarge,
-            color = colors.textPrimary,
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = if (initial == null) "Add measurement" else "Edit measurement",
+                style = MaterialTheme.typography.titleLarge,
+                color = colors.textPrimary,
+                modifier = Modifier.weight(1f),
+            )
+            IconButton(onClick = onDismiss, modifier = Modifier.testTag("bodyweight_editor_close")) {
+                Icon(Icons.Filled.Close, contentDescription = "Close")
+            }
+        }
         OutlinedTextField(
             value = weightText,
             onValueChange = { weightText = it; weightError = null },

@@ -510,6 +510,9 @@ private fun SlotDefaultsSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        // Content scrolls: a drag inside the sheet must never dismiss or drag it. Dismissal
+        // stays available via the Close button, the scrim tap, and system back.
+        sheetGesturesEnabled = false,
         modifier = Modifier.fillMaxWidth(),
     ) {
         // Scrollable + bounded content: on small screens (verified on the API 24 emulator)
@@ -526,11 +529,20 @@ private fun SlotDefaultsSheet(
                 .padding(bottom = LiftLogSpacing.lg),
             verticalArrangement = Arrangement.spacedBy(LiftLogSpacing.xs),
         ) {
-            Text(
-                text = "Exercise defaults",
-                style = MaterialTheme.typography.titleLarge,
-                color = LocalLiftLogColors.current.textPrimary,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Exercise defaults",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = LocalLiftLogColors.current.textPrimary,
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(onClick = onDismiss, modifier = Modifier.testTag("slot_sheet_close")) {
+                    Icon(Icons.Filled.Close, contentDescription = "Close")
+                }
+            }
             Text(
                 text = slot.exerciseName,
                 style = MaterialTheme.typography.bodyMedium,
