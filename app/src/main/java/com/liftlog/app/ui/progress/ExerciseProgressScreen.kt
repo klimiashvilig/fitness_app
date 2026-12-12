@@ -1,6 +1,8 @@
 package com.liftlog.app.ui.progress
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -9,7 +11,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -22,6 +28,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -281,6 +290,10 @@ private fun ChartCard(
     }
 }
 
+/** Arrow icon size matching the record text (vertically centered with it). */
+private val RepRecordArrowSize = 14.dp
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RecordsCard(state: ExerciseProgressUiState) {
     val colors = LocalLiftLogColors.current
@@ -331,14 +344,42 @@ private fun RecordsCard(state: ExerciseProgressUiState) {
                 color = colors.textPrimary,
                 modifier = Modifier.padding(top = LiftLogSpacing.xs),
             )
-            Text(
-                text = state.repRecords.joinToString(" · ") { record ->
-                    "${record.actualReps} → ${formatWeight(record.weightKg, state.weightUnit)}"
-                },
-                style = MaterialTheme.typography.bodyMedium.tabular(),
-                color = colors.textPrimary,
+            // Each record is a vertically centered Row (reps, arrow icon, weight) — a
+            // "→" glyph inside a text string renders misaligned (low, like "_>") in the app
+            // font, so the arrow is a real icon sized to the text instead.
+            FlowRow(
                 modifier = Modifier.testTag("record_per_reps"),
-            )
+                horizontalArrangement = Arrangement.spacedBy(LiftLogSpacing.sm),
+                verticalArrangement = Arrangement.spacedBy(LiftLogSpacing.xxs),
+            ) {
+                state.repRecords.forEach { record ->
+                    val weight = formatWeight(record.weightKg, state.weightUnit)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(LiftLogSpacing.xxs),
+                        modifier = Modifier.semantics {
+                            contentDescription = "${record.actualReps} reps: $weight"
+                        },
+                    ) {
+                        Text(
+                            text = "${record.actualReps}",
+                            style = MaterialTheme.typography.bodyMedium.tabular(),
+                            color = colors.textPrimary,
+                        )
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                            contentDescription = null,
+                            tint = colors.textSecondary,
+                            modifier = Modifier.size(RepRecordArrowSize),
+                        )
+                        Text(
+                            text = weight,
+                            style = MaterialTheme.typography.bodyMedium.tabular(),
+                            color = colors.textPrimary,
+                        )
+                    }
+                }
+            }
         }
         if (state.durationRecords.isNotEmpty()) {
             Text(
