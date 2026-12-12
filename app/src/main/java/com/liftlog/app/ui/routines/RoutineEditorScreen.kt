@@ -64,18 +64,15 @@ import com.liftlog.app.ui.components.ErrorState
 import com.liftlog.app.ui.components.LoadingState
 import com.liftlog.app.ui.components.ExercisePickerSheet
 import com.liftlog.app.ui.components.MiniTag
+import com.liftlog.app.ui.components.validateDurationRangeText
+import com.liftlog.app.ui.components.validateRepRangeText
+import com.liftlog.app.ui.components.validateSetCountText
 import com.liftlog.app.ui.theme.LiftLogSpacing
 import com.liftlog.app.ui.theme.LocalLiftLogColors
 import com.liftlog.app.ui.theme.tabular
-import com.liftlog.app.ui.workout.MAX_DURATION_SECONDS
-import com.liftlog.app.ui.workout.MIN_DURATION_SECONDS
 
 /** Upper bound for the slot-defaults sheet content (scrolls internally beyond it). */
 private val SheetContentMaxHeight = 640.dp
-
-/** Duration sanity band aliases (Task 7, plan §24A.5 — engineering limit). */
-private const val MIN_DUR = MIN_DURATION_SECONDS
-private const val MAX_DUR = MAX_DURATION_SECONDS
 
 /**
  * Routine editor (plan §6.3): create/rename/edit a routine, add/remove/reorder its
@@ -457,39 +454,18 @@ private fun SlotDefaultsSheet(
     var restText by remember { mutableStateOf(slot.defaultRestSeconds?.toString().orEmpty()) }
     var noWeights by remember { mutableStateOf(slot.noWeights) }
 
+    val setsError = validateSetCountText(setsText)
     val setsValue = setsText.trim().toIntOrNull()
-    val setsError = when {
-        setsText.isBlank() -> "Enter a set count"
-        setsValue == null -> "Numbers only"
-        setsValue < 1 -> "At least 1 set"
-        else -> null
-    }
 
     val repMinValue = repMinText.trim().toIntOrNull()
     val repMaxValue = repMaxText.trim().toIntOrNull()
-    val repError = when {
-        repMinText.isBlank() && repMaxText.isBlank() -> null // Unspecified target range
-        repMinText.isBlank() || repMaxText.isBlank() -> "Enter both bounds or leave both empty"
-        repMinValue == null || repMaxValue == null -> "Numbers only"
-        repMinValue < 0 || repMaxValue < 0 -> "Reps must be 0 or more"
-        repMinValue > repMaxValue -> "Minimum must not exceed maximum"
-        else -> null
-    }
+    val repError = validateRepRangeText(repMinText, repMaxText)
 
-    // Task 7: target DURATION defaults (seconds) — same all-or-nothing rule inside the
+    // Target DURATION defaults (seconds) follow the same all-or-nothing rule inside the
     // 1..86 400 s engineering band (repository validation boundary).
     val durationMinValue = durationMinText.trim().toIntOrNull()
     val durationMaxValue = durationMaxText.trim().toIntOrNull()
-    val durationError = when {
-        durationMinText.isBlank() && durationMaxText.isBlank() -> null // Unspecified
-        durationMinText.isBlank() || durationMaxText.isBlank() ->
-            "Enter both bounds or leave both empty"
-        durationMinValue == null || durationMaxValue == null -> "Whole seconds only"
-        durationMinValue !in MIN_DUR..MAX_DUR || durationMaxValue !in MIN_DUR..MAX_DUR ->
-            "Duration must be within $MIN_DUR..$MAX_DUR seconds"
-        durationMinValue > durationMaxValue -> "Minimum must not exceed maximum"
-        else -> null
-    }
+    val durationError = validateDurationRangeText(durationMinText, durationMaxText)
 
     val restValue = restText.trim().toIntOrNull()
     val restError = when {
@@ -572,8 +548,8 @@ private fun SlotDefaultsSheet(
             }
 
             if (slot.measurementMode.showsDuration) {
-                // Task 7: routine-slot duration defaults, copied into set rows at session
-                // start exactly like the rep defaults (plan §24A.4/§24A.5).
+                // Routine-slot duration defaults are copied into set rows at session start
+                // exactly like the rep defaults.
                 Row(horizontalArrangement = Arrangement.spacedBy(LiftLogSpacing.sm)) {
                     OutlinedTextField(
                         value = durationMinText,

@@ -65,12 +65,14 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.liftlog.app.domain.model.Exercise
 import com.liftlog.app.domain.model.SetOutcome
 import com.liftlog.app.domain.model.WeightUnit
 import com.liftlog.app.ui.components.BackTopBar
 import com.liftlog.app.ui.components.EmptyState
 import com.liftlog.app.ui.components.ErrorState
 import com.liftlog.app.ui.components.ExercisePickerSheet
+import com.liftlog.app.ui.components.ExerciseSetupSheet
 import com.liftlog.app.ui.components.LoadingState
 import com.liftlog.app.ui.components.MiniTag
 import com.liftlog.app.ui.components.LiftLogDropdown
@@ -104,6 +106,10 @@ fun ActiveWorkoutScreen(
     val colors = LocalLiftLogColors.current
     val snackbarHostState = remember { SnackbarHostState() }
     var pickerOpen by rememberSaveable { mutableStateOf(false) }
+    // The picked exercise for the setup step is transient UI state (the picker hands it
+    // over directly, including freshly created custom exercises that the loaded exercise
+    // list does not contain yet), so it is not saved across configuration changes.
+    var setupExercise by remember { mutableStateOf<Exercise?>(null) }
     var setDetailsIndex by rememberSaveable { mutableStateOf<Pair<Int, Int>?>(null) }
     var removeExerciseIndex by rememberSaveable { mutableStateOf<Int?>(null) }
     var removeSetIndex by rememberSaveable { mutableStateOf<Pair<Int, Int>?>(null) }
@@ -133,6 +139,7 @@ fun ActiveWorkoutScreen(
     LaunchedEffect(state.isExiting) {
         if (state.isExiting) {
             pickerOpen = false
+            setupExercise = null
             setDetailsIndex = null
             removeExerciseIndex = null
             removeSetIndex = null
@@ -212,10 +219,24 @@ fun ActiveWorkoutScreen(
             exercises = state.availableExercises,
             onDismiss = { pickerOpen = false },
             onPick = { exercise ->
-                viewModel.addExercise(exercise)
+                // Every pick (existing or freshly created) goes through the "Set up
+                // exercise" step so the new exercise's sets carry targets from the start.
                 pickerOpen = false
+                setupExercise = exercise
             },
             allowCreateCustom = true,
+        )
+    }
+
+    val exerciseToSetup = setupExercise
+    if (exerciseToSetup != null) {
+        ExerciseSetupSheet(
+            exercise = exerciseToSetup,
+            onDismiss = { setupExercise = null },
+            onConfirm = { plan ->
+                viewModel.addExerciseWithSetup(exerciseToSetup, plan)
+                setupExercise = null
+            },
         )
     }
 

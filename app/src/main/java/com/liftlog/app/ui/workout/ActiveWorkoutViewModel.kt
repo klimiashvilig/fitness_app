@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.liftlog.app.LiftLogApp
 import com.liftlog.app.data.repo.SessionRepository
 import com.liftlog.app.domain.model.Exercise
+import com.liftlog.app.domain.model.ExerciseSetupPlan
 import com.liftlog.app.domain.model.LoadMode
 import com.liftlog.app.domain.model.MeasurementMode
 import com.liftlog.app.domain.model.PreviousPerformance
@@ -491,6 +492,18 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
         val sessionId = _state.value.sessionId ?: return
         runMutation("Could not add the exercise") {
             sessionRepository.addExercise(sessionId, exercise.exerciseId)
+        }
+    }
+
+    /**
+     * Adds the exercise WITH its confirmed setup plan: the N working sets and their targets
+     * are created in one repository transaction (the picker's "Set up exercise" step).
+     */
+    fun addExerciseWithSetup(exercise: Exercise, plan: ExerciseSetupPlan) {
+        if (isEditorLocked) return
+        val sessionId = _state.value.sessionId ?: return
+        runMutation("Could not add the exercise") {
+            sessionRepository.addExerciseWithSets(sessionId, exercise.exerciseId, plan)
         }
     }
 

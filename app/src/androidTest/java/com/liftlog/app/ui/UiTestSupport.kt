@@ -188,6 +188,24 @@ internal fun ComposeTestRule.pickExerciseFromOpenPicker(query: String, rowText: 
     onNodeWithText(rowText).performClick()
 }
 
+/**
+ * Confirms the "Set up exercise" step the live-workout picker shows after a pick (or after
+ * creating a custom exercise). [setCount] chooses the dropdown option; the setup sheet then
+ * confirms with its current targets and the sheet leaves the tree.
+ */
+internal fun ComposeTestRule.confirmExerciseSetup(setCount: String? = null) {
+    awaitCondition {
+        onAllNodesWithTag("setup_confirm").fetchSemanticsNodes().isNotEmpty()
+    }
+    if (setCount != null) {
+        selectDropdownOption("setup_sets", setCount)
+    }
+    onNodeWithTag("setup_confirm").performClick()
+    awaitCondition {
+        onAllNodesWithTag("setup_confirm").fetchSemanticsNodes().isEmpty()
+    }
+}
+
 /** The test container wired into the running app (replaced per UI test class). */
 internal fun liftLogAppUnderTest(): LiftLogApp =
     InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as LiftLogApp

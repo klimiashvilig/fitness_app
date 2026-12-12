@@ -9,6 +9,7 @@ import com.liftlog.app.data.db.entity.SessionExerciseEntity
 import com.liftlog.app.data.db.entity.SetEntryEntity
 import com.liftlog.app.data.db.entity.WorkoutSessionEntity
 import com.liftlog.app.domain.model.CompletedSessionSummary
+import com.liftlog.app.domain.model.ExerciseSetupPlan
 import com.liftlog.app.domain.model.PreviousPerformance
 import com.liftlog.app.domain.model.SessionExercise
 import com.liftlog.app.domain.model.SetEntry
@@ -21,6 +22,7 @@ import com.liftlog.app.domain.model.newRecordId
 import com.liftlog.app.domain.model.prefillSets
 import com.liftlog.app.domain.model.resolveTargetDurationRange
 import com.liftlog.app.domain.model.resolveTargetRepRange
+import com.liftlog.app.domain.model.resolveTargets
 import com.liftlog.app.domain.model.showsDuration
 import com.liftlog.app.domain.model.showsReps
 import kotlinx.coroutines.flow.Flow
@@ -149,6 +151,19 @@ interface SessionRepository {
      * exist or the exercise is unknown.
      */
     suspend fun addExercise(sessionId: String, exerciseId: String): SessionExercise
+
+    /**
+     * Adds one exercise at the end of the session AND its [ExerciseSetupPlan.setCount] working
+     * sets in ONE transaction: every set carries the plan's targets, resolved per channel
+     * (plan value wins, then the exercise default) and filtered by the session exercise's
+     * frozen measurement snapshot. Warm-ups are never created; sets start unlogged. Throws
+     * IllegalArgumentException when the session does not exist or the exercise is unknown.
+     */
+    suspend fun addExerciseWithSets(
+        sessionId: String,
+        exerciseId: String,
+        plan: ExerciseSetupPlan,
+    ): SessionExercise
 
     /**
      * Atomically replaces a session's exercise rows (reorder / remove / add). The list must be a
@@ -616,8 +631,54 @@ class RoomSessionRepository(
                 exerciseId = exerciseId,
                 exerciseOrder = order,
                 notes = null,
-            )
+            ),
         )
+    }
+
+    override suspend fun addExerciseWithSets(
+        sessionId: String,
+        exerciseId: String,
+        plan: ExerciseSetupPlan,
+    ): SessionExercise {
+        val session = getSessionOrThrow(sessionId)
+        val exercise = exerciseDao.getById(exerciseId)?.toDomain()
+            ?: throw IllegalArgumentException("Exercise $exerciseId does not exist")
+        val order = sessionDao.getSessionExercises(sessionId).size + 1
+        return database.withTransaction {
+            val savedExercise = saveSessionExercise(
+                SessionExercise(
+                    sessionExerciseId = "",
+                    sessionId = session.sessionId,
+                    exerciseId = exerciseId,
+                    exerciseOrder = order,
+                    notes = null,
+                ),
+            )
+            // Targets resolve through the SAME precedence as a routine start (plan value wins,
+            // then the exercise default) and respect the frozen measurement snapshot.
+            val targets = plan.resolveTargets(exercise, savedExercise.measurementMode)
+            (1..plan.setCount).forEach { setNumber ->
+                saveSet(
+                    SetEntry(
+                        setId = "",
+                        sessionExerciseId = savedExercise.sessionExerciseId,
+                        setNumber = setNumber,
+                        weightKg = null,
+                        actualReps = null,
+                        targetRepMin = targets.targetRepMin,
+                        targetRepMax = targets.targetRepMax,
+                        targetDurationMinSeconds = targets.targetDurationMinSeconds,
+                        targetDurationMaxSeconds = targets.targetDurationMaxSeconds,
+                        isWarmup = false,
+                        isCompleted = false,
+                        rir = null,
+                        createdAt = 0L,
+                        updatedAt = 0L,
+                    ),
+                )
+            }
+            savedExercise
+        }
     }
 
     override suspend fun replaceSessionExercises(

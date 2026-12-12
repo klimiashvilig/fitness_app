@@ -80,6 +80,9 @@ class Task7UiTest {
             composeRule.onAllNodes(hasTestTag("picker_search")).fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.pickExerciseFromOpenPicker(exercise.name.takeLast(8), exercise.name)
+        // The workout picker routes every pick through the "Set up exercise" step; one set
+        // keeps these tests' single-set assertions intact.
+        composeRule.confirmExerciseSetup(setCount = "1")
         composeRule.awaitCondition {
             composeRule.onAllNodes(hasTestTag("exercise_row_0")).fetchSemanticsNodes().isNotEmpty()
         }
@@ -122,6 +125,9 @@ class Task7UiTest {
             composeRule.onAllNodes(hasTestTag("picker_search")).fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.pickExerciseFromOpenPicker(exercise.name.takeLast(8), exercise.name)
+        // The workout picker routes every pick through the "Set up exercise" step; one set
+        // keeps these tests' single-set assertions intact.
+        composeRule.confirmExerciseSetup(setCount = "1")
         composeRule.awaitCondition {
             composeRule.onAllNodes(hasTestTag("exercise_row_0")).fetchSemanticsNodes().isNotEmpty()
         }
@@ -196,6 +202,9 @@ class Task7UiTest {
             composeRule.onAllNodes(hasTestTag("picker_search")).fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.pickExerciseFromOpenPicker(exercise.name.takeLast(8), exercise.name)
+        // The workout picker routes every pick through the "Set up exercise" step; one set
+        // keeps these tests' single-set assertions intact.
+        composeRule.confirmExerciseSetup(setCount = "1")
         composeRule.awaitCondition {
             composeRule.onAllNodes(hasTestTag("exercise_row_0")).fetchSemanticsNodes().isNotEmpty()
         }

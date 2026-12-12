@@ -351,10 +351,9 @@ class Task6UiTest {
         }
         composeRule.onNodeWithTag("add_exercise_button").performClick()
         pickExerciseInSheet(exercise.name)
-        composeRule.awaitCondition {
-            composeRule.onAllNodes(hasTestTag("exercise_add_set_0")).fetchSemanticsNodes().isNotEmpty()
-        }
-        composeRule.onNodeWithTag("exercise_add_set_0").performClick()
+        // The workout picker routes every pick through the "Set up exercise" step; one set
+        // keeps this test's single-set assertions intact (the setup step itself persists it).
+        composeRule.confirmExerciseSetup(setCount = "1")
 
         // Type 155 lb into the weight field — the field is in the display unit now.
         composeRule.awaitCondition {

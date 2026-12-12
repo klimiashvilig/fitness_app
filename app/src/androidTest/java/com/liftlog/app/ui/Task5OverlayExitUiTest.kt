@@ -295,6 +295,9 @@ class Task5OverlayExitUiTest {
         composeRule.onNodeWithTag("add_exercise_button").performClick()
         composeRule.awaitCondition { composeRule.tagPresent("picker_search") }
         composeRule.pickExerciseFromOpenPicker(second.name.takeLast(8), second.name)
+        // The workout picker routes every pick through the "Set up exercise" step; one set
+        // keeps this test focused on overlay dismissal.
+        composeRule.confirmExerciseSetup(setCount = "1")
         composeRule.awaitCondition {
             runBlocking { sessionRepository().getSessionExercises(session.sessionId) }.size == 2
         }

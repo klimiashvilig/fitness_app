@@ -131,11 +131,20 @@ class ActiveWorkoutUiTest {
             composeRule.onAllNodes(hasTestTag("picker_search")).fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.pickExerciseFromOpenPicker(exercise.name.takeLast(8), exercise.name)
+        // The picker routes the pick through the "Set up exercise" step: confirm one set.
+        composeRule.confirmExerciseSetup(setCount = "1")
 
         composeRule.awaitCondition {
             composeRule.onAllNodes(hasTestTag("exercise_row_0")).fetchSemanticsNodes().isNotEmpty()
         }
-        // A new workout starts without sets; adding one persists it.
+        // The setup step persists the confirmed set; "Add set" appends another.
+        composeRule.awaitCondition {
+            runBlocking {
+                val sessionExercise = sessionRepository().getSessionExercises(inProgressSession()!!.sessionId)
+                    .single()
+                sessionRepository().getSets(sessionExercise.sessionExerciseId).size == 1
+            }
+        }
         composeRule.onNodeWithTag("exercise_add_set_0").performClick()
         composeRule.awaitCondition {
             composeRule.onAllNodes(hasTestTag("set_row_0_0")).fetchSemanticsNodes().isNotEmpty()
@@ -144,7 +153,7 @@ class ActiveWorkoutUiTest {
         val sessionExercises = runBlocking { sessionRepository().getSessionExercises(session.sessionId) }
         assertEquals(1, sessionExercises.size)
         assertEquals(exercise.exerciseId, sessionExercises[0].exerciseId)
-        assertEquals(1, runBlocking { sessionRepository().getSets(sessionExercises[0].sessionExerciseId) }.size)
+        assertEquals(2, runBlocking { sessionRepository().getSets(sessionExercises[0].sessionExerciseId) }.size)
     }
 
     @Test
@@ -157,8 +166,9 @@ class ActiveWorkoutUiTest {
         composeRule.onNodeWithTag("add_exercise_button").performClick()
         composeRule.awaitText("Bench Press")
 
-        // Picking it starts a real session exercise from the catalog.
+        // Picking it starts a real session exercise from the catalog — through the setup step.
         composeRule.onNodeWithText("Bench Press").performClick()
+        composeRule.confirmExerciseSetup(setCount = "1")
         composeRule.awaitCondition {
             composeRule.onAllNodes(hasTestTag("exercise_row_0")).fetchSemanticsNodes().isNotEmpty()
         }
