@@ -54,6 +54,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -68,6 +70,10 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.liftlog.app.domain.model.Exercise
 import com.liftlog.app.domain.model.SetOutcome
 import com.liftlog.app.domain.model.WeightUnit
+import com.liftlog.app.domain.model.copyPreviousWeightKg
+import com.liftlog.app.domain.model.formatWeight
+import com.liftlog.app.domain.model.previousSameKindSet
+import com.liftlog.app.domain.model.weightUnitLabel
 import com.liftlog.app.ui.components.BackTopBar
 import com.liftlog.app.ui.components.EmptyState
 import com.liftlog.app.ui.components.ErrorState
@@ -203,6 +209,7 @@ fun ActiveWorkoutScreen(
                 onDurationText = viewModel::onDurationTextChange,
                 onDurationCommit = viewModel::commitDuration,
                 onSetWeightUnit = viewModel::onSetWeightUnitSelected,
+                onCopyPreviousWeight = viewModel::copyPreviousWeight,
                 onPrefill = viewModel::prefillFromPrevious,
                 onExerciseNotes = viewModel::onExerciseNotesChange,
                 onExerciseNotesCommit = viewModel::commitExerciseNotes,
@@ -388,6 +395,7 @@ private fun ActiveWorkoutList(
     onDurationText: (Int, Int, String) -> Unit,
     onDurationCommit: (Int, Int) -> Unit,
     onSetWeightUnit: (Int, Int, WeightUnit) -> Unit,
+    onCopyPreviousWeight: (Int, Int) -> Unit,
     onPrefill: (Int) -> Unit,
     onExerciseNotes: (Int, String) -> Unit,
     onExerciseNotesCommit: (Int) -> Unit,
@@ -460,6 +468,7 @@ private fun ActiveWorkoutList(
                     onDurationText = { setIndex, value -> onDurationText(index, setIndex, value) },
                     onDurationCommit = { setIndex -> onDurationCommit(index, setIndex) },
                     onSetWeightUnit = { setIndex, unit -> onSetWeightUnit(index, setIndex, unit) },
+                    onCopyPreviousWeight = { setIndex -> onCopyPreviousWeight(index, setIndex) },
                     onPrefill = { onPrefill(index) },
                     onNotes = { value -> onExerciseNotes(index, value) },
                     onNotesCommit = { onExerciseNotesCommit(index) },
@@ -560,6 +569,7 @@ private fun ExerciseBlock(
     onDurationText: (Int, String) -> Unit,
     onDurationCommit: (Int) -> Unit,
     onSetWeightUnit: (Int, WeightUnit) -> Unit,
+    onCopyPreviousWeight: (Int) -> Unit,
     onPrefill: () -> Unit,
     onNotes: (String) -> Unit,
     onNotesCommit: () -> Unit,
@@ -689,6 +699,12 @@ private fun ExerciseBlock(
                     onDurationText = { value -> onDurationText(setIndex, value) },
                     onDurationCommit = { onDurationCommit(setIndex) },
                     onSetWeightUnit = { unit -> onSetWeightUnit(setIndex, unit) },
+                    copyPreviousWeightKg = copyPreviousWeightKg(
+                        set.allowsWeight, set.weightKg == null && set.weightText.isBlank(),
+                        previousSameKindSet(exercise.sets, setIndex) { it.isWarmup }?.weightKg,
+                        editable,
+                    ),
+                    onCopyPreviousWeight = { onCopyPreviousWeight(setIndex) },
                     focusManager = focusManager,
                 )
                 HorizontalDivider(color = colors.divider)
@@ -762,6 +778,9 @@ private fun SetRow(
     onDurationText: (String) -> Unit,
     onDurationCommit: () -> Unit,
     onSetWeightUnit: (WeightUnit) -> Unit,
+    /** Non-null only when the copy-previous-weight action applies (pure rule in the domain). */
+    copyPreviousWeightKg: Double?,
+    onCopyPreviousWeight: () -> Unit,
     focusManager: FocusManager,
 ) {
     val colors = LocalLiftLogColors.current
@@ -870,6 +889,26 @@ private fun SetRow(
             }
         }
 
+        if (copyPreviousWeightKg != null) {
+            val label = "= ${formatWeight(copyPreviousWeightKg, set.displayUnit)} " +
+                weightUnitLabel(set.displayUnit)
+            TextButton(
+                onClick = onCopyPreviousWeight,
+                enabled = editable,
+                modifier = Modifier
+                    .heightIn(min = LiftLogSpacing.touchTargetMin)
+                    .semantics {
+                        contentDescription = "Copy previous set's weight ($label)"
+                    }
+                    .testTag("copy_prev_weight_${exerciseIndex}_$setIndex"),
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.bodySmall.tabular(),
+                    color = colors.accent,
+                )
+            }
+        }
         val inputError = set.inputError
         if (inputError != null) {
             Text(

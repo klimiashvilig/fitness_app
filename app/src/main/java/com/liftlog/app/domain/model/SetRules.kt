@@ -116,3 +116,40 @@ fun setOutcome(set: SetEntry, snapshot: SessionExercise): SetOutcome = setOutcom
     targetRepMin = set.targetRepMin,
     targetDurationMinSeconds = set.targetDurationMinSeconds,
 )
+/**
+ * The set whose weight may be copied INTO the set at [index]: the preceding set of the SAME
+ * KIND — the warm-up block or the working block. The first set of each block has no source
+ * (a working set never copies from a warm-up and vice versa). Pure and index-based, so the
+ * rule is JVM-unit-testable without any UI types.
+ */
+fun <T> previousSameKindSet(sets: List<T>, index: Int, isWarmup: (T) -> Boolean): T? {
+    val target = sets.getOrNull(index) ?: return null
+    val previous = sets.getOrNull(index - 1) ?: return null
+    return if (isWarmup(previous) == isWarmup(target)) previous else null
+}
+
+/**
+ * The kilogram value the contextual "copy previous set's weight" action copies, or null when
+ * the action must not appear: the exercise must record external weight, this set's weight must
+ * be empty, the previous same-kind set must hold a stored weight, and the editor must not be
+ * locked.
+ */
+fun copyPreviousWeightKg(
+    allowsWeight: Boolean,
+    setWeightEmpty: Boolean,
+    previousWeightKg: Double?,
+    editorEditable: Boolean,
+): Double? =
+    if (allowsWeight && setWeightEmpty && editorEditable && previousWeightKg != null) {
+        previousWeightKg
+    } else {
+        null
+    }
+
+/**
+ * The weight an APPENDED working set starts with: the previous working set's stored weight,
+ * and only when the exercise records external weight (warm-ups ramp and never prefill). A
+ * prefilled weight alone never logs a set — reps stay required (the derived completion rule).
+ */
+fun appendedSetWeightKg(loadMode: LoadMode, previousWorkingSet: SetEntry?): Double? =
+    if (loadMode.allowsExternalWeight) previousWorkingSet?.weightKg else null

@@ -15,6 +15,7 @@ import com.liftlog.app.domain.model.SessionExercise
 import com.liftlog.app.domain.model.SetEntry
 import com.liftlog.app.domain.model.WorkoutSession
 import com.liftlog.app.domain.model.allowsExternalWeight
+import com.liftlog.app.domain.model.appendedSetWeightKg
 import com.liftlog.app.domain.model.effectiveLoadMode
 import com.liftlog.app.domain.model.effectiveWeightConvention
 import com.liftlog.app.domain.model.isSetLogged
@@ -741,6 +742,10 @@ class RoomSessionRepository(
             ?: throw IllegalArgumentException("Session exercise $sessionExerciseId does not exist")
         val existing = getSets(sessionExerciseId).sortedBy { it.setNumber }
         val last = existing.lastOrNull()
+        // Working-set prefill: the new set starts with the previous WORKING set's weight when
+        // the exercise records external weight (warm-ups ramp and never prefill). A prefilled
+        // weight alone never logs a set — reps stay required.
+        val previousWorking = existing.lastOrNull { !it.isWarmup }
         val created = saveSet(
             SetEntry(
                 setId = "",
@@ -750,7 +755,7 @@ class RoomSessionRepository(
                 // not. Targets are inherited PER CHANNEL — the frozen snapshot decides which
                 // channels this session exercise records. The entered unit inherits from the
                 // preceding set (null falls back to the global preference at the UI boundary).
-                weightKg = null,
+                weightKg = appendedSetWeightKg(sessionExercise.loadMode, previousWorking),
                 weightUnit = last?.weightUnit,
                 actualReps = null,
                 targetRepMin = if (sessionExercise.measurementMode.showsReps) {

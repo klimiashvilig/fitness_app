@@ -17,6 +17,8 @@ import com.liftlog.app.domain.model.WeightConvention
 import com.liftlog.app.domain.model.WeightUnit
 import com.liftlog.app.domain.model.WorkoutSession
 import com.liftlog.app.domain.model.WorkoutSummary
+import com.liftlog.app.domain.model.copyPreviousWeightKg
+import com.liftlog.app.domain.model.previousSameKindSet
 import com.liftlog.app.domain.model.allowsExternalWeight
 import com.liftlog.app.domain.model.canonicalWeightValue
 import com.liftlog.app.domain.model.displayUnitFor
@@ -513,6 +515,51 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
         val exercise = _state.value.exercises.getOrNull(index) ?: return
         runMutation("Could not remove the exercise") {
             sessionRepository.deleteExercise(exercise.sessionExerciseId)
+        }
+    }
+
+    /**
+     * Copies the PREVIOUS same-kind set's weight and entered unit into this set through the
+     * normal set-save path (the repository recomputes derived completion, so a reps-filled set
+     * becomes logged). The rule lives in the pure domain layer; the UI only offers the action
+     * when [copyPreviousWeightKg] says so.
+     */
+    fun copyPreviousWeight(exerciseIndex: Int, setIndex: Int) {
+        if (isEditorLocked) return
+        val sets = _state.value.exercises.getOrNull(exerciseIndex)?.sets ?: return
+        val source = previousSameKindSet(sets, setIndex) { it.isWarmup } ?: return
+        val target = sets.getOrNull(setIndex) ?: return
+        // The SAME pure rule the UI uses to decide whether the action appears — the ViewModel
+        // enforces it too, so a stale row can never write an unexpected value.
+        val weightKg = copyPreviousWeightKg(
+            allowsWeight = target.allowsWeight,
+            setWeightEmpty = target.weightKg == null && target.weightText.isBlank(),
+            previousWeightKg = source.weightKg,
+            editorEditable = !isEditorLocked,
+        ) ?: return
+        val setId = target.setId
+        runMutation("Could not copy the weight") {
+            val stored = sessionRepository.getSet(setId) ?: return@runMutation
+            val unit = source.weightUnit
+            sessionRepository.saveSet(stored.copy(weightKg = weightKg, weightUnit = unit))
+            // The row's live buffer survives a reload, so a PROGRAMMATIC copy must re-render it
+            // too — otherwise the preserved blank buffer would keep the field empty.
+            _state.update { current ->
+                current.copy(
+                    exercises = current.exercises.mapIndexed { exerciseIdx, exercise ->
+                        if (exerciseIdx != exerciseIndex) exercise else exercise.copy(
+                            sets = exercise.sets.map { set ->
+                                if (set.setId != setId) set else set.copy(
+                                    weightText = formatWeightForInput(weightKg, unit ?: current.weightUnit),
+                                    weightKg = weightKg,
+                                    weightUnit = unit,
+                                    displayUnit = displayUnitFor(unit, current.weightUnit),
+                                )
+                            },
+                        )
+                    },
+                )
+            }
         }
     }
 
