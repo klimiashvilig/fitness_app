@@ -31,10 +31,16 @@ class BackupCodecTest {
                         targetRepMax = null,
                         rir = null,
                     ),
-                    BackupFixtures.validSetEntry(id = "st-2").copy(weightKg = 82.5),
+                    // A non-null entered unit must survive the codec byte-for-byte.
+                    BackupFixtures.validSetEntry(id = "st-2")
+                        .copy(weightKg = 82.5, weightUnit = "LB"),
                 ),
                 bodyweightMeasurements = listOf(
-                    BackupFixtures.validBodyweight().copy(weightKg = 82.5, notes = null),
+                    BackupFixtures.validBodyweight()
+                        .copy(weightKg = 82.5, notes = null, weightUnit = "LB"),
+                ),
+                routineExercises = listOf(
+                    BackupFixtures.validRoutineExercise().copy(noWeights = true),
                 ),
             ),
         )

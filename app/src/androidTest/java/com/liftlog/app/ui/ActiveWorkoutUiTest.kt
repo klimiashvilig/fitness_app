@@ -216,6 +216,48 @@ class ActiveWorkoutUiTest {
     }
 
     @Test
+    fun noWeightsToggleConfirmsThenClearsLoggedWeightsAndKeepsReps() {
+        val exercise = saveExercise("UI Noweight ${UUID.randomUUID().toString().take(8)}")
+        val routineName = "UI NW routine ${UUID.randomUUID().toString().take(8)}"
+        createRoutine(routineName, listOf(Triple(exercise.exerciseId, 1, null to null)))
+
+        openWorkoutForRoutine()
+        typeAndCommit("weight_field_0_0", "80")
+        composeRule.selectDropdownOption("reps_field_0_0", "5")
+        composeRule.awaitCondition {
+            val set = committedSets().first()
+            set.weightKg == 80.0 && set.actualReps == 5
+        }
+
+        // Flipping the per-exercise switch on clears stored weights — the screen confirms
+        // first and names exactly how many sets are affected.
+        scrollIntoView("exercise_no_weights_0")
+        composeRule.onNodeWithTag("exercise_no_weights_0").performClick()
+        composeRule.awaitText("Turn off weights?")
+        composeRule.awaitCondition {
+            composeRule.onAllNodesWithText(
+                "This clears the logged weights of 1 set in this exercise.",
+                substring = true,
+            ).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("Turn off weights").performClick()
+
+        // The session exercise snapshots NO_EXTERNAL_LOAD and the stored weights are gone —
+        // reps survive.
+        composeRule.awaitCondition {
+            committedExercises().single().loadMode == LoadMode.NO_EXTERNAL_LOAD
+        }
+        composeRule.awaitCondition {
+            val set = committedSets().first()
+            set.weightKg == null && set.actualReps == 5
+        }
+        // The status stays honest: with weight no longer required, the logged reps make the
+        // set LOGGED (no target configured → COMPLETED).
+        composeRule.onNodeWithTag("set_status_0_0")
+            .assertContentDescriptionContains("logged, met target", substring = true)
+    }
+
+    @Test
     fun setsCanBeAddedAndRemoved() {
         val exercise = saveExercise("UI Row ${UUID.randomUUID().toString().take(8)}")
         val routineName = "UI Rows ${UUID.randomUUID().toString().take(8)}"
