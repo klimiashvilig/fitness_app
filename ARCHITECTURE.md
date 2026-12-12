@@ -119,6 +119,29 @@ High level (details in `SessionRepository` and `ActiveWorkoutViewModel`):
   database after process death (the route carries only the session id).
 - **Finish** stamps `completed_at`; **discard** deletes the session rows (CASCADE). Nothing
   is ever abandoned or auto-deleted silently.
+- **Set-weight shortcuts** (`domain/model/SetRules.kt`, pure): "Add set" prefills the
+  previous WORKING set's stored weight and unit (warm-ups are never a source, and a prefilled
+  weight alone never logs the set — reps are still required). An empty weight row whose
+  previous set is the SAME KIND and has a stored weight offers a contextual "copy previous
+  weight" action; it copies weight AND the entered unit through the normal save path, so
+  derived completion applies. No-weights exercises show neither the action nor a prefill.
+
+## Navigation and editors
+
+- **Editors return where they came from.** The routine and exercise editors are navigation
+  routes, not dialogs: saving closes the editor route (back stack pop) so the user lands on
+  the screen that opened it (Train, Routines, the exercise library). The confirmation
+  ("Routine created" / "Routine saved" / "Exercise saved" / "Exercise archived") is a
+  one-shot event delivered by a SHELL-level snackbar host in `LiftLogAppShell`, never from
+  inside the editor being popped.
+- **Unsaved changes are guarded.** Both editors compare the live form against a pure draft
+  snapshot (`ui/common/UnsavedChanges.kt` — JVM-tested dirty checks); a dirty exit (top-bar
+  back, in-app back, or system back via `BackHandler`) asks "Discard changes?" with "Keep
+  editing" / "Discard". Saving moves the dirty baseline, so the post-save pop never prompts.
+- **Bottom sheets with scrolling content never dismiss on drag.** Every sheet that hosts a
+  list (exercise picker, exercise setup, routine slot defaults, bodyweight editor) sets
+  `sheetGesturesEnabled = false` and offers an explicit Close (X) button; dismissal paths are
+  the X, a scrim tap, or system back. Non-scrolling sheets keep the default drag behaviour.
 
 ## Input conventions
 
@@ -134,6 +157,14 @@ prefix, compact spaceless, and small-typo matching) offers up to five similar ex
 exercises; a normalized duplicate name is rejected with an explicit error before the repository
 is touched. The created exercise is delivered to the picker's `onPick` exactly like choosing an
 existing one.
+
+In the ACTIVE WORKOUT, every pick (existing or newly created) then opens the shared
+"Set up exercise" sheet (`ui/components/ExerciseSetupSheet.kt`): a set-count dropdown (1–10,
+default 3) and target rep min/max (dropdown, from the reps-options helper) or typed duration
+min/max, prefilled from the exercise's defaults. Confirming calls
+`SessionRepository.addExerciseWithSets`, which creates the exercise row and all N sets WITH
+their targets in ONE transaction; cancelling adds nothing. The sheet's range validators are
+shared with the routine editor's slot sheet (`ui/components/TargetRangeValidation.kt`).
 
 - Weight and duration are **typed** fields; reps are **chosen from a dropdown** (0–100 plus
   any stored value outside that range, and a "—" choice that clears the value).
@@ -174,6 +205,11 @@ outward to nice tick steps, never anchored at 0) via a fixed Y `CartesianLayerRa
 the X range stays intrinsic — pinning epoch-millis x bounds makes Vico's axis-step GCD collapse
 and hang. Every logged point is drawn as a filled circle marker, and a `chart_range_summary`
 text line under each chart reports the visible dates and y range for accessibility and tests.
+The y axis is styled explicitly: `chartYAxis` (in `ChartYBounds.kt`) derives a nice step
+(4–6 short numeric labels) from the visible window, and the axis renders theme-aware tick
+labels, tick marks, and divider-coloured guidelines (`LiftLogChart.kt`) — Vico's defaults are
+magnitude-based (too coarse for a tight range) and NOT theme-aware (invisible in dark mode).
+Tick labels are bare numbers; the unit is stated once in the summary line.
 
 ## Backup and restore
 
@@ -197,14 +233,14 @@ it is refused while a workout is in progress.
   (`LiftLogApp.replaceContainerForTesting`) backed by `TestDatabaseHarness`, so production
   data and key material are never touched. Most ViewModel logic is verified on-device because
   ViewModels reach dependencies through the Application container rather than constructors.
-- Last verified run (last verified 2026-12-11): **255/255 JVM unit tests**;
-  **236/236 instrumentation tests** on both an API 24 and an API 31 emulator;
-  lint clean (0 errors). These counts move as tests are added — treat them as "last verified",
-  not current truth.
+- Last verified run (last verified 2026-12-12): **289/289 JVM unit tests**;
+  **266/266 instrumentation tests** on both an API 24 and an API 31
+  emulator; lint clean (0 errors). These counts move as tests are added — treat them as
+  "last verified", not current truth.
 
 ## Known limitations and technical debt
 
-- `ActiveWorkoutViewModel` is 1517 lines and `ActiveWorkoutScreen` is 1237 lines — by far
+- `ActiveWorkoutViewModel` is 1577 lines and `ActiveWorkoutScreen` is 1297 lines — by far
   the largest files; candidate for splitting.
 - ViewModels use `(application as LiftLogApp).container` instead of constructor injection,
   which is why most ViewModel behavior can only be tested on-device.

@@ -79,6 +79,9 @@ ANDROID_SERIAL=emulator-5556 ./gradlew :app:connectedDebugAndroidTest
   weight-unit helpers (`domain/model/WeightUnits.kt`).
 - Repositories are the only code touching DAOs; domain types never carry Room entities
   past the repository boundary.
+- Editor saves pop the editor route and deliver their one-shot confirmation through the
+  shell-level snackbar host in `LiftLogAppShell`; sheets with scrolling content keep
+  `sheetGesturesEnabled = false` plus an explicit Close button.
 
 ## Definition of done
 
