@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.liftlog.app.LiftLogApp
 import com.liftlog.app.domain.model.Exercise
 import com.liftlog.app.domain.model.MeasurementMode
+import com.liftlog.app.domain.model.allowsExternalWeight
 import com.liftlog.app.domain.model.RoutineExercise
 import com.liftlog.app.domain.model.WorkoutRoutine
 import com.liftlog.app.domain.model.showsDuration
@@ -37,6 +38,11 @@ data class RoutineSlotUi(
     val defaultDurationMin: Int?,
     val defaultDurationMax: Int?,
     val defaultRestSeconds: Int?,
+    /** The slot's per-item "No weights" flag, snapshotted into sessions at workout start. */
+    val noWeights: Boolean,
+    /** Whether the exercise's BASE load mode allows external weight (the flag is only
+     *  offered when it does — same rule as the in-workout toggle). */
+    val baseAllowsWeight: Boolean,
 )
 
 data class RoutineEditorUiState(
@@ -117,6 +123,9 @@ class RoutineEditorViewModel(application: Application) : AndroidViewModel(applic
                                 defaultDurationMin = slot.defaultDurationMinSeconds,
                                 defaultDurationMax = slot.defaultDurationMaxSeconds,
                                 defaultRestSeconds = slot.defaultRestSeconds,
+                                noWeights = slot.noWeights,
+                                baseAllowsWeight = exercise?.loadMode?.allowsExternalWeight
+                                    ?: false,
                             )
                         }
                     _state.update {
@@ -163,6 +172,8 @@ class RoutineEditorViewModel(application: Application) : AndroidViewModel(applic
                     defaultDurationMin = exercise.defaultDurationMinSeconds,
                     defaultDurationMax = exercise.defaultDurationMaxSeconds,
                     defaultRestSeconds = null,
+                    noWeights = false,
+                    baseAllowsWeight = exercise.loadMode.allowsExternalWeight,
                 ),
             )
         }
@@ -200,6 +211,7 @@ class RoutineEditorViewModel(application: Application) : AndroidViewModel(applic
         durationMin: Int?,
         durationMax: Int?,
         restSeconds: Int?,
+        noWeights: Boolean,
     ) {
         _state.update { state ->
             if (index !in state.slots.indices) return@update state
@@ -211,6 +223,7 @@ class RoutineEditorViewModel(application: Application) : AndroidViewModel(applic
                 defaultDurationMin = durationMin,
                 defaultDurationMax = durationMax,
                 defaultRestSeconds = restSeconds,
+                noWeights = noWeights,
             )
             state.copy(slots = slots)
         }
@@ -321,6 +334,7 @@ class RoutineEditorViewModel(application: Application) : AndroidViewModel(applic
                 defaultDurationMinSeconds = slot.defaultDurationMin,
                 defaultDurationMaxSeconds = slot.defaultDurationMax,
                 defaultRestSeconds = slot.defaultRestSeconds,
+                noWeights = slot.noWeights,
             )
         }
 

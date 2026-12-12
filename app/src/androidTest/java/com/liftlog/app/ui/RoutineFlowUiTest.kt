@@ -15,6 +15,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.liftlog.app.AppContainer
 import com.liftlog.app.MainActivity
 import com.liftlog.app.data.db.TestDatabaseHarness
+import com.liftlog.app.domain.model.LoadMode
 import java.util.UUID
 import kotlinx.coroutines.runBlocking
 import org.junit.AfterClass
@@ -121,6 +122,62 @@ class RoutineFlowUiTest {
         assertEquals(6, benchSlot.defaultRepMin)
         assertEquals(8, benchSlot.defaultRepMax)
         assertEquals(90, benchSlot.defaultRestSeconds)
+    }
+
+    @Test
+    fun slotNoWeightsTogglePersistsAndSnapshotsAtWorkoutStart() {
+        val name = "UI Noweight ${UUID.randomUUID().toString().take(8)}"
+
+        openTrain()
+        composeRule.onNodeWithText("New routine").performClick()
+        composeRule.awaitText("Routine name")
+        composeRule.setFieldText("routine_name", name)
+        addExerciseFromPicker("bench", "Bench Press")
+        composeRule.awaitText("3 sets")
+
+        // The slot's "No weights" flag is set in the defaults sheet (offered because the
+        // exercise's base load mode records external weight).
+        composeRule.onNodeWithTag("slot_tune_0").performClick()
+        composeRule.awaitText("Exercise defaults")
+        composeRule.scrollUntilVisible("slot_no_weights", "slot_defaults_sheet")
+        composeRule.onNodeWithTag("slot_no_weights").performClick()
+        composeRule.scrollUntilVisible("sheet_apply", "slot_defaults_sheet")
+        composeRule.onNodeWithTag("sheet_apply").performClick()
+        composeRule.awaitText("3 sets · no weights")
+
+        composeRule.scrollToText("Create routine", containerTag = "routine_editor_list")
+        composeRule.onNodeWithText("Create routine").performClick()
+        composeRule.awaitText("Edit routine")
+        composeRule.onNodeWithContentDescription("Back").performClick()
+        composeRule.awaitText(name)
+
+        // Persisted on the routine slot itself.
+        val routine = runBlocking {
+            liftLogAppUnderTest().container.routineRepository
+                .getRoutines().first { it.name == name }
+        }
+        val slot = runBlocking {
+            liftLogAppUnderTest().container.routineRepository
+                .getRoutineExercises(routine.routineId).single()
+        }
+        assertTrue("The flag must persist on the routine slot", slot.noWeights)
+
+        // And snapshotted into the session exercise when a workout starts from the routine:
+        // an external-weight exercise under "No weights" records NO_EXTERNAL_LOAD. Started
+        // through the repository (the class shares one database across tests, so the session
+        // is deleted again afterwards — later tests must see a clean Train screen).
+        val started = runBlocking {
+            liftLogAppUnderTest().container.sessionRepository
+                .startWorkoutFromRoutine(routine.routineId, System.currentTimeMillis())
+        }
+        val sessionExercise = runBlocking {
+            liftLogAppUnderTest().container.sessionRepository
+                .getSessionExercises(started.sessionId).single()
+        }
+        assertEquals(LoadMode.NO_EXTERNAL_LOAD, sessionExercise.loadMode)
+        runBlocking {
+            liftLogAppUnderTest().container.sessionRepository.deleteSession(started.sessionId)
+        }
     }
 
     @Test

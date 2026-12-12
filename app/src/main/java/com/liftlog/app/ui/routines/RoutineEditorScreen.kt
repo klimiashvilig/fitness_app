@@ -31,6 +31,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -289,7 +290,7 @@ fun RoutineEditorScreen(
         SlotDefaultsSheet(
             slot = editingSlot,
             onDismiss = { slotEditorIndex = -1 },
-            onApply = { sets, repMin, repMax, durationMin, durationMax, rest ->
+            onApply = { sets, repMin, repMax, durationMin, durationMax, rest, noWeights ->
                 viewModel.updateSlotDefaults(
                     slotEditorIndex,
                     sets,
@@ -298,6 +299,7 @@ fun RoutineEditorScreen(
                     durationMin,
                     durationMax,
                     rest,
+                    noWeights,
                 )
                 slotEditorIndex = -1
             },
@@ -419,6 +421,7 @@ private fun slotSummary(slot: RoutineSlotUi): String = buildString {
         append(" × $min–$max")
     }
     slot.defaultRestSeconds?.let { append(" · $it s rest") }
+    if (slot.noWeights) append(" · no weights")
 }
 
 /**
@@ -438,6 +441,7 @@ private fun SlotDefaultsSheet(
         durationMin: Int?,
         durationMax: Int?,
         restSeconds: Int?,
+        noWeights: Boolean,
     ) -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -451,6 +455,7 @@ private fun SlotDefaultsSheet(
         mutableStateOf(slot.defaultDurationMax?.toString().orEmpty())
     }
     var restText by remember { mutableStateOf(slot.defaultRestSeconds?.toString().orEmpty()) }
+    var noWeights by remember { mutableStateOf(slot.noWeights) }
 
     val setsValue = setsText.trim().toIntOrNull()
     val setsError = when {
@@ -609,6 +614,28 @@ private fun SlotDefaultsSheet(
                     .testTag("slot_rest"),
             )
 
+            // "No weights" for THIS slot — offered only when the exercise's base load mode
+            // allows load, mirroring the in-workout toggle. Sessions started from the routine
+            // snapshot the flag into their session exercise.
+            if (slot.baseAllowsWeight) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.testTag("slot_no_weights_row"),
+                ) {
+                    Text(
+                        "No weights",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = LocalLiftLogColors.current.textPrimary,
+                    )
+                    Spacer(Modifier.weight(1f))
+                    Switch(
+                        noWeights,
+                        onCheckedChange = { noWeights = it },
+                        modifier = Modifier.testTag("slot_no_weights"),
+                    )
+                }
+            }
+
             Button(
                 onClick = {
                     // Positional: onApply is a function-typed parameter (named args are
@@ -628,6 +655,7 @@ private fun SlotDefaultsSheet(
                             durationMaxValue
                         },
                         if (restText.isBlank()) null else restValue,
+                        noWeights,
                     )
                 },
                 enabled =
