@@ -60,6 +60,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.liftlog.app.domain.model.showsDuration
 import com.liftlog.app.domain.model.showsReps
 import com.liftlog.app.ui.components.BackTopBar
+import com.liftlog.app.ui.common.TrackUnsavedEditorChanges
 import com.liftlog.app.ui.common.UnsavedChangesDialog
 import com.liftlog.app.ui.common.isRoutineDraftDirty
 import com.liftlog.app.ui.common.routineDraftOf
@@ -108,11 +109,14 @@ fun RoutineEditorScreen(
 
     // Unsaved-changes guard: every in-editor exit (top-bar back, system back) confirms first
     // while the draft differs from the loaded snapshot; a clean draft leaves immediately.
+    // The same flag is registered with the shell's bottom-bar tab gate.
     val isDirty = isRoutineDraftDirty(state.initialDraft, routineDraftOf(state))
+    val hasUnsavedDraft = isDirty && !state.closed
     val requestExit = {
-        if (isDirty && !state.closed) discardDialogOpen = true else onBack()
+        if (hasUnsavedDraft) discardDialogOpen = true else onBack()
     }
     BackHandler { requestExit() }
+    TrackUnsavedEditorChanges(hasUnsavedDraft)
 
     LaunchedEffect(routineId) { viewModel.load(routineId) }
 

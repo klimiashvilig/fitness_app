@@ -49,6 +49,7 @@ import com.liftlog.app.ui.components.ErrorState
 import com.liftlog.app.ui.components.LoadingState
 import com.liftlog.app.ui.components.descriptionLabel
 import com.liftlog.app.ui.components.displayLabel
+import com.liftlog.app.ui.common.TrackUnsavedEditorChanges
 import com.liftlog.app.ui.common.UnsavedChangesDialog
 import com.liftlog.app.ui.common.exerciseDraftOf
 import com.liftlog.app.ui.common.isExerciseDraftDirty
@@ -87,12 +88,15 @@ fun ExerciseEditorScreen(
     var discardDialogOpen by rememberSaveable { mutableStateOf(false) }
 
     // Unsaved-changes guard: every exit (top-bar back, system back) confirms first while the
-    // draft differs from the loaded snapshot; a clean draft leaves immediately.
+    // draft differs from the loaded snapshot; a clean draft leaves immediately. The same flag
+    // is registered with the shell's bottom-bar tab gate.
     val isDirty = isExerciseDraftDirty(state.initialDraft, exerciseDraftOf(state))
+    val hasUnsavedDraft = isDirty && !state.saved
     val requestExit = {
-        if (isDirty && !state.saved) discardDialogOpen = true else onBack()
+        if (hasUnsavedDraft) discardDialogOpen = true else onBack()
     }
     BackHandler { requestExit() }
+    TrackUnsavedEditorChanges(hasUnsavedDraft)
 
     LaunchedEffect(exerciseId) { viewModel.load(exerciseId) }
 
