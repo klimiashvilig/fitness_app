@@ -233,6 +233,14 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
     private var pendingDurationVersion = 0L
 
     /**
+     * (setId, field) pairs of set-field text buffers holding an edit storage has not adopted
+     * yet. A buffer survives a reload ONLY while its pair is present; the merge removes the
+     * pair once the buffer equals the stored rendering, and [load] prunes pairs of removed
+     * sets. See [resolveSetFieldText].
+     */
+    private val uncommittedSetFields = mutableSetOf<Pair<String, SetTextField>>()
+
+    /**
      * Serializes every database write: each field edit is a read-modify-write of one set row,
      * so two commits landing at once would otherwise let the later write resurrect the earlier
      * row's values — a lost update.
@@ -418,6 +426,10 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
                                         weightLabel = weightLabel,
                                         weightUnit = weightUnit,
                                         preserved = preservedText[row.setId],
+                                        editedFields = editedFieldsFor(row.setId),
+                                        onReconciled = {
+                                            field -> uncommittedSetFields -= row.setId to field
+                                        },
                                     )
                                 },
                             previous = previousPerformances[sessionExercise.sessionExerciseId],
@@ -441,6 +453,7 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
                         .toSet()
                     pendingWeightKg.keys.retainAll(liveSetIds)
                     pendingDurationSeconds.keys.retainAll(liveSetIds)
+                    uncommittedSetFields.removeAll { it.first !in liveSetIds }
                     _state.update { current ->
                         current.copy(
                             isLoading = false,
@@ -542,24 +555,8 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
             val stored = sessionRepository.getSet(setId) ?: return@runMutation
             val unit = source.weightUnit
             sessionRepository.saveSet(stored.copy(weightKg = weightKg, weightUnit = unit))
-            // The row's live buffer survives a reload, so a PROGRAMMATIC copy must re-render it
-            // too — otherwise the preserved blank buffer would keep the field empty.
-            _state.update { current ->
-                current.copy(
-                    exercises = current.exercises.mapIndexed { exerciseIdx, exercise ->
-                        if (exerciseIdx != exerciseIndex) exercise else exercise.copy(
-                            sets = exercise.sets.map { set ->
-                                if (set.setId != setId) set else set.copy(
-                                    weightText = formatWeightForInput(weightKg, unit ?: current.weightUnit),
-                                    weightKg = weightKg,
-                                    weightUnit = unit,
-                                    displayUnit = displayUnitFor(unit, current.weightUnit),
-                                )
-                            },
-                        )
-                    },
-                )
-            }
+            // The reload after this write re-renders the field from storage: the copy action
+            // requires an empty weight buffer, so no uncommitted edit can shadow the new value.
         }
     }
 
@@ -673,6 +670,7 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
     fun onWeightTextChange(exerciseIndex: Int, setIndex: Int, value: String) {
         if (isEditorLocked) return
         updateSetText(exerciseIndex, setIndex) { it.copy(weightText = value, inputError = null) }
+        markFieldEdited(setAt(exerciseIndex, setIndex)?.setId ?: return, SetTextField.WEIGHT)
         val set = setAt(exerciseIndex, setIndex) ?: return
         // Track the EXACT canonical kilogram value of a valid pending edit: the commit and the
         // finish/exit flush prefer it over re-parsing the display-rounded text. The number is
@@ -729,6 +727,7 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
     fun onRepsTextChange(exerciseIndex: Int, setIndex: Int, value: String) {
         if (isEditorLocked) return
         updateSetText(exerciseIndex, setIndex) { it.copy(repsText = value, inputError = null) }
+        markFieldEdited(setAt(exerciseIndex, setIndex)?.setId ?: return, SetTextField.REPS)
         val set = setAt(exerciseIndex, setIndex) ?: return
         scheduleCommit(repsKey(set.setId)) { persistReps(exerciseIndex, setIndex) }
     }
@@ -747,6 +746,7 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
     fun onDurationTextChange(exerciseIndex: Int, setIndex: Int, value: String) {
         if (isEditorLocked) return
         updateSetText(exerciseIndex, setIndex) { it.copy(durationText = value, inputError = null) }
+        markFieldEdited(setAt(exerciseIndex, setIndex)?.setId ?: return, SetTextField.DURATION)
         val set = setAt(exerciseIndex, setIndex) ?: return
         // Every valid edit gets a FRESH edit identity: a commit that finishes afterwards may
         // only retire its OWN entry, never a newer edit's. The valid-value map holds only
@@ -775,6 +775,7 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
         updateSetText(exerciseIndex, setIndex) {
             it.copy(targetDurationMinText = min, targetDurationMaxText = max, inputError = null)
         }
+        markFieldEdited(setAt(exerciseIndex, setIndex)?.setId ?: return, SetTextField.TARGET_DURATION_MIN, SetTextField.TARGET_DURATION_MAX)
         val set = setAt(exerciseIndex, setIndex) ?: return
         scheduleCommit(targetDurationKey(set.setId)) {
             persistTargetDuration(exerciseIndex, setIndex)
@@ -794,6 +795,7 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
         updateSetText(exerciseIndex, setIndex) {
             it.copy(targetMinText = min, targetMaxText = max, inputError = null)
         }
+        markFieldEdited(setAt(exerciseIndex, setIndex)?.setId ?: return, SetTextField.TARGET_MIN, SetTextField.TARGET_MAX)
         val set = setAt(exerciseIndex, setIndex) ?: return
         scheduleCommit(targetKey(set.setId)) { persistTarget(exerciseIndex, setIndex) }
     }
@@ -807,6 +809,7 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
     fun onRirTextChange(exerciseIndex: Int, setIndex: Int, value: String) {
         if (isEditorLocked) return
         updateSetText(exerciseIndex, setIndex) { it.copy(rirText = value, inputError = null) }
+        markFieldEdited(setAt(exerciseIndex, setIndex)?.setId ?: return, SetTextField.RIR)
         val set = setAt(exerciseIndex, setIndex) ?: return
         scheduleCommit(rirKey(set.setId)) { persistRir(exerciseIndex, setIndex) }
     }
@@ -1041,6 +1044,7 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
         // Every buffer has now been written through successfully: nothing is pending anymore.
         pendingWeightKg.clear()
         pendingDurationSeconds.clear()
+        uncommittedSetFields.clear()
     }
 
     /**
@@ -1372,6 +1376,13 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
 
     private fun exerciseNotesKey(sessionExerciseId: String) = "exercise-notes-$sessionExerciseId"
 
+    private fun markFieldEdited(setId: String, vararg fields: SetTextField) {
+        fields.forEach { uncommittedSetFields += setId to it }
+    }
+
+    private fun editedFieldsFor(setId: String): Set<SetTextField> =
+        uncommittedSetFields.filter { it.first == setId }.map { it.second }.toSet()
+
     private fun weightKey(setId: String) = "weight-$setId"
 
     private fun repsKey(setId: String) = "reps-$setId"
@@ -1531,8 +1542,9 @@ private fun throwIfNullOrEmptyDurationTarget(min: Int?, max: Int?) {
  * Maps a stored set row onto its view model, seeding the text buffers from the stored values
  * in the row's OWN unit (legacy null-unit rows fall back to the global preference). The row's
  * status indicator state is DERIVED from the committed values under the session snapshot.
- * [preserved] keeps buffers the user is still typing in so a structural reload cannot swallow
- * uncommitted input.
+ * [preserved] supplies the buffers of the previous screen state; a buffer is kept ONLY while
+ * [editedFields] says the field has an uncommitted edit, and [onReconciled] retires a marker
+ * once the buffer equals the stored rendering.
  */
 private fun SetEntry.toSetUi(
     label: String,
@@ -1543,21 +1555,26 @@ private fun SetEntry.toSetUi(
     weightLabel: String,
     weightUnit: WeightUnit,
     preserved: WorkoutSetUi?,
-): WorkoutSetUi = WorkoutSetUi(
-    setId = setId,
-    setNumber = setNumber,
-    label = label,
-    weightText = preserved?.weightText
-        ?: formatEntryWeightForInput(weightKg, this.weightUnit, weightUnit).orEmpty(),
-    repsText = preserved?.repsText ?: actualReps?.toString().orEmpty(),
-    durationText = preserved?.durationText ?: actualDurationSeconds?.toString().orEmpty(),
-    targetMinText = preserved?.targetMinText ?: targetRepMin?.toString().orEmpty(),
-    targetMaxText = preserved?.targetMaxText ?: targetRepMax?.toString().orEmpty(),
-    targetDurationMinText =
-        preserved?.targetDurationMinText ?: targetDurationMinSeconds?.toString().orEmpty(),
-    targetDurationMaxText =
-        preserved?.targetDurationMaxText ?: targetDurationMaxSeconds?.toString().orEmpty(),
-    rirText = preserved?.rirText ?: rir?.toString().orEmpty(),
+    editedFields: Set<SetTextField>,
+    onReconciled: (SetTextField) -> Unit,
+): WorkoutSetUi {
+    val p = preserved
+    fun buf(field: SetTextField, preservedText: String?, storedText: String): String =
+        resolveSetFieldText(preservedText, field in editedFields, storedText)
+            .also { if (field in editedFields && !it.stillUncommitted) onReconciled(field) }
+            .text
+    return WorkoutSetUi(
+        setId = setId,
+        setNumber = setNumber,
+        label = label,
+        weightText = buf(SetTextField.WEIGHT, p?.weightText, formatEntryWeightForInput(weightKg, this.weightUnit, weightUnit).orEmpty()),
+        repsText = buf(SetTextField.REPS, p?.repsText, actualReps?.toString().orEmpty()),
+        durationText = buf(SetTextField.DURATION, p?.durationText, actualDurationSeconds?.toString().orEmpty()),
+        targetMinText = buf(SetTextField.TARGET_MIN, p?.targetMinText, targetRepMin?.toString().orEmpty()),
+        targetMaxText = buf(SetTextField.TARGET_MAX, p?.targetMaxText, targetRepMax?.toString().orEmpty()),
+        targetDurationMinText = buf(SetTextField.TARGET_DURATION_MIN, p?.targetDurationMinText, targetDurationMinSeconds?.toString().orEmpty()),
+        targetDurationMaxText = buf(SetTextField.TARGET_DURATION_MAX, p?.targetDurationMaxText, targetDurationMaxSeconds?.toString().orEmpty()),
+        rirText = buf(SetTextField.RIR, p?.rirText, rir?.toString().orEmpty()),
     weightKg = weightKg,
     weightUnit = this.weightUnit,
     displayUnit = displayUnitFor(this.weightUnit, weightUnit),
@@ -1576,3 +1593,4 @@ private fun SetEntry.toSetUi(
     weightLabel = weightLabel,
     inputError = null,
 )
+}
