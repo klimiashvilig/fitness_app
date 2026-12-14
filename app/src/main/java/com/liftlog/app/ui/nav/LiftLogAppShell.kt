@@ -93,164 +93,164 @@ fun LiftLogAppShell() {
     }
 
     CompositionLocalProvider(LocalUnsavedEditorGuard provides unsavedEditorGuard) {
-        Scaffold(
-            snackbarHost = { SnackbarHost(shellSnackbarHostState) },
-            bottomBar = {
-                NavigationBar {
-                    tabs.forEachIndexed { index, tab ->
-                        NavigationBarItem(
-                            selected = selectedTab == index,
-                            onClick = {
-                                if (selectedTab != index) {
-                                    if (unsavedEditorGuard.hasDirtyEditor) {
-                                        pendingTabSwitch = index
-                                    } else {
-                                        tab.navigate()
-                                    }
+    Scaffold(
+        snackbarHost = { SnackbarHost(shellSnackbarHostState) },
+        bottomBar = {
+            NavigationBar {
+                tabs.forEachIndexed { index, tab ->
+                    NavigationBarItem(
+                        selected = selectedTab == index,
+                        onClick = {
+                            if (selectedTab != index) {
+                                if (unsavedEditorGuard.hasDirtyEditor) {
+                                    pendingTabSwitch = index
+                                } else {
+                                    tab.navigate()
                                 }
-                            },
-                            icon = { Icon(tab.icon, contentDescription = tab.label) },
-                            label = { Text(tab.label) },
-                        )
-                    }
-                }
-            },
-        ) { innerPadding ->
-            NavHost(
-                navController = navController,
-                startDestination = HomeDestination,
-                modifier = Modifier.padding(innerPadding),
-            ) {
-                // Task 5 Home summaries: the last-workout card opens the session's History
-                // detail; the bodyweight card opens the Progress tab's bodyweight section.
-                composable<HomeDestination> {
-                    HomeScreen(
-                        onStartWorkout = { navController.navigate(TrainDestination) },
-                        onOpenSession = { sessionId ->
-                            navController.navigate(SessionDetailDestination(sessionId))
+                            }
                         },
-                        onOpenProgress = { navController.navigate(ProgressDestination) },
-                    )
-                }
-
-                composable<TrainDestination> {
-                    TrainScreen(
-                        onOpenRoutine = { routineId ->
-                            navController.navigate(RoutineEditorDestination(routineId))
-                        },
-                        onCreateRoutine = { navController.navigate(NewRoutineDestination) },
-                        onOpenWorkout = { sessionId ->
-                            navController.navigate(WorkoutDestination(sessionId))
-                        },
-                    )
-                }
-                // The active workout carries the session id, not in-memory state: reopening it after
-                // process death is a plain database read (ARCHITECTURE.md §7.3).
-                composable<WorkoutDestination> { entry ->
-                    ActiveWorkoutScreen(
-                        sessionId = entry.toRoute<WorkoutDestination>().sessionId,
-                        onBack = { navController.navigateUp() },
-                    )
-                }
-                // Create mode replaces itself with the edit entry after the first save
-                // (replaceCurrent = true); duplicate pushes the copy's editor (replaceCurrent = false).
-                val openRoutineEditor: (String, Boolean) -> Unit = { routineId, replaceCurrent ->
-                    navController.navigate(RoutineEditorDestination(routineId)) {
-                        if (replaceCurrent) {
-                            popUpTo<NewRoutineDestination> { inclusive = true }
-                        }
-                    }
-                }
-                composable<NewRoutineDestination> {
-                    RoutineEditorScreen(
-                        routineId = null,
-                        onBack = { navController.navigateUp() },
-                        onOpenRoutine = openRoutineEditor,
-                        onSaved = onEditorSaved,
-                    )
-                }
-                composable<RoutineEditorDestination> { entry ->
-                    RoutineEditorScreen(
-                        routineId = entry.toRoute<RoutineEditorDestination>().routineId,
-                        onBack = { navController.navigateUp() },
-                        onOpenRoutine = openRoutineEditor,
-                        onSaved = onEditorSaved,
-                    )
-                }
-
-                composable<ProgressDestination> {
-                    ProgressScreen(
-                        onOpenExerciseProgress = { exerciseId, _ ->
-                            navController.navigate(ExerciseProgressDestination(exerciseId))
-                        },
-                    )
-                }
-                // Task 6: the exercise-progression chart destination stays under the Progress tab.
-                composable<ExerciseProgressDestination> { entry ->
-                    ExerciseProgressScreen(
-                        exerciseId = entry.toRoute<ExerciseProgressDestination>().exerciseId,
-                        onBack = { navController.navigateUp() },
-                    )
-                }
-
-                // Task 5 history: real completed-session list; the empty state routes to Train.
-                composable<HistoryDestination> {
-                    HistoryScreen(
-                        onStartWorkout = { navController.navigate(TrainDestination) },
-                        onOpenSession = { sessionId ->
-                            navController.navigate(SessionDetailDestination(sessionId))
-                        },
-                    )
-                }
-                // Historical detail (read-only logbook) with the edit/delete actions; edit opens
-                // the Task 4 editor over the completed session without touching the resume flow.
-                composable<SessionDetailDestination> { entry ->
-                    val sessionId = entry.toRoute<SessionDetailDestination>().sessionId
-                    SessionDetailScreen(
-                        sessionId = sessionId,
-                        onBack = { navController.navigateUp() },
-                        onEdit = { navController.navigate(EditCompletedWorkoutDestination(sessionId)) },
-                    )
-                }
-                // History-tab editor entry for a completed session: same editor screen as the
-                // active workout, but the route keeps the History tab highlighted and the
-                // session is already completed — nothing here can create an active workout.
-                composable<EditCompletedWorkoutDestination> { entry ->
-                    ActiveWorkoutScreen(
-                        sessionId = entry.toRoute<EditCompletedWorkoutDestination>().sessionId,
-                        onBack = { navController.navigateUp() },
-                    )
-                }
-
-                composable<SettingsDestination> {
-                    SettingsScreen(
-                        onOpenExerciseLibrary = { navController.navigate(ExerciseLibraryDestination) },
-                    )
-                }
-                composable<ExerciseLibraryDestination> {
-                    ExerciseLibraryScreen(
-                        onBack = { navController.navigateUp() },
-                        onOpenExercise = { exerciseId ->
-                            navController.navigate(ExerciseEditorDestination(exerciseId))
-                        },
-                        onOpenNewExercise = { navController.navigate(NewExerciseDestination) },
-                    )
-                }
-                composable<NewExerciseDestination> {
-                    ExerciseEditorScreen(
-                        exerciseId = null,
-                        onBack = { navController.navigateUp() },
-                        onSaved = onEditorSaved,
-                    )
-                }
-                composable<ExerciseEditorDestination> { entry ->
-                    ExerciseEditorScreen(
-                        exerciseId = entry.toRoute<ExerciseEditorDestination>().exerciseId,
-                        onBack = { navController.navigateUp() },
-                        onSaved = onEditorSaved,
+                        icon = { Icon(tab.icon, contentDescription = tab.label) },
+                        label = { Text(tab.label) },
                     )
                 }
             }
+        },
+    ) { innerPadding ->
+        NavHost(
+            navController = navController,
+            startDestination = HomeDestination,
+            modifier = Modifier.padding(innerPadding),
+        ) {
+            // Task 5 Home summaries: the last-workout card opens the session's History
+            // detail; the bodyweight card opens the Progress tab's bodyweight section.
+            composable<HomeDestination> {
+                HomeScreen(
+                    onStartWorkout = { navController.navigate(TrainDestination) },
+                    onOpenSession = { sessionId ->
+                        navController.navigate(SessionDetailDestination(sessionId))
+                    },
+                    onOpenProgress = { navController.navigate(ProgressDestination) },
+                )
+            }
+
+            composable<TrainDestination> {
+                TrainScreen(
+                    onOpenRoutine = { routineId ->
+                        navController.navigate(RoutineEditorDestination(routineId))
+                    },
+                    onCreateRoutine = { navController.navigate(NewRoutineDestination) },
+                    onOpenWorkout = { sessionId ->
+                        navController.navigate(WorkoutDestination(sessionId))
+                    },
+                )
+            }
+            // The active workout carries the session id, not in-memory state: reopening it after
+            // process death is a plain database read (ARCHITECTURE.md §7.3).
+            composable<WorkoutDestination> { entry ->
+                ActiveWorkoutScreen(
+                    sessionId = entry.toRoute<WorkoutDestination>().sessionId,
+                    onBack = { navController.navigateUp() },
+                )
+            }
+            // Create mode replaces itself with the edit entry after the first save
+            // (replaceCurrent = true); duplicate pushes the copy's editor (replaceCurrent = false).
+            val openRoutineEditor: (String, Boolean) -> Unit = { routineId, replaceCurrent ->
+                navController.navigate(RoutineEditorDestination(routineId)) {
+                    if (replaceCurrent) {
+                        popUpTo<NewRoutineDestination> { inclusive = true }
+                    }
+                }
+            }
+            composable<NewRoutineDestination> {
+                RoutineEditorScreen(
+                    routineId = null,
+                    onBack = { navController.navigateUp() },
+                    onOpenRoutine = openRoutineEditor,
+                    onSaved = onEditorSaved,
+                )
+            }
+            composable<RoutineEditorDestination> { entry ->
+                RoutineEditorScreen(
+                    routineId = entry.toRoute<RoutineEditorDestination>().routineId,
+                    onBack = { navController.navigateUp() },
+                    onOpenRoutine = openRoutineEditor,
+                    onSaved = onEditorSaved,
+                )
+            }
+
+            composable<ProgressDestination> {
+                ProgressScreen(
+                    onOpenExerciseProgress = { exerciseId, _ ->
+                        navController.navigate(ExerciseProgressDestination(exerciseId))
+                    },
+                )
+            }
+            // Task 6: the exercise-progression chart destination stays under the Progress tab.
+            composable<ExerciseProgressDestination> { entry ->
+                ExerciseProgressScreen(
+                    exerciseId = entry.toRoute<ExerciseProgressDestination>().exerciseId,
+                    onBack = { navController.navigateUp() },
+                )
+            }
+
+            // Task 5 history: real completed-session list; the empty state routes to Train.
+            composable<HistoryDestination> {
+                HistoryScreen(
+                    onStartWorkout = { navController.navigate(TrainDestination) },
+                    onOpenSession = { sessionId ->
+                        navController.navigate(SessionDetailDestination(sessionId))
+                    },
+                )
+            }
+            // Historical detail (read-only logbook) with the edit/delete actions; edit opens
+            // the Task 4 editor over the completed session without touching the resume flow.
+            composable<SessionDetailDestination> { entry ->
+                val sessionId = entry.toRoute<SessionDetailDestination>().sessionId
+                SessionDetailScreen(
+                    sessionId = sessionId,
+                    onBack = { navController.navigateUp() },
+                    onEdit = { navController.navigate(EditCompletedWorkoutDestination(sessionId)) },
+                )
+            }
+            // History-tab editor entry for a completed session: same editor screen as the
+            // active workout, but the route keeps the History tab highlighted and the
+            // session is already completed — nothing here can create an active workout.
+            composable<EditCompletedWorkoutDestination> { entry ->
+                ActiveWorkoutScreen(
+                    sessionId = entry.toRoute<EditCompletedWorkoutDestination>().sessionId,
+                    onBack = { navController.navigateUp() },
+                )
+            }
+
+            composable<SettingsDestination> {
+                SettingsScreen(
+                    onOpenExerciseLibrary = { navController.navigate(ExerciseLibraryDestination) },
+                )
+            }
+            composable<ExerciseLibraryDestination> {
+                ExerciseLibraryScreen(
+                    onBack = { navController.navigateUp() },
+                    onOpenExercise = { exerciseId ->
+                        navController.navigate(ExerciseEditorDestination(exerciseId))
+                    },
+                    onOpenNewExercise = { navController.navigate(NewExerciseDestination) },
+                )
+            }
+            composable<NewExerciseDestination> {
+                ExerciseEditorScreen(
+                    exerciseId = null,
+                    onBack = { navController.navigateUp() },
+                    onSaved = onEditorSaved,
+                )
+            }
+            composable<ExerciseEditorDestination> { entry ->
+                ExerciseEditorScreen(
+                    exerciseId = entry.toRoute<ExerciseEditorDestination>().exerciseId,
+                    onBack = { navController.navigateUp() },
+                    onSaved = onEditorSaved,
+                )
+            }
+        }
 
         // The shared confirmation for a dirty editor when another bottom-bar tab is tapped.
         // "Discard" pops the editor entry FIRST — no stale draft survives in the back stack
