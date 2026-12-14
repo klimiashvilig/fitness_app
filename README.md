@@ -24,7 +24,8 @@ data leaves the device is an explicit JSON backup export you choose to save.
   weights of that exercise). "Add set" prefills the previous working set's weight (warm-ups
   are never a prefill source), and an empty weight row under a set with the same kind and a
   stored weight offers a “copy previous weight” action that copies the weight and its
-  entered unit through the normal save path.
+  entered unit through the normal save path. Typed fields always show the database truth after
+  a programmatic change (prefill from previous, no-weights toggle) unless you are mid-edit.
 - **History** — browse completed sessions and edit a finished session (sets, targets, notes).
 - **Exercise library** — 56 predefined exercises (seeded at first launch, never overwritten),
   custom exercises, and archive-only removal (exercises are never deleted, so history stays
@@ -52,7 +53,7 @@ data leaves the device is an explicit JSON backup export you choose to save.
 - **Editors** — saving a routine or an exercise editor returns to the screen it was opened
   from and shows a one-shot confirmation ("Routine created", "Routine saved", "Exercise
   saved"); leaving an editor with unsaved changes asks "Discard changes?" first (top-bar
-  back, in-app back, and system back all guard).
+  back, in-app back, system back, and tapping another bottom-bar tab all guard).
 - **Themes** — light / dark / system appearance, plus Modern and Retro visual styles.
 - **Backup / restore** — export everything to a plain JSON file and restore it on this or
   another device. See [BACKUP.md](BACKUP.md) — it is the source of truth for this feature.

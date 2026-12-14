@@ -1,10 +1,9 @@
 # LiftLog — Architecture
 
 Historical section numbers (§) cited in source comments refer to
-`docs/archive/ARCHITECTURE_FULL.md`.
-
-This note describes the code as it exists today. It is intentionally short; the archived
-full document preserves the design history and is the only place those § numbers resolve.
+`docs/archive/ARCHITECTURE_FULL.md`. This note describes the code as it exists today and is
+intentionally short; the archived full document preserves the design history and is the only
+place those § numbers resolve.
 
 ## Layering and data flow
 
@@ -78,29 +77,26 @@ Key modelling decisions (each verified in code):
 
 ## Migrations policy
 
-- Room schema export is on via the KSP arg `room.schemaLocation`; every exported schema under
-  `app/schemas/com.liftlog.app.data.db.LiftLogDatabase/` (`1.json`, `2.json`, `3.json`) is
-  committed, and schemas are bundled into the
-  instrumentation-test APK as assets for contract checks.
+- Room schema export is on via the KSP arg `room.schemaLocation`; every exported schema
+  under `app/schemas/com.liftlog.app.data.db.LiftLogDatabase/` (`1.json`–`3.json`) is
+  committed and bundled into the instrumentation-test APK as assets for contract checks.
 - There is deliberately **no `fallbackToDestructiveMigration`** anywhere
-  (`LiftLogDatabaseFactory`, `LiftLogDatabase`). A schema mismatch must fail loudly, never
+  (`LiftLogDatabaseFactory`, `LiftLogDatabase`): a schema mismatch must fail loudly, never
   destroy data.
-- A migration is tested with `MigrationTestHelper` against the committed schemas by
-  `SchemaMigrationTest` (androidTest), which builds real legacy v1/v2 databases, migrates
-  them, and asserts byte-identical data preservation plus exact snapshot backfill; v3 adds
-  nullable/defaulted columns, so legacy rows land on NULL / `false`.
+- `SchemaMigrationTest` (androidTest) builds real legacy v1/v2 databases with
+  `MigrationTestHelper`, migrates them against the committed schemas, and asserts
+  byte-identical data preservation plus exact snapshot backfill; v3 adds nullable/defaulted
+  columns, so legacy rows land on NULL / `false`.
 
 ## Security and persistence
 
-- The Room database is SQLCipher-encrypted. The 32-byte database key is generated on first
-  launch, wrapped with a non-exportable AES-GCM key from the Android Keystore
-  (`KeystoreKeyManager`), and the wrapped blob is stored app-private by `WrappedDbKeyStore`.
-  Biometric enrollment changes deliberately do NOT invalidate the key, so workout continuity
-  never requires biometrics.
-- If the wrapped key is missing/unusable while a database file exists — or the file cannot be
-  opened with the available key — the app throws `DatabaseUnusableException`
-  (`KEY_LOST` / `DB_UNREADABLE`). LiftLog never creates a new database over inaccessible
-  data; recovery is restoring a backup.
+- The Room database is SQLCipher-encrypted. The 32-byte key is generated on first launch,
+  wrapped with a non-exportable AES-GCM key from the Android Keystore (`KeystoreKeyManager`),
+  and the wrapped blob is stored app-private by `WrappedDbKeyStore`. Biometric enrollment
+  changes deliberately do NOT invalidate the key, so workout continuity never needs biometrics.
+- If the wrapped key is missing/unusable or the database file cannot be opened with the
+  available key, the app throws `DatabaseUnusableException` (`KEY_LOST` / `DB_UNREADABLE`);
+  LiftLog never creates a new database over inaccessible data — recovery is restoring a backup.
 - Android auto backup is disabled: `android:allowBackup="false"` in the manifest, and both
   `data_extraction_rules` and `backup_rules` exclude everything. The only data egress is the
   manual JSON export (BACKUP.md).
@@ -110,13 +106,18 @@ Key modelling decisions (each verified in code):
 High level (details in `SessionRepository` and `ActiveWorkoutViewModel`):
 
 - **Start**: three transactional flows — from a routine, empty, or repeating a previous
-  session (with opt-in prefill of previous performance). Every start path checks
-  `getInProgressSession()` inside one serialized transaction, so **at most one active
+  session (with opt-in prefill). Every start path checks `getInProgressSession()` inside one
+  serialized transaction, so **at most one active
   session exists**; a concurrent loser gets `ActiveSessionConflictException` carrying the
   existing session (the UI offers resume instead).
 - **Autosave**: the active workout writes every mutation to the database as it happens —
   there is no "save" button and no in-memory-only state. The screen is reconstructed from the
   database after process death (the route carries only the session id).
+- **Field buffers follow storage**: a set's typed text buffer is preserved across a reload
+  only while the user has an uncommitted edit in that field (`ui/workout/TextBufferMerge.kt`);
+  otherwise the text is re-rendered from the stored value in the row's own unit, so programmatic
+  changes — prefill from previous, the no-weights toggle, copy previous weight — show
+  immediately.
 - **Finish** stamps `completed_at`; **discard** deletes the session rows (CASCADE). Nothing
   is ever abandoned or auto-deleted silently.
 - **Set-weight shortcuts** (`domain/model/SetRules.kt`, pure): "Add set" prefills the
@@ -129,15 +130,18 @@ High level (details in `SessionRepository` and `ActiveWorkoutViewModel`):
 ## Navigation and editors
 
 - **Editors return where they came from.** The routine and exercise editors are navigation
-  routes, not dialogs: saving closes the editor route (back stack pop) so the user lands on
+  routes, not dialogs: saving closes the editor route (back stack pop), landing the user on
   the screen that opened it (Train, Routines, the exercise library). The confirmation
-  ("Routine created" / "Routine saved" / "Exercise saved" / "Exercise archived") is a
-  one-shot event delivered by a SHELL-level snackbar host in `LiftLogAppShell`, never from
-  inside the editor being popped.
+  ("Routine created" / "Routine saved" / "Exercise saved" / "Exercise archived") is a one-shot
+  event delivered by a SHELL-level snackbar host in `LiftLogAppShell`, never from inside the
+  editor being popped.
 - **Unsaved changes are guarded.** Both editors compare the live form against a pure draft
   snapshot (`ui/common/UnsavedChanges.kt` — JVM-tested dirty checks); a dirty exit (top-bar
-  back, in-app back, or system back via `BackHandler`) asks "Discard changes?" with "Keep
-  editing" / "Discard". Saving moves the dirty baseline, so the post-save pop never prompts.
+  back, in-app back, system back, or a BOTTOM-BAR TAB tap on another tab) asks "Discard
+  changes?" with "Keep editing" / "Discard". Tab taps are gated at shell level: each editor
+  registers its dirtiness while composed (`ui/common/UnsavedEditorGate.kt`, tied to the editor's
+  composition); "Discard" pops the editor entry first, then navigates. Saving moves the dirty
+  baseline, so the post-save pop never prompts.
 - **Bottom sheets with scrolling content never dismiss on drag.** Every sheet that hosts a
   list (exercise picker, exercise setup, routine slot defaults, bodyweight editor) sets
   `sheetGesturesEnabled = false` and offers an explicit Close (X) button; dismissal paths are
@@ -148,15 +152,14 @@ High level (details in `SessionRepository` and `ActiveWorkoutViewModel`):
 ### Exercise picker create flow
 
 The shared `ExercisePickerSheet` (routine editor + active workout; the Progress screen reuses
-it read-only) can offer an inline custom-exercise creation (`allowCreateCustom`). The first row
-is always "＋ Custom exercise"; its form collects name, category, measures, load, and the
-weight convention (weighted loads only) and saves through `ExerciseRepository.saveExercise` —
-the same validation boundary the library editor uses, with the legacy type column written as
-the load mode's frozen alias. As the name is typed, `similarExercises` (pure: normalized token,
-prefix, compact spaceless, and small-typo matching) offers up to five similar existing
-exercises; a normalized duplicate name is rejected with an explicit error before the repository
-is touched. The created exercise is delivered to the picker's `onPick` exactly like choosing an
-existing one.
+it read-only) can offer an inline custom-exercise creation (`allowCreateCustom`). Its first row
+is always "＋ Custom exercise"; the form collects name, category, measures, load, and weight
+convention (weighted loads only) and saves through `ExerciseRepository.saveExercise` — the same
+validation boundary the library editor uses, with the legacy type column written as the load
+mode's frozen alias. As the name is typed, `similarExercises` (pure: normalized token, prefix,
+compact spaceless, and small-typo matching) offers up to five similar existing exercises; a
+normalized duplicate name is rejected with an explicit error before the repository is touched.
+The created exercise is delivered to the picker's `onPick` exactly like choosing an existing one.
 
 In the ACTIVE WORKOUT, every pick (existing or newly created) then opens the shared
 "Set up exercise" sheet (`ui/components/ExerciseSetupSheet.kt`): a set-count dropdown (1–10,
@@ -213,39 +216,36 @@ Tick labels are bare numbers; the unit is stated once in the summary line.
 
 ## Backup and restore
 
-See **BACKUP.md** — it is the source of truth. In short: Settings → Export backup writes a
-plain UNENCRYPTED JSON file (format version 1, schema version 3, all seven tables losslessly
-plus three portable preferences). Restore reads, validates, previews row counts, then applies
-in ONE all-or-nothing Room transaction: delete-all in reverse-FK order, insert in FK order;
-any exception rolls the whole restore back. Restore accepts backup schema versions 2 and 3
-(older backups are refused; missing unit/no-weights fields default to NULL / `false`).
-Restore is replace-all — there is no merge — and
-it is refused while a workout is in progress.
+See **BACKUP.md** — it is the source of truth. In short: Export backup writes a plain
+UNENCRYPTED JSON file (format version 1, schema version 3, all seven tables losslessly plus
+three portable preferences). Restore reads, validates, previews row counts, then applies in
+ONE all-or-nothing Room transaction (delete-all in reverse-FK order, insert in FK order; any
+exception rolls the whole restore back); it accepts backup schema versions 2 and 3 (older are
+refused; missing unit/no-weights fields default to NULL / `false`) and, being replace-all with
+no merge, is refused while a workout is in progress.
 
 ## Testing strategy
 
 - **JVM unit tests** (`app/src/test`, `:app:testDebugUnitTest`): pure logic — analytics,
-  validation rules, backup codec/validator, theme resolution, domain models — with
-  hand-written fakes (no mocking framework).
+  validation rules, backup codec/validator, theme resolution, domain models — hand-written fakes,
+  no mocking framework.
 - **Instrumentation tests** (`app/src/androidTest`, `:app:connectedDebugAndroidTest`):
   Room/SQLCipher behavior, repositories, migrations, backup round-trip, and Compose UI
-  tests. UI tests swap in an isolated `AppContainer`
-  (`LiftLogApp.replaceContainerForTesting`) backed by `TestDatabaseHarness`, so production
+  tests. UI tests swap in an isolated `AppContainer` (`LiftLogApp.replaceContainerForTesting`)
+  backed by `TestDatabaseHarness`, so production
   data and key material are never touched. Most ViewModel logic is verified on-device because
   ViewModels reach dependencies through the Application container rather than constructors.
-- Last verified run (last verified 2026-12-12): **289/289 JVM unit tests**;
-  **266/266 instrumentation tests** on both an API 24 and an API 31
-  emulator; lint clean (0 errors). These counts move as tests are added — treat them as
-  "last verified", not current truth.
+- Last verified (2026-12-14): **303/303 JVM unit tests**; **278/278 instrumentation tests**
+  on both an API 24 and an API 31 emulator; lint clean (0 errors). Counts move as tests are
+  added — treat them as "last verified", not current truth.
 
 ## Known limitations and technical debt
 
-- `ActiveWorkoutViewModel` is 1577 lines and `ActiveWorkoutScreen` is 1297 lines — by far
+- `ActiveWorkoutViewModel` is 1595 lines and `ActiveWorkoutScreen` is 1297 lines — by far
   the largest files; candidate for splitting.
 - ViewModels use `(application as LiftLogApp).container` instead of constructor injection,
   which is why most ViewModel behavior can only be tested on-device.
-- Source comments still cite section numbers from the archived architecture document
-  (224 references); resolving them is future work.
+- Source comments still cite § numbers from the archived document (224 references) — resolving is future work.
 - No CI configuration exists; all verification runs are local.
 - The release build is unsigned and unminified (`isMinifyEnabled = false`, no signing
   config); only debug builds are produced today.
