@@ -1,6 +1,8 @@
 package com.liftlog.app.ui.components
 
 import com.liftlog.app.domain.model.Exercise
+import com.liftlog.app.domain.model.aliasRank
+import com.liftlog.app.domain.model.aliasesFor
 
 /**
  * Duplicate-aware suggestions for the exercise picker's custom-exercise form: as the user
@@ -13,6 +15,8 @@ import com.liftlog.app.domain.model.Exercise
  * - spaceless matches compare the compacted forms ("benchpress" → "Bench Press",
  *   "pullup" → "Pull-Up");
  * - tokens of 4+ characters tolerate small typos (edit distance 1, or 2 for tokens of 8+);
+ * - a common abbreviation of a built-in exercise also matches: an exact alias ranks with the
+ *   name's exact match, an alias prefix ranks just below it ("rdl" → Romanian Deadlift);
  * - exact and prefix matches rank before fuzzy ones; ordering is stable (score, then the
  *   caller's list order);
  * - queries shorter than 2 normalized characters return nothing.
@@ -35,9 +39,12 @@ fun similarExercises(
         val name = normalizeName(exercise.name)
         val tokens = name.split(' ').filter { it.isNotEmpty() }
         val compact = tokens.joinToString("")
+        val alias = aliasRank(aliasesFor(exercise), queryCompact)
         val score = when {
             name == normalizedQuery -> 0
+            alias == 0 -> 0
             compact == queryCompact -> 1
+            alias == 1 -> 1
             queryTokens.all { qt -> tokens.any { it.matchesQueryToken(qt) } } -> 2
             queryTokens.all { qt -> tokens.any { it.matchesQueryTokenTolerant(qt) } } -> 3
             name.startsWith(normalizedQuery) || compact.startsWith(queryCompact) -> 4
