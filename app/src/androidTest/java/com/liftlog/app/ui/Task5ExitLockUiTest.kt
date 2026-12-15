@@ -134,8 +134,9 @@ class Task5ExitLockUiTest {
             )
         }
         composeRule.awaitCondition {
-            composeRule.onAllNodes(hasTestTag("weight_field_0_0")).fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodes(hasTestTag("exercise_row_0")).fetchSemanticsNodes().isNotEmpty()
         }
+        composeRule.expandSets(0)
         val weightBefore = composeRule.fieldText("weight_field_0_0")
         // The reps field is a read-only dropdown now — its current value is read from the
         // ViewModel buffer instead of the field's editable text.
@@ -244,8 +245,9 @@ class Task5ExitLockUiTest {
             )
         }
         composeRule.awaitCondition {
-            composeRule.onAllNodes(hasTestTag("weight_field_0_0")).fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodes(hasTestTag("exercise_row_0")).fetchSemanticsNodes().isNotEmpty()
         }
+        composeRule.expandSets(0)
 
         // Simulate a storage-level failure: the row the flush re-reads is gone, so the write
         // cannot succeed (the established Task 5 corrective failure injection).

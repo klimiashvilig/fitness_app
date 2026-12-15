@@ -101,6 +101,7 @@ class ActiveWorkoutUiTest {
         composeRule.awaitCondition {
             composeRule.onAllNodes(hasTestTag("exercise_row_0")).fetchSemanticsNodes().isNotEmpty()
         }
+        composeRule.expandSets(0)
 
         // The routine's exercise and configured set count are shown with their targets.
         composeRule.onNodeWithTag("exercise_name_0").assertIsDisplayed()
@@ -137,6 +138,7 @@ class ActiveWorkoutUiTest {
         composeRule.awaitCondition {
             composeRule.onAllNodes(hasTestTag("exercise_row_0")).fetchSemanticsNodes().isNotEmpty()
         }
+        composeRule.expandSets(0)
         // The setup step persists the confirmed set; "Add set" appends another.
         composeRule.awaitCondition {
             runBlocking {
@@ -491,6 +493,9 @@ class ActiveWorkoutUiTest {
         composeRule.awaitCondition {
             composeRule.onAllNodes(hasTestTag("set_row_0_1")).fetchSemanticsNodes().isNotEmpty()
         }
+        // The toggle row added above the list can leave the second row clipped after the
+        // re-entry: scroll it into view before opening its dropdown.
+        scrollIntoView("reps_field_0_1")
         composeRule.selectDropdownOption("reps_field_0_1", "6")
         composeRule.awaitCondition { setsOf(sessionId)[1].actualReps == 6 }
         composeRule.onNodeWithContentDescription("Back").performClick()
@@ -531,8 +536,9 @@ class ActiveWorkoutUiTest {
 
         composeRule.onNodeWithTag("resume_workout").performClick()
         composeRule.awaitCondition {
-            composeRule.onAllNodes(hasTestTag("weight_field_0_0")).fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodes(hasTestTag("exercise_row_0")).fetchSemanticsNodes().isNotEmpty()
         }
+        composeRule.expandSets(0)
         // The resumed session is the same record with its value intact.
         assertEquals(activeSessionId, inProgressSession()!!.sessionId)
         assertEquals(65.0, committedSets().first().weightKg!!, 0.0)
@@ -567,8 +573,9 @@ class ActiveWorkoutUiTest {
         }
         composeRule.onNodeWithTag("start_routine_0").performClick()
         composeRule.awaitCondition {
-            composeRule.onAllNodes(hasTestTag("set_row_0_0")).fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodes(hasTestTag("exercise_row_0")).fetchSemanticsNodes().isNotEmpty()
         }
+        composeRule.expandSets(0)
     }
 
     private fun sessionRepository() = liftLogAppUnderTest().container.sessionRepository

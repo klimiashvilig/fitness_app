@@ -86,6 +86,7 @@ class Task7UiTest {
         composeRule.awaitCondition {
             composeRule.onAllNodes(hasTestTag("exercise_row_0")).fetchSemanticsNodes().isNotEmpty()
         }
+        composeRule.expandSets(0)
 
         composeRule.onNodeWithTag("exercise_add_set_0").performClick()
         composeRule.awaitCondition {
@@ -131,6 +132,7 @@ class Task7UiTest {
         composeRule.awaitCondition {
             composeRule.onAllNodes(hasTestTag("exercise_row_0")).fetchSemanticsNodes().isNotEmpty()
         }
+        composeRule.expandSets(0)
         composeRule.onNodeWithTag("exercise_add_set_0").performClick()
         composeRule.awaitCondition {
             composeRule.onAllNodes(hasTestTag("set_row_0_0")).fetchSemanticsNodes().isNotEmpty()
@@ -208,6 +210,7 @@ class Task7UiTest {
         composeRule.awaitCondition {
             composeRule.onAllNodes(hasTestTag("exercise_row_0")).fetchSemanticsNodes().isNotEmpty()
         }
+        composeRule.expandSets(0)
         composeRule.onNodeWithTag("exercise_add_set_0").performClick()
         composeRule.awaitCondition {
             composeRule.onAllNodes(hasTestTag("set_row_0_0")).fetchSemanticsNodes().isNotEmpty()

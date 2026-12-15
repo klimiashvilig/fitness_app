@@ -410,8 +410,9 @@ class Task5CorrectiveUiTest {
         composeRule.scrollUntilVisible("detail_edit", "detail_list")
         composeRule.onNodeWithTag("detail_edit").performClick()
         composeRule.awaitCondition {
-            composeRule.onAllNodes(hasTestTag("weight_field_0_0")).fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodes(hasTestTag("exercise_row_0")).fetchSemanticsNodes().isNotEmpty()
         }
+        composeRule.expandSets(0)
     }
 
     /** Opens a session's detail from the History list and waits for it to load. */

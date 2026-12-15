@@ -141,8 +141,9 @@ class Task4CorrectiveUiTest {
         }
         composeRule.onNodeWithTag("resume_workout").performClick()
         composeRule.awaitCondition {
-            composeRule.onAllNodes(hasTestTag("set_row_0_0")).fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodes(hasTestTag("exercise_row_0")).fetchSemanticsNodes().isNotEmpty()
         }
+        composeRule.expandSets(0)
         // The logged values are displayed on load (asserted through editable-text semantics).
         // Asserted one card at a time: the taller exercise cards push the second card's
         // fields out of the lazy composed window, and scrolling to compose them can dispose
@@ -150,6 +151,12 @@ class Task4CorrectiveUiTest {
         composeRule.awaitCondition {
             runCatching { fieldText("weight_field_0_0") }.getOrNull() == "100"
         }
+        // The second exercise's card sits below the fold on the small viewport: scroll it
+        // into view, then open its individual set rows (after the first card was read —
+        // expanding card 1 scrolls card 0 out of the composed window).
+        runCatching { composeRule.scrollUntilVisible("exercise_row_1", "workout_list") }
+        composeRule.waitForIdle()
+        composeRule.expandSets(1)
         runCatching { composeRule.scrollUntilVisible("weight_field_1_0", "workout_list") }
         composeRule.waitForIdle()
         composeRule.awaitCondition {
@@ -334,8 +341,9 @@ class Task4CorrectiveUiTest {
         }
         composeRule.onNodeWithTag("start_routine_0").performClick()
         composeRule.awaitCondition {
-            composeRule.onAllNodes(hasTestTag("set_row_0_0")).fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodes(hasTestTag("exercise_row_0")).fetchSemanticsNodes().isNotEmpty()
         }
+        composeRule.expandSets(0)
     }
 
     private fun sessionRepository() = liftLogAppUnderTest().container.sessionRepository

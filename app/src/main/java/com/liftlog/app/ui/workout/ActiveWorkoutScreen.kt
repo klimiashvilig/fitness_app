@@ -124,6 +124,9 @@ fun ActiveWorkoutScreen(
     var removeSetIndex by rememberSaveable { mutableStateOf<Pair<Int, Int>?>(null) }
     var confirmNoWeightsIndex by rememberSaveable { mutableStateOf<Int?>(null) }
     val collapsedExercises = rememberSaveable { mutableStateListOf<String>() }
+    // Individual-sets visibility per session exercise: UI-only, survives rotation, defaults
+    // per the mixed/uniform rule until the user toggles.
+    val setsOverrides = rememberSaveable { mutableStateOf(mapOf<String, Boolean>()) }
     val focusManager = LocalFocusManager.current
 
     LaunchedEffect(sessionId) { viewModel.load(sessionId) }
@@ -188,6 +191,9 @@ fun ActiveWorkoutScreen(
                 padding = padding,
                 focusManager = focusManager,
                 collapsedExercises = collapsedExercises,
+                viewModel = viewModel,
+                setsOverrides = setsOverrides.value,
+                onSetsOverride = { id, value -> setsOverrides.value = setsOverrides.value + (id to value) },
                 onAddExercise = { pickerOpen = true },
                 onToggleExercise = { id ->
                     if (!collapsedExercises.remove(id)) collapsedExercises.add(id)
@@ -383,6 +389,9 @@ private fun ActiveWorkoutList(
     padding: PaddingValues,
     focusManager: FocusManager,
     collapsedExercises: List<String>,
+    viewModel: ActiveWorkoutViewModel,
+    setsOverrides: Map<String, Boolean>,
+    onSetsOverride: (String, Boolean) -> Unit,
     onAddExercise: () -> Unit,
     onToggleExercise: (String) -> Unit,
     onMoveExercise: (Int, Int) -> Unit,
@@ -456,6 +465,9 @@ private fun ActiveWorkoutList(
                     weightUnit = state.weightUnit,
                     editable = editable,
                     expanded = exercise.sessionExerciseId !in collapsedExercises,
+                    viewModel = viewModel,
+                    setsOverride = setsOverrides[exercise.sessionExerciseId],
+                    onSetsOverride = { value -> onSetsOverride(exercise.sessionExerciseId, value) },
                     onToggle = { onToggleExercise(exercise.sessionExerciseId) },
                     onMoveUp = { onMoveExercise(index, -1) },
                     onMoveDown = { onMoveExercise(index, 1) },
@@ -557,6 +569,9 @@ private fun ExerciseBlock(
     weightUnit: WeightUnit,
     editable: Boolean,
     expanded: Boolean,
+    viewModel: ActiveWorkoutViewModel,
+    setsOverride: Boolean?,
+    onSetsOverride: (Boolean) -> Unit,
     onToggle: () -> Unit,
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit,
@@ -670,7 +685,12 @@ private fun ExerciseBlock(
             }
         }
 
+        val setsExpanded = setsOverride
+            ?: initialSetsExpanded(exercise.sets, exercise.allowsWeight, exercise.showsReps, exercise.showsDuration)
+
         if (expanded) {
+            if (setsExpanded) {
+                IndividualSetsToggle(expanded = true, onClick = { onSetsOverride(false) }, exerciseIndex = index)
             // "Add warm-up set" sits above the first working set (after any warm-ups).
             val warmUpInsertAt = exercise.sets.indexOfFirst { !it.isWarmup }
                 .let { if (it == -1) exercise.sets.size else it }
@@ -743,6 +763,9 @@ private fun ExerciseBlock(
                         modifier = Modifier.testTag("exercise_no_weights_$index"),
                     )
                 }
+            }
+            } else {
+                ExerciseSummaryView(index, exercise, editable, viewModel, { onSetsOverride(true) }, focusManager)
             }
         }
 

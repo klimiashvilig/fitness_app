@@ -314,10 +314,11 @@ class CopyPreviousWeightUiTest {
         composeRule.awaitCondition {
             composeRule.onAllNodesWithTag("workout_list").fetchSemanticsNodes().isNotEmpty()
         }
-        // Wait until the seeded set rows are composed.
+        // Wait until the exercise card is composed, then open its individual set rows.
         composeRule.awaitCondition {
-            composeRule.onAllNodesWithTag("set_row_0_0").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithTag("exercise_row_0").fetchSemanticsNodes().isNotEmpty()
         }
+        composeRule.expandSets(0)
     }
 
     private fun saveExercise(name: String, loadMode: LoadMode): Exercise = runBlocking {

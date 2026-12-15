@@ -387,8 +387,9 @@ class Task5SnackbarLifecycleTest {
     /** Waits for the editor's first set field to be composed (the load has completed). */
     private fun awaitEditorLoaded() {
         composeRule.awaitCondition {
-            composeRule.onAllNodes(hasTestTag("weight_field_0_0")).fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodes(hasTestTag("exercise_row_0")).fetchSemanticsNodes().isNotEmpty()
         }
+        composeRule.expandSets(0)
     }
 
     // Snackbar texts may carry a dynamic suffix (the failed row's id); match by substring.

@@ -258,8 +258,9 @@ class WorkoutSetEntryControlsTest {
             )
         }
         awaitCondition {
-            composeRule.onAllNodes(hasTestTag("weight_field_0_0")).fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodes(hasTestTag("exercise_row_0")).fetchSemanticsNodes().isNotEmpty()
         }
+        composeRule.expandSets(0)
     }
 
     private fun fieldText(tag: String): String =

@@ -221,6 +221,26 @@ internal fun ComposeTestRule.confirmExerciseSetup(setCount: String? = null) {
     }
 }
 
+/**
+ * Opens the individual set rows of exercise [exerciseIndex]: an exercise whose working-set
+ * channels are uniform opens in the exercise-level SUMMARY view, where the per-set controls
+ * do not exist yet, so per-set tests tap "Show individual sets" first. A no-op when the rows
+ * are already composed (a mixed session opens expanded by default).
+ */
+internal fun ComposeTestRule.expandSets(exerciseIndex: Int) {
+    val toggleTag = "exercise_toggle_sets_$exerciseIndex"
+    awaitCondition {
+        onAllNodesWithTag(toggleTag).fetchSemanticsNodes().isNotEmpty()
+    }
+    if (onAllNodesWithTag("set_row_${exerciseIndex}_0").fetchSemanticsNodes().isEmpty()) {
+        scrollUntilVisible(toggleTag, "workout_list")
+        onNodeWithTag(toggleTag).performClick()
+        awaitCondition {
+            onAllNodesWithTag("set_row_${exerciseIndex}_0").fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+}
+
 /** The test container wired into the running app (replaced per UI test class). */
 internal fun liftLogAppUnderTest(): LiftLogApp =
     InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as LiftLogApp

@@ -207,6 +207,7 @@ class Task5UiTest {
         // The edit button can sit below the fold on the detail list — scroll it into view.
         composeRule.scrollUntilVisible("detail_edit", "detail_list")
         composeRule.onNodeWithTag("detail_edit").performClick()
+        composeRule.expandSets(0)
 
         // The completed-session editor: autosave is stated explicitly; nothing to finish.
         // The notice is the list's LAST item — scroll it into view before asserting (lazy
@@ -487,6 +488,7 @@ class Task5UiTest {
         openDetailFor(session.sessionId)
         composeRule.scrollUntilVisible("detail_edit", "detail_list")
         composeRule.onNodeWithTag("detail_edit").performClick()
+        composeRule.expandSets(0)
         composeRule.scrollWorkoutListUntilVisible("completed_edit_notice", "workout_list")
         composeRule.setFieldText("weight_field_0_0", "88")
         composeRule.awaitCondition {

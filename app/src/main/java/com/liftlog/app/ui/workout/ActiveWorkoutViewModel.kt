@@ -25,6 +25,7 @@ import com.liftlog.app.domain.model.displayUnitFor
 import com.liftlog.app.domain.model.formatEntryWeightForInput
 import com.liftlog.app.domain.model.setOutcome
 import com.liftlog.app.domain.model.showsDuration
+import com.liftlog.app.domain.model.typedWeightToCanonicalKg
 import com.liftlog.app.domain.model.showsReps
 import com.liftlog.app.ui.components.weightInputLabelFor
 import kotlinx.coroutines.Job
@@ -633,6 +634,41 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
         val exercise = _state.value.exercises.getOrNull(index) ?: return
         runMutation("Could not add the set") {
             sessionRepository.appendSet(exercise.sessionExerciseId)
+        }
+    }
+
+    /**
+     * Appends a working set from the exercise-level summary row and applies the summary's
+     * uniform values (weight + declared unit, reps, duration) in one save, so the new set is
+     * logged like the others. Null arguments fall back to the append defaults (weight
+     * prefilled from the previous working set), which keeps the set unlogged — the plain
+     * "Add set" behavior. Warm-ups are never affected.
+     */
+    fun addSetFromSummary(
+        index: Int,
+        weightText: String?,
+        weightUnit: WeightUnit?,
+        reps: Int?,
+        durationSeconds: Int?,
+    ) {
+        if (isEditorLocked) return
+        val exercise = _state.value.exercises.getOrNull(index) ?: return
+        runMutation("Could not add the set") {
+            val appended = sessionRepository.appendSet(exercise.sessionExerciseId)
+            val unit = if (weightText != null) weightUnit ?: appended.weightUnit else null
+            val weightKg = if (weightText != null && unit != null) {
+                typedWeightToCanonicalKg(weightText, unit) ?: appended.weightKg
+            } else {
+                appended.weightKg
+            }
+            sessionRepository.saveSet(
+                appended.copy(
+                    weightKg = weightKg,
+                    weightUnit = if (weightText != null && unit != null) unit else appended.weightUnit,
+                    actualReps = reps ?: appended.actualReps,
+                    actualDurationSeconds = durationSeconds ?: appended.actualDurationSeconds,
+                ),
+            )
         }
     }
 

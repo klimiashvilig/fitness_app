@@ -357,8 +357,9 @@ class Task6UiTest {
 
         // Type 155 lb into the weight field — the field is in the display unit now.
         composeRule.awaitCondition {
-            composeRule.onAllNodes(hasTestTag("weight_field_0_0")).fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodes(hasTestTag("exercise_row_0")).fetchSemanticsNodes().isNotEmpty()
         }
+        composeRule.expandSets(0)
         composeRule.setFieldText("weight_field_0_0", "155")
         // The debounced commit (450 ms) persists 155 lb as canonical kilograms; poll the
         // database until the write lands instead of racing the debounce.

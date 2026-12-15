@@ -177,8 +177,9 @@ class FieldBufferSyncUiTest {
         }
         composeRule.onNodeWithTag("start_routine_0").performClick()
         composeRule.awaitCondition {
-            composeRule.onAllNodes(hasTestTag("set_row_0_0")).fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodes(hasTestTag("exercise_row_0")).fetchSemanticsNodes().isNotEmpty()
         }
+        composeRule.expandSets(0)
     }
 
     private fun scrollIntoView(tag: String) {
