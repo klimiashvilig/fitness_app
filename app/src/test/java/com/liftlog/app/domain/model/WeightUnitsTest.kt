@@ -94,4 +94,40 @@ class WeightUnitsTest {
         assertEquals("kg", weightUnitLabel(WeightUnit.KG))
         assertEquals("lb", weightUnitLabel(WeightUnit.LB))
     }
+
+    @Test
+    fun copyPreviousWeightLabelCarriesTheUnitExactlyOnce() {
+        // Whole kilograms: no trailing ".0".
+        assertEquals("Copy 40 kg", copyPreviousWeightLabel(40.0, WeightUnit.KG))
+        // 40 kg in pounds: 88.18... → one decimal.
+        assertEquals("Copy 88.2 lb", copyPreviousWeightLabel(40.0, WeightUnit.LB))
+        // Fractional values keep one decimal in both units.
+        assertEquals("Copy 62.5 kg", copyPreviousWeightLabel(62.5, WeightUnit.KG))
+        assertEquals("Copy 137.8 lb", copyPreviousWeightLabel(62.5, WeightUnit.LB))
+        // The unit token must never appear twice (the old "= 40 lb lb" bug).
+        for (kg in listOf(0.0, 40.0, 62.5, 100.25)) {
+            for (unit in WeightUnit.entries) {
+                val label = copyPreviousWeightLabel(kg, unit)
+                val unitToken = weightUnitLabel(unit)
+                assertEquals(
+                    1, Regex("\\b${unitToken}\\b").findAll(label).count(),
+                )
+            }
+        }
+    }
+
+    @Test
+    fun copyPreviousWeightDescriptionCarriesTheUnitExactlyOnce() {
+        assertEquals(
+            "Copy previous set's weight, 40 kg",
+            copyPreviousWeightDescription(40.0, WeightUnit.KG),
+        )
+        assertEquals(
+            "Copy previous set's weight, 88.2 lb",
+            copyPreviousWeightDescription(40.0, WeightUnit.LB),
+        )
+        val description = copyPreviousWeightDescription(62.5, WeightUnit.LB)
+        assertEquals(1, Regex("\\blb\\b").findAll(description).count())
+        assertTrue(description.startsWith("Copy previous set's weight"))
+    }
 }

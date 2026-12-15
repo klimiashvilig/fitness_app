@@ -24,9 +24,11 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.HighlightOff
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -71,9 +73,10 @@ import com.liftlog.app.domain.model.Exercise
 import com.liftlog.app.domain.model.SetOutcome
 import com.liftlog.app.domain.model.WeightUnit
 import com.liftlog.app.domain.model.copyPreviousWeightKg
-import com.liftlog.app.domain.model.formatWeight
+import com.liftlog.app.domain.model.copyPreviousWeightDescription
+import com.liftlog.app.domain.model.copyPreviousWeightLabel
 import com.liftlog.app.domain.model.previousSameKindSet
-import com.liftlog.app.domain.model.weightUnitLabel
+
 import com.liftlog.app.ui.components.BackTopBar
 import com.liftlog.app.ui.components.EmptyState
 import com.liftlog.app.ui.components.ErrorState
@@ -890,22 +893,25 @@ private fun SetRow(
         }
 
         if (copyPreviousWeightKg != null) {
-            val label = "= ${formatWeight(copyPreviousWeightKg, set.displayUnit)} " +
-                weightUnitLabel(set.displayUnit)
-            TextButton(
+            // A tonal button with a copy icon so the purpose is obvious; the label builder
+            // puts the unit exactly once ("Copy 40 lb"), never duplicated.
+            FilledTonalButton(
                 onClick = onCopyPreviousWeight,
                 enabled = editable,
                 modifier = Modifier
                     .heightIn(min = LiftLogSpacing.touchTargetMin)
                     .semantics {
-                        contentDescription = "Copy previous set's weight ($label)"
+                        contentDescription = copyPreviousWeightDescription(
+                            copyPreviousWeightKg, set.displayUnit,
+                        )
                     }
                     .testTag("copy_prev_weight_${exerciseIndex}_$setIndex"),
             ) {
+                Icon(Icons.Outlined.ContentCopy, contentDescription = null)
+                Spacer(Modifier.width(LiftLogSpacing.xxs))
                 Text(
-                    text = label,
-                    style = MaterialTheme.typography.bodySmall.tabular(),
-                    color = colors.accent,
+                    text = copyPreviousWeightLabel(copyPreviousWeightKg, set.displayUnit),
+                    style = MaterialTheme.typography.labelLarge.tabular(),
                 )
             }
         }

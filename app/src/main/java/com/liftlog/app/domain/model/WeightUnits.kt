@@ -63,6 +63,20 @@ fun formatWeight(kg: Double, unit: WeightUnit): String {
 }
 
 /**
+ * The visible label of the contextual "copy previous set's weight" action: "Copy 40 lb".
+ * [formatWeight] already carries the unit, so the unit appears EXACTLY ONCE — the single
+ * source for every rendering of this action's text.
+ */
+fun copyPreviousWeightLabel(kg: Double, unit: WeightUnit): String = "Copy ${formatWeight(kg, unit)}"
+
+/**
+ * The accessibility description of the copy-previous-weight action; the unit appears
+ * exactly once (the same rule as [copyPreviousWeightLabel]).
+ */
+fun copyPreviousWeightDescription(kg: Double, unit: WeightUnit): String =
+    "Copy previous set's weight, ${formatWeight(kg, unit)}"
+
+/**
  * Input-field rendering of a stored kilogram value in [unit]: convert, round to the
  * app's established two-decimal input precision, no unit suffix, no trailing ".0" (mirrors the
  * Task 5 `formatWeightForInput` policy). Stored values stay unrounded — this never writes back.
