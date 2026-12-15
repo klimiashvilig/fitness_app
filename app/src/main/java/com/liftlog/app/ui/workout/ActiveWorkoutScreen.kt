@@ -744,29 +744,29 @@ private fun ExerciseBlock(
                 Spacer(Modifier.width(LiftLogSpacing.xxs))
                 Text(text = "Add set")
             }
-            // "No weights" — offered only when the exercise's BASE load mode allows load;
-            // switching it on clears stored weights (the screen confirms first).
-            if (exercise.baseAllowsWeight) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.testTag("exercise_no_weights_row_$index"),
-                ) {
-                    Text(
-                        "No weights",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.textPrimary,
-                    )
-                    Spacer(Modifier.weight(1f))
-                    Switch(
-                        exercise.noWeightsOn, onCheckedChange = onToggleNoWeights,
-                        enabled = editable,
-                        modifier = Modifier.testTag("exercise_no_weights_$index"),
-                    )
-                }
-            }
             } else {
                 ExerciseSummaryView(index, exercise, editable, viewModel, { onSetsOverride(true) }, focusManager)
             }
+        // "No weights" — offered only when the exercise's BASE load mode allows load;
+        // switching it on clears stored weights (the screen confirms first).
+        if (exercise.baseAllowsWeight) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.testTag("exercise_no_weights_row_$index"),
+            ) {
+                Text(
+                    "No weights",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.textPrimary,
+                )
+                Spacer(Modifier.weight(1f))
+                Switch(
+                    exercise.noWeightsOn, onCheckedChange = onToggleNoWeights,
+                    enabled = editable,
+                    modifier = Modifier.testTag("exercise_no_weights_$index"),
+                )
+            }
+        }
         }
 
         OutlinedTextField(
