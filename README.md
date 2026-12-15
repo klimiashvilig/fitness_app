@@ -23,9 +23,13 @@ data leaves the device is an explicit JSON backup export you choose to save.
   carries an in-workout "No weights" toggle (confirming first, then clearing the stored
   weights of that exercise). "Add set" prefills the previous working set's weight (warm-ups
   are never a prefill source), and an empty weight row under a set with the same kind and a
-  stored weight offers a “copy previous weight” action that copies the weight and its
-  entered unit through the normal save path. Typed fields always show the database truth after
+  stored weight offers a “Copy 40 kg”-style tonal button (the unit stated once) that copies
+  the weight and its entered unit through the normal save path. Typed fields always show the database truth after
   a programmatic change (prefill from previous, no-weights toggle) unless you are mid-edit.
+- **Exercise-level entry** — an exercise opens with a summary row: weight, reps (or duration)
+  typed once apply to every working set, broadcast through the same per-set save path.
+  "Show individual sets" expands per-set entry; mixed channels show a "Mixed" placeholder
+  that expands on tap; warm-ups appear as a count line. "Add set" copies the uniform values.
 - **History** — browse completed sessions and edit a finished session (sets, targets, notes).
 - **Exercise library** — 56 predefined exercises (seeded at first launch, never overwritten),
   custom exercises, and archive-only removal (exercises are never deleted, so history stays
@@ -34,6 +38,8 @@ data leaves the device is an explicit JSON backup export you choose to save.
   "＋ Custom exercise" row first: an inline create form (name, category, measures, load, and
   the weight convention when weighted) with live duplicate-aware suggestions — typing a name
   similar to an existing one offers up to five matches to pick instead of creating a duplicate.
+  Built-in exercises are also findable by common abbreviations (RDL, OHP, BSS, CGBP …) through
+  a seeded alias table.
 - **Progress charts** — weight-over-time and duration-over-time charts per exercise, grouped
   by exact target rep range, plus all-time records and Epley-estimated 1RM (always labelled as
   an estimate), and a bodyweight chart. The y axis is fitted to the data (never anchored at 0)
