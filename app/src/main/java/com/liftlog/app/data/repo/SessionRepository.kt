@@ -9,6 +9,7 @@ import com.liftlog.app.data.db.entity.SessionExerciseEntity
 import com.liftlog.app.data.db.entity.SetEntryEntity
 import com.liftlog.app.data.db.entity.WorkoutSessionEntity
 import com.liftlog.app.domain.model.CompletedSessionSummary
+import com.liftlog.app.domain.model.ExerciseAdjustPlan
 import com.liftlog.app.domain.model.ExerciseSetupPlan
 import com.liftlog.app.domain.model.PreviousPerformance
 import com.liftlog.app.domain.model.SessionExercise
@@ -206,6 +207,20 @@ interface SessionRepository {
      * does not exist.
      */
     suspend fun setExerciseNoWeights(sessionExerciseId: String, noWeights: Boolean)
+
+    /**
+     * Applies one [ExerciseAdjustPlan] to a session exercise in ONE transaction, in order:
+     * the working-set count (increasing APPENDS working sets — each carrying the exercise's
+     * current targets and, when EVERY working set agrees on a real weight/entered unit/reps/
+     * duration, those shared values so the new sets are logged like the others; otherwise the
+     * plain append defaults: unlogged, weight prefilled from the previous working set —
+     * decreasing removes the LAST working sets and renumbers, never below 1), the target
+     * ranges (every working set; warm-ups keep theirs), and the no-weights switch (the same
+     * snapshot/weight-clearing rule as [setExerciseNoWeights]). Throws
+     * IllegalArgumentException when the session exercise does not exist or the plan is
+     * invalid (set count below 1).
+     */
+    suspend fun applyExerciseAdjustments(sessionExerciseId: String, plan: ExerciseAdjustPlan)
 
     /** Removes one set and renumbers the exercise's remaining sets 1..n in one transaction. */
     suspend fun removeSet(sessionExerciseId: String, setId: String)
@@ -869,6 +884,128 @@ class RoomSessionRepository(
                 getSets(sessionExerciseId)
                     .filter { it.weightKg != null || it.weightUnit != null }
                     .forEach { set -> saveSet(set.copy(weightKg = null, weightUnit = null)) }
+            }
+        }
+    }
+
+    override suspend fun applyExerciseAdjustments(
+        sessionExerciseId: String,
+        plan: ExerciseAdjustPlan,
+    ) {
+        val sessionExercise = sessionDao.getSessionExerciseById(sessionExerciseId)
+            ?.toDomain()
+            ?: throw IllegalArgumentException("Session exercise $sessionExerciseId does not exist")
+        val exercise = exerciseDao.getById(sessionExercise.exerciseId)
+            ?: throw IllegalArgumentException(
+                "Exercise ${sessionExercise.exerciseId} does not exist",
+            )
+        database.withTransaction {
+            var sets = getSets(sessionExerciseId).sortedBy { it.setNumber }
+            // 1) Working-set count: append (with the shared values when every working set
+            // agrees) or remove the LAST working sets. Warm-ups are never touched; the count
+            // never drops below 1.
+            plan.workingSetCount?.let { targetCount ->
+                require(targetCount >= 1) { "At least 1 working set" }
+                val working = sets.filterNot { it.isWarmup }
+                if (targetCount > working.size) {
+                    val weightPairs = working.map { it.weightKg to it.weightUnit }
+                    val commonWeight = weightPairs.firstOrNull()?.takeIf { shared ->
+                        weightPairs.all { it == shared } && shared.first != null
+                    }
+                    val commonReps = working.map { it.actualReps }.firstOrNull()
+                        ?.takeIf { value -> working.all { it.actualReps == value } }
+                    val commonDuration = working.map { it.actualDurationSeconds }.firstOrNull()
+                        ?.takeIf { value -> working.all { it.actualDurationSeconds == value } }
+                    repeat(targetCount - working.size) {
+                        val previousWorking = sets.lastOrNull { !it.isWarmup }
+                        val last = sets.lastOrNull()
+                        saveSet(
+                            SetEntry(
+                                setId = "",
+                                sessionExerciseId = sessionExerciseId,
+                                setNumber = (sets.maxOfOrNull { it.setNumber } ?: 0) + 1,
+                                // The plan carries over (the append rule); the shared VALUES
+                                // apply per channel when every working set agrees, so the new
+                                // set is logged like the others — otherwise it stays unlogged
+                                // with the previous working set's weight prefilled.
+                                weightKg = commonWeight?.first
+                                    ?: appendedSetWeightKg(sessionExercise.loadMode, previousWorking),
+                                weightUnit = commonWeight?.second ?: last?.weightUnit,
+                                actualReps = commonReps,
+                                targetRepMin =
+                                    if (sessionExercise.measurementMode.showsReps) last?.targetRepMin else null,
+                                targetRepMax =
+                                    if (sessionExercise.measurementMode.showsReps) last?.targetRepMax else null,
+                                actualDurationSeconds = commonDuration,
+                                targetDurationMinSeconds =
+                                    if (sessionExercise.measurementMode.showsDuration) {
+                                        last?.targetDurationMinSeconds
+                                    } else {
+                                        null
+                                    },
+                                targetDurationMaxSeconds =
+                                    if (sessionExercise.measurementMode.showsDuration) {
+                                        last?.targetDurationMaxSeconds
+                                    } else {
+                                        null
+                                    },
+                                isWarmup = false,
+                                isCompleted = false,
+                                rir = null,
+                                createdAt = 0L,
+                                updatedAt = 0L,
+                            ),
+                        )
+                        sets = getSets(sessionExerciseId).sortedBy { it.setNumber }
+                    }
+                } else if (targetCount < working.size) {
+                    val removable = minOf(working.size - targetCount, working.size - 1)
+                    val removedIds = working.takeLast(removable).map { it.setId }.toSet()
+                    sets.filter { it.setId in removedIds }.forEach { deleteSet(it.setId) }
+                    val remaining = sets.filterNot { it.setId in removedIds }
+                        .mapIndexed { index, set -> set.copy(setNumber = index + 1) }
+                    remaining.forEach { saveSet(it) }
+                    Validation.requireSetOrdering(remaining)
+                }
+            }
+            // 2) Target ranges: every working set of the resulting list; warm-ups keep theirs.
+            // Both channels are written in ONE pass per set so neither clobbers the other.
+            // Each saveSet re-validates through the frozen snapshot boundary.
+            sets = getSets(sessionExerciseId).sortedBy { it.setNumber }
+            val repTarget = plan.repTarget?.takeIf { sessionExercise.measurementMode.showsReps }
+            val durationTarget =
+                plan.durationTarget?.takeIf { sessionExercise.measurementMode.showsDuration }
+            if (repTarget != null || durationTarget != null) {
+                sets.filterNot { it.isWarmup }.forEach { set ->
+                    saveSet(
+                        set.copy(
+                            targetRepMin = if (repTarget != null) repTarget.min else set.targetRepMin,
+                            targetRepMax = if (repTarget != null) repTarget.max else set.targetRepMax,
+                            targetDurationMinSeconds =
+                                if (durationTarget != null) durationTarget.min else set.targetDurationMinSeconds,
+                            targetDurationMaxSeconds =
+                                if (durationTarget != null) durationTarget.max else set.targetDurationMaxSeconds,
+                        ),
+                    )
+                }
+            }
+            // 3) No weights: the snapshot switch and the weight clearing, after the set
+            // changes so appended weights validate under the previous load mode first.
+            plan.noWeights?.let { noWeights ->
+                val effectiveLoad = effectiveLoadMode(exercise.loadMode, noWeights)
+                val effectiveConvention =
+                    effectiveWeightConvention(effectiveLoad, exercise.weightConvention)
+                sessionDao.upsertSessionExercise(
+                    sessionExercise.copy(
+                        loadMode = effectiveLoad,
+                        weightConvention = effectiveConvention,
+                    ).toEntity(),
+                )
+                if (noWeights) {
+                    getSets(sessionExerciseId)
+                        .filter { it.weightKg != null || it.weightUnit != null }
+                        .forEach { set -> saveSet(set.copy(weightKg = null, weightUnit = null)) }
+                }
             }
         }
     }

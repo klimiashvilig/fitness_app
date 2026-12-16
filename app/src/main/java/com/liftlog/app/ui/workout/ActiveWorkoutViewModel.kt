@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.liftlog.app.LiftLogApp
 import com.liftlog.app.data.repo.SessionRepository
 import com.liftlog.app.domain.model.Exercise
+import com.liftlog.app.domain.model.ExerciseAdjustPlan
 import com.liftlog.app.domain.model.ExerciseSetupPlan
 import com.liftlog.app.domain.model.LoadMode
 import com.liftlog.app.domain.model.MeasurementMode
@@ -700,6 +701,21 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
         val exercise = _state.value.exercises.getOrNull(index) ?: return
         runMutation("Could not update the weights setting") {
             sessionRepository.setExerciseNoWeights(exercise.sessionExerciseId, noWeights)
+        }
+    }
+
+    /**
+     * Applies the adjust sheet's plan for one exercise: every uncommitted text buffer is
+     * flushed first (the same finish/exit flush, under the write mutex), then the repository
+     * applies set-count, target and no-weights changes in ONE transaction; the reload after
+     * the mutation re-renders every field from stored values.
+     */
+    fun applyExerciseAdjustments(index: Int, plan: ExerciseAdjustPlan) {
+        if (isEditorLocked) return
+        val exercise = _state.value.exercises.getOrNull(index) ?: return
+        runMutation("Could not apply the adjustments") {
+            flushAllBuffers()
+            sessionRepository.applyExerciseAdjustments(exercise.sessionExerciseId, plan)
         }
     }
 
