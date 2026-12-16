@@ -5,6 +5,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -50,7 +52,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.text.KeyboardOptions
@@ -366,6 +367,7 @@ fun RoutineEditorScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SlotRow(
     index: Int,
@@ -391,19 +393,19 @@ private fun SlotRow(
                 modifier = Modifier.width(LiftLogSpacing.lg),
             )
             Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                // The exercise name wraps in full — never truncated; the "Archived" tag
+                // flows onto its own line when it does not fit beside it.
+                FlowRow(
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(LiftLogSpacing.xxs),
+                ) {
                     Text(
                         text = slot.exerciseName,
                         style = MaterialTheme.typography.bodyLarge,
                         color = colors.textPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier
-                            .weight(1f, fill = false)
-                            .testTag("slot_name_$index"),
+                        modifier = Modifier.testTag("slot_name_$index"),
                     )
                     if (slot.isArchived) {
-                        Spacer(Modifier.width(LiftLogSpacing.xxs))
                         MiniTag("Archived")
                     }
                 }
