@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -18,7 +17,9 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.HighlightOff
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -41,10 +42,12 @@ import com.liftlog.app.ui.theme.tabular
 /**
  * The exercise-level SUMMARY row: one "All N sets" row carrying ONLY the channels the
  * exercise records and allows (weight + in-field kg/lb selector, reps dropdown, typed
- * duration), the aggregate status line, the warm-up count line and the "Show individual
- * sets" toggle. Every typed value is broadcast to all working sets through the ViewModel's
- * per-set handlers, so validation/debounce/flush/derived completion are the per-set ones;
- * warm-ups are never written here.
+ * duration), the warm-up count line and the "Show individual sets" toggle. Every typed
+ * value is broadcast to all working sets through the ViewModel's per-set handlers, so
+ * validation/debounce/flush/derived completion are the per-set ones; warm-ups are never
+ * written here. The aggregate status line and the per-exercise adjustments (set count,
+ * targets, no weights) live elsewhere: [ExerciseStatusLine] renders the ONE status line in
+ * both card modes, and the Adjust sheet ([ExerciseAdjustSheet]) carries the rest.
  *
  * A MIXED channel shows a non-editable "Mixed" placeholder — tapping it (or the warm-up
  * line, or the toggle) opens the individual set rows instead of overwriting values.
@@ -56,6 +59,7 @@ fun ExerciseSummaryView(
     editable: Boolean,
     viewModel: ActiveWorkoutViewModel,
     onShowIndividualSets: () -> Unit,
+    onAdjust: () -> Unit,
     focusManager: FocusManager,
 ) {
     val colors = LocalLiftLogColors.current
@@ -66,12 +70,24 @@ fun ExerciseSummaryView(
         modifier = Modifier.fillMaxWidth().testTag("exercise_summary_view_$exerciseIndex"),
         verticalArrangement = Arrangement.spacedBy(LiftLogSpacing.xxs),
     ) {
-        Text(
-            text = "All ${summary.workingSetCount} sets",
-            style = MaterialTheme.typography.titleSmall,
-            color = colors.textPrimary,
-            modifier = Modifier.testTag("exercise_all_sets_$exerciseIndex"),
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(
+                text = "All ${summary.workingSetCount} sets",
+                style = MaterialTheme.typography.titleSmall,
+                color = colors.textPrimary,
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("exercise_all_sets_$exerciseIndex"),
+            )
+            ExerciseAdjustButton(
+                exerciseIndex = exerciseIndex,
+                editable = editable,
+                onAdjust = onAdjust,
+            )
+        }
 
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -183,39 +199,6 @@ fun ExerciseSummaryView(
             }
         }
 
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.testTag("exercise_status_row_$exerciseIndex"),
-        ) {
-            val (icon, tint) = when (summaryStatusIcon(summary)) {
-                SummaryStatusIcon.NOT_LOGGED -> Icons.Filled.Check to colors.textSecondary
-                SummaryStatusIcon.ALL_MET -> Icons.Filled.CheckCircle to colors.accent
-                SummaryStatusIcon.SOME_FAILED -> Icons.Filled.HighlightOff to colors.error
-            }
-            Icon(
-                imageVector = icon,
-                contentDescription = summaryStatusText(summary),
-                tint = tint,
-            )
-            Spacer(Modifier.width(LiftLogSpacing.xxs))
-            Text(
-                text = summaryStatusText(summary),
-                style = MaterialTheme.typography.bodySmall.tabular(),
-                color = colors.textSecondary,
-                modifier = Modifier.testTag("exercise_status_$exerciseIndex"),
-            )
-            val targetText = formatCommonRepTarget(summary.commonRepTarget)
-                ?: formatCommonDurationTarget(summary.commonDurationTarget)
-            if (targetText != null) {
-                Spacer(Modifier.width(LiftLogSpacing.xxs))
-                Text(
-                    text = targetText,
-                    style = MaterialTheme.typography.bodySmall.tabular(),
-                    color = colors.textSecondary,
-                )
-            }
-        }
-
         if (warmUpCount > 0) {
             TextButton(
                 onClick = onShowIndividualSets,
@@ -236,44 +219,68 @@ fun ExerciseSummaryView(
             onClick = onShowIndividualSets,
             exerciseIndex = exerciseIndex,
         )
+    }
+}
 
-        TextButton(
-            onClick = {
-                val weightText = summary.weight.value
-                val reps = summary.reps.value?.trim()?.toIntOrNull()
-                val duration = summary.duration.value?.trim()?.toIntOrNull()
-                if (weightText != null || reps != null || duration != null) {
-                    viewModel.addSetFromSummary(
-                        exerciseIndex,
-                        weightText = weightText,
-                        weightUnit = summary.weightUnit,
-                        reps = reps,
-                        durationSeconds = duration,
-                    )
-                } else {
-                    viewModel.addSet(exerciseIndex)
-                }
-            },
-            enabled = editable,
-            modifier = Modifier
-                .heightIn(min = LiftLogSpacing.touchTargetMin)
-                .testTag("exercise_add_set_$exerciseIndex"),
-        ) {
-            Text(text = "Add set")
+/**
+ * The ONE aggregate line of an exercise card — status icon + "N of M sets logged" (+ failed
+ * count + common target) — rendered in BOTH card modes so the expanded view never loses its
+ * totals. The icon category never relies on color alone.
+ */
+@Composable
+fun ExerciseStatusLine(exerciseIndex: Int, sets: List<WorkoutSetUi>) {
+    val colors = LocalLiftLogColors.current
+    val summary = summarizeWorkingSets(sets)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.testTag("exercise_status_row_$exerciseIndex"),
+    ) {
+        val (icon, tint) = when (summaryStatusIcon(summary)) {
+            SummaryStatusIcon.NOT_LOGGED -> Icons.Filled.Check to colors.textSecondary
+            SummaryStatusIcon.ALL_MET -> Icons.Filled.CheckCircle to colors.accent
+            SummaryStatusIcon.SOME_FAILED -> Icons.Filled.HighlightOff to colors.error
         }
+        Icon(
+            imageVector = icon,
+            contentDescription = summaryStatusText(summary),
+            tint = tint,
+        )
+        Spacer(Modifier.width(LiftLogSpacing.xxs))
+        Text(
+            text = summaryStatusText(summary),
+            style = MaterialTheme.typography.bodySmall.tabular(),
+            color = colors.textSecondary,
+            modifier = Modifier.testTag("exercise_status_$exerciseIndex"),
+        )
+        val targetText = formatCommonRepTarget(summary.commonRepTarget)
+            ?: formatCommonDurationTarget(summary.commonDurationTarget)
+        if (targetText != null) {
+            Spacer(Modifier.width(LiftLogSpacing.xxs))
+            Text(
+                text = targetText,
+                style = MaterialTheme.typography.bodySmall.tabular(),
+                color = colors.textSecondary,
+            )
+        }
+    }
+}
 
-        TextButton(
-            onClick = {
-                onShowIndividualSets()
-                viewModel.addWarmUpSet(exerciseIndex)
-            },
-            enabled = editable,
-            modifier = Modifier
-                .heightIn(min = LiftLogSpacing.touchTargetMin)
-                .testTag("exercise_add_warmup_$exerciseIndex"),
-        ) {
-            Text(text = "Add warm-up set")
-        }
+/**
+ * The card's single "Adjust exercise" icon button: the entry point to the [ExerciseAdjustSheet]
+ * (set count, targets, no weights). Disabled while the workout is not editable.
+ */
+@Composable
+fun ExerciseAdjustButton(
+    exerciseIndex: Int,
+    editable: Boolean,
+    onAdjust: () -> Unit,
+) {
+    IconButton(
+        onClick = onAdjust,
+        enabled = editable,
+        modifier = Modifier.testTag("exercise_adjust_$exerciseIndex"),
+    ) {
+        Icon(Icons.Outlined.Tune, contentDescription = "Adjust exercise")
     }
 }
 

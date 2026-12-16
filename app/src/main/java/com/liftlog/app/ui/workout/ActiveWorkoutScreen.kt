@@ -2,7 +2,10 @@ package com.liftlog.app.ui.workout
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -39,7 +42,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -60,7 +62,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -122,7 +123,7 @@ fun ActiveWorkoutScreen(
     var setDetailsIndex by rememberSaveable { mutableStateOf<Pair<Int, Int>?>(null) }
     var removeExerciseIndex by rememberSaveable { mutableStateOf<Int?>(null) }
     var removeSetIndex by rememberSaveable { mutableStateOf<Pair<Int, Int>?>(null) }
-    var confirmNoWeightsIndex by rememberSaveable { mutableStateOf<Int?>(null) }
+    var adjustIndex by rememberSaveable { mutableStateOf<Int?>(null) }
     val collapsedExercises = rememberSaveable { mutableStateListOf<String>() }
     // Individual-sets visibility per session exercise: UI-only, survives rotation, defaults
     // per the mixed/uniform rule until the user toggles.
@@ -155,7 +156,7 @@ fun ActiveWorkoutScreen(
             setDetailsIndex = null
             removeExerciseIndex = null
             removeSetIndex = null
-            confirmNoWeightsIndex = null
+            adjustIndex = null
         }
     }
 
@@ -202,14 +203,7 @@ fun ActiveWorkoutScreen(
                 onRequestRemoveExercise = { index -> removeExerciseIndex = index },
                 onAddSet = viewModel::addSet,
                 onAddWarmUpSet = viewModel::addWarmUpSet,
-                onToggleNoWeights = { index, noWeights ->
-                    val exercise = state.exercises.getOrNull(index)
-                    if (noWeights && exercise?.sets?.any { it.weightKg != null } == true) {
-                        confirmNoWeightsIndex = index
-                    } else {
-                        viewModel.setNoWeights(index, noWeights)
-                    }
-                },
+                onAdjust = { index -> adjustIndex = index },
                 onOpenSetDetails = { exerciseIndex, setIndex -> setDetailsIndex = exerciseIndex to setIndex },
                 onWeightText = viewModel::onWeightTextChange,
                 onWeightCommit = viewModel::commitWeight,
@@ -351,32 +345,18 @@ fun ActiveWorkoutScreen(
         }
     }
 
-    // Turning weights OFF clears the logged weights — confirmed first when any set holds one.
-    val confirmingNoWeights = confirmNoWeightsIndex
-    if (confirmingNoWeights != null) {
-        val exercise = state.exercises.getOrNull(confirmingNoWeights)
+    // The per-exercise Adjust sheet: working-set count, targets and no weights, reached from
+    // the card's adjust icon. Nothing is written until Apply.
+    val adjusting = adjustIndex
+    if (adjusting != null) {
+        val exercise = state.exercises.getOrNull(adjusting)
         if (exercise != null) {
-            val weighted = exercise.sets.count { it.weightKg != null }
-            AlertDialog(
-                onDismissRequest = { confirmNoWeightsIndex = null },
-                title = { Text("Turn off weights?") },
-                text = {
-                    Text(
-                        "This clears the logged weights of $weighted " +
-                            (if (weighted == 1) "set" else "sets") +
-                            " in this exercise. Reps and durations are kept.",
-                    )
-                },
-                confirmButton = {
-                    TextButton(onClick = {
-                        confirmNoWeightsIndex = null
-                        viewModel.setNoWeights(confirmingNoWeights, true)
-                    }) {
-                        Text("Turn off weights", color = colors.error)
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { confirmNoWeightsIndex = null }) { Text("Cancel") }
+            ExerciseAdjustSheet(
+                exercise = exercise,
+                onDismiss = { adjustIndex = null },
+                onApply = { plan ->
+                    viewModel.applyExerciseAdjustments(adjusting, plan)
+                    adjustIndex = null
                 },
             )
         }
@@ -398,7 +378,7 @@ private fun ActiveWorkoutList(
     onRequestRemoveExercise: (Int) -> Unit,
     onAddSet: (Int) -> Unit,
     onAddWarmUpSet: (Int) -> Unit,
-    onToggleNoWeights: (Int, Boolean) -> Unit,
+    onAdjust: (Int) -> Unit,
     onOpenSetDetails: (Int, Int) -> Unit,
     onWeightText: (Int, Int, String) -> Unit,
     onWeightCommit: (Int, Int) -> Unit,
@@ -474,7 +454,7 @@ private fun ActiveWorkoutList(
                     onRemove = { onRequestRemoveExercise(index) },
                     onAddSet = { onAddSet(index) },
                     onAddWarmUpSet = { onAddWarmUpSet(index) },
-                    onToggleNoWeights = { noWeights -> onToggleNoWeights(index, noWeights) },
+                    onAdjust = { onAdjust(index) },
                     onOpenSetDetails = { setIndex -> onOpenSetDetails(index, setIndex) },
                     onWeightText = { setIndex, value -> onWeightText(index, setIndex, value) },
                     onWeightCommit = { setIndex -> onWeightCommit(index, setIndex) },
@@ -561,6 +541,7 @@ private fun ActiveWorkoutList(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ExerciseBlock(
     index: Int,
@@ -578,7 +559,7 @@ private fun ExerciseBlock(
     onRemove: () -> Unit,
     onAddSet: () -> Unit,
     onAddWarmUpSet: () -> Unit,
-    onToggleNoWeights: (Boolean) -> Unit,
+    onAdjust: () -> Unit,
     onOpenSetDetails: (Int) -> Unit,
     onWeightText: (Int, String) -> Unit,
     onWeightCommit: (Int) -> Unit,
@@ -602,28 +583,22 @@ private fun ExerciseBlock(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                // The name wraps onto as many lines as it needs — never truncated; the
+                // "Archived" tag flows onto its own line when it does not fit beside it.
+                FlowRow(
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(LiftLogSpacing.xxs),
+                ) {
                     Text(
                         text = "${index + 1}. ${exercise.name}",
                         style = MaterialTheme.typography.titleMedium,
                         color = colors.textPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier
-                            .weight(1f, fill = false)
-                            .testTag("exercise_name_$index"),
+                        modifier = Modifier.testTag("exercise_name_$index"),
                     )
                     if (exercise.isArchived) {
-                        Spacer(Modifier.width(LiftLogSpacing.xxs))
                         MiniTag("Archived")
                     }
                 }
-                Text(
-                    text = setLineSummary(exercise),
-                    style = MaterialTheme.typography.bodySmall.tabular(),
-                    color = colors.textSecondary,
-                    modifier = Modifier.testTag("exercise_summary_$index"),
-                )
             }
             IconButton(
                 onClick = onMoveUp,
@@ -685,12 +660,29 @@ private fun ExerciseBlock(
             }
         }
 
+        // The ONE aggregate line of the card, in BOTH modes: the individual-sets view keeps
+        // its totals (the header no longer carries a second aggregate line).
+        ExerciseStatusLine(index, exercise.sets)
+
         val setsExpanded = setsOverride
             ?: initialSetsExpanded(exercise.sets, exercise.allowsWeight, exercise.showsReps, exercise.showsDuration)
 
         if (expanded) {
             if (setsExpanded) {
-                IndividualSetsToggle(expanded = true, onClick = { onSetsOverride(false) }, exerciseIndex = index)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) {
+                        IndividualSetsToggle(
+                            expanded = true,
+                            onClick = { onSetsOverride(false) },
+                            exerciseIndex = index,
+                        )
+                    }
+                    ExerciseAdjustButton(
+                        exerciseIndex = index,
+                        editable = editable,
+                        onAdjust = onAdjust,
+                    )
+                }
             // "Add warm-up set" sits above the first working set (after any warm-ups).
             val warmUpInsertAt = exercise.sets.indexOfFirst { !it.isWarmup }
                 .let { if (it == -1) exercise.sets.size else it }
@@ -745,28 +737,16 @@ private fun ExerciseBlock(
                 Text(text = "Add set")
             }
             } else {
-                ExerciseSummaryView(index, exercise, editable, viewModel, { onSetsOverride(true) }, focusManager)
-            }
-        // "No weights" — offered only when the exercise's BASE load mode allows load;
-        // switching it on clears stored weights (the screen confirms first).
-        if (exercise.baseAllowsWeight) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.testTag("exercise_no_weights_row_$index"),
-            ) {
-                Text(
-                    "No weights",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.textPrimary,
-                )
-                Spacer(Modifier.weight(1f))
-                Switch(
-                    exercise.noWeightsOn, onCheckedChange = onToggleNoWeights,
-                    enabled = editable,
-                    modifier = Modifier.testTag("exercise_no_weights_$index"),
+                ExerciseSummaryView(
+                    exerciseIndex = index,
+                    exercise = exercise,
+                    editable = editable,
+                    viewModel = viewModel,
+                    onShowIndividualSets = { onSetsOverride(true) },
+                    onAdjust = onAdjust,
+                    focusManager = focusManager,
                 )
             }
-        }
         }
 
         OutlinedTextField(
