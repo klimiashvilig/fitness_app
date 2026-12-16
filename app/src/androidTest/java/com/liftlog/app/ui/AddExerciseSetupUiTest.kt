@@ -194,10 +194,20 @@ class AddExerciseSetupUiTest {
         composeRule.selectDropdownOption("setup_rep_max", "12")
         composeRule.onNodeWithTag("setup_confirm").performClick()
 
+        // The summary card's set buttons are gone: the Adjust sheet's set-count change is
+        // how a set is added now, and the appended set inherits the exercise's targets.
         composeRule.awaitCondition {
-            composeRule.onAllNodesWithTag("exercise_add_set_0").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithTag("exercise_adjust_0").fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithTag("exercise_add_set_0").performClick()
+        composeRule.onNodeWithTag("exercise_adjust_0").performClick()
+        composeRule.awaitCondition {
+            composeRule.onAllNodesWithTag("exercise_adjust_sheet").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.selectDropdownOption("adjust_sets", "2")
+        composeRule.onNodeWithTag("adjust_apply").performClick()
+        composeRule.awaitCondition {
+            composeRule.onAllNodesWithTag("exercise_adjust_sheet").fetchSemanticsNodes().isEmpty()
+        }
 
         val sets = awaitSingleExerciseSets(2)
         assertEquals(2, sets.size)

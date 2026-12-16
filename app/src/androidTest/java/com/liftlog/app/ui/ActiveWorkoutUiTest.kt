@@ -8,6 +8,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -109,7 +110,18 @@ class ActiveWorkoutUiTest {
         composeRule.onNodeWithTag("set_row_0_1").assertIsDisplayed()
         composeRule.onNodeWithTag("set_row_0_2").performScrollTo()
         composeRule.onNodeWithTag("set_row_0_2").assertIsDisplayed()
-        assertEquals("3 sets · 0 completed · 0 failed · 3 not logged", setSummary(0))
+        // The card's ONE aggregate line is the status line (the header aggregate is gone).
+        composeRule.awaitCondition {
+            composeRule.onAllNodes(hasTestTag("exercise_status_0")).fetchSemanticsNodes().isNotEmpty()
+        }
+        assertEquals(
+            "0 of 3 sets logged",
+            composeRule.onNodeWithTag("exercise_status_0")
+                .fetchSemanticsNode()
+                .config[SemanticsProperties.Text]
+                .first()
+                .text,
+        )
 
         // The session is real, in progress, and carries the approved provenance snapshot.
         val session = inProgressSession()
@@ -237,10 +249,14 @@ class ActiveWorkoutUiTest {
             set.weightKg == 80.0 && set.actualReps == 5
         }
 
-        // Flipping the per-exercise switch on clears stored weights — the screen confirms
-        // first and names exactly how many sets are affected.
-        scrollIntoView("exercise_no_weights_0")
-        composeRule.onNodeWithTag("exercise_no_weights_0").performClick()
+        // The per-exercise "No weights" switch now lives in the Adjust sheet: flipping it on
+        // clears stored weights — the sheet confirms first and names how many sets are affected.
+        composeRule.onNodeWithTag("exercise_adjust_0").performClick()
+        composeRule.awaitCondition {
+            composeRule.onAllNodesWithTag("exercise_adjust_sheet").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("adjust_no_weights").performClick()
+        composeRule.onNodeWithTag("adjust_apply").performClick()
         composeRule.awaitText("Turn off weights?")
         composeRule.awaitCondition {
             composeRule.onAllNodesWithText(
@@ -248,7 +264,7 @@ class ActiveWorkoutUiTest {
                 substring = true,
             ).fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithText("Turn off weights").performClick()
+        composeRule.onNodeWithTag("adjust_no_weights_confirm").performClick()
 
         // The session exercise snapshots NO_EXTERNAL_LOAD and the stored weights are gone —
         // reps survive.
@@ -612,17 +628,6 @@ class ActiveWorkoutUiTest {
         composeRule.setFieldText(tag, value)
         composeRule.onNodeWithTag(tag).performImeAction()
         composeRule.waitForIdle()
-    }
-
-    private fun setSummary(index: Int): String {
-        composeRule.awaitCondition {
-            composeRule.onAllNodes(hasTestTag("exercise_summary_$index")).fetchSemanticsNodes().isNotEmpty()
-        }
-        return composeRule.onNodeWithTag("exercise_summary_$index")
-            .fetchSemanticsNode()
-            .config[SemanticsProperties.Text]
-            .first()
-            .text
     }
 
     private fun setLabel(exerciseIndex: Int, setIndex: Int): String {

@@ -189,8 +189,9 @@ class Task5ExitLockUiTest {
         // Bottom-of-list controls: scroll (the list itself stays scrollable), then assert.
         composeRule.scrollWorkoutListUntilVisible("exercise_add_warmup_0", "workout_list")
         composeRule.onNodeWithTag("exercise_add_warmup_0").assertIsNotEnabled()
-        composeRule.scrollWorkoutListUntilVisible("exercise_no_weights_0", "workout_list")
-        composeRule.onNodeWithTag("exercise_no_weights_0").assertIsNotEnabled()
+        // The adjust icon — the entry point to the set-count / target / no-weights controls —
+        // is a mutation control too: locked while the editor is read-only.
+        composeRule.onNodeWithTag("exercise_adjust_0").assertIsNotEnabled()
         composeRule.scrollWorkoutListUntilVisible("add_exercise_button", "workout_list")
         composeRule.onNodeWithTag("add_exercise_button").assertIsNotEnabled()
         composeRule.scrollWorkoutListUntilVisible("finish_workout", "workout_list")

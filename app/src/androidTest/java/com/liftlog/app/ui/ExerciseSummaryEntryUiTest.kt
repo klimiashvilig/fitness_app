@@ -38,9 +38,10 @@ import org.junit.runner.RunWith
  * The exercise-level ("All N sets") entry row: uniform sessions open collapsed and one typed
  * value lands on EVERY working set through the per-set handlers (derived completion applies);
  * mixed sessions open expanded and their summary fields show a non-editable "Mixed" that
- * opens the rows on tap; the toggle survives rotation; "Add set" copies the common values;
- * warm-ups stay out of the summary row and out of exercise-level entry; the channels follow
- * the exercise (no weight field without weights, duration field for timed exercises).
+ * opens the rows on tap; the toggle survives rotation; the Adjust sheet's set-count change
+ * appends working sets carrying the common values; warm-ups stay out of the summary row and
+ * out of exercise-level entry; the channels follow the exercise (no weight field without
+ * weights, duration field for timed exercises).
  */
 @RunWith(AndroidJUnit4::class)
 class ExerciseSummaryEntryUiTest {
@@ -238,7 +239,7 @@ class ExerciseSummaryEntryUiTest {
     }
 
     @Test
-    fun addSetInSummaryModeCopiesTheCommonValuesAndLogsTheNewSet() {
+    fun addSetFromTheAdjustSheetCopiesTheCommonValuesAndLogsTheNewSet() {
         val exercise = saveExercise("Summary Add ${uid()}", LoadMode.EXTERNAL_WEIGHT, MeasurementMode.REPS)
         val session = startWorkoutWithExercise(exercise)
         val sessionExerciseId = sessionExerciseId(session)
@@ -249,8 +250,17 @@ class ExerciseSummaryEntryUiTest {
         )
         openWorkout(session.sessionId)
 
-        composeRule.scrollUntilVisible("exercise_add_set_0", "workout_list")
-        composeRule.onNodeWithTag("exercise_add_set_0").performClick()
+        // The summary card's "Add set" is gone: the Adjust sheet's set-count change appends
+        // working sets carrying the common values.
+        composeRule.onNodeWithTag("exercise_adjust_0").performClick()
+        composeRule.awaitCondition {
+            composeRule.onAllNodesWithTag("exercise_adjust_sheet").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.selectDropdownOption("adjust_sets", "3")
+        composeRule.onNodeWithTag("adjust_apply").performClick()
+        composeRule.awaitCondition {
+            composeRule.onAllNodesWithTag("exercise_adjust_sheet").fetchSemanticsNodes().isEmpty()
+        }
 
         val sets = awaitSets(sessionExerciseId) { list -> list.size == 3 }
         val appended = sets.last()
@@ -260,7 +270,7 @@ class ExerciseSummaryEntryUiTest {
     }
 
     @Test
-    fun addSetWithMixedSummaryValuesFallsBackToThePrefilledUnloggedSet() {
+    fun addSetWithMixedValuesFromTheAdjustSheetFallsBackToThePrefilledUnloggedSet() {
         val exercise = saveExercise("Summary MixedAdd ${uid()}", LoadMode.EXTERNAL_WEIGHT, MeasurementMode.REPS)
         val session = startWorkoutWithExercise(exercise)
         val sessionExerciseId = sessionExerciseId(session)
@@ -282,12 +292,21 @@ class ExerciseSummaryEntryUiTest {
             composeRule.onAllNodesWithTag("set_row_0_0").fetchSemanticsNodes().isEmpty()
         }
 
-        composeRule.scrollUntilVisible("exercise_add_set_0", "workout_list")
-        composeRule.onNodeWithTag("exercise_add_set_0").performClick()
+        // The mixed channels have no common values: the sheet's appended set falls back to
+        // the plain append rule — weight prefilled from the previous working set, unlogged.
+        composeRule.onNodeWithTag("exercise_adjust_0").performClick()
+        composeRule.awaitCondition {
+            composeRule.onAllNodesWithTag("exercise_adjust_sheet").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.selectDropdownOption("adjust_sets", "3")
+        composeRule.onNodeWithTag("adjust_apply").performClick()
+        composeRule.awaitCondition {
+            composeRule.onAllNodesWithTag("exercise_adjust_sheet").fetchSemanticsNodes().isEmpty()
+        }
 
         val sets = awaitSets(sessionExerciseId) { list -> list.size == 3 }
         val appended = sets.last()
-        // Today's behavior: the weight is prefilled from the previous working set, reps are
+        // The append rule: the weight is prefilled from the previous working set, reps are
         // not — the new set stays unlogged.
         assertEquals(100.0, appended.weightKg!!, 0.001)
         assertEquals(null, appended.actualReps)
@@ -322,24 +341,6 @@ class ExerciseSummaryEntryUiTest {
         // Tapping the warm-up line opens the individual rows.
         composeRule.scrollUntilVisible("exercise_warmup_line_0", "workout_list")
         composeRule.onNodeWithTag("exercise_warmup_line_0").performClick()
-        composeRule.awaitCondition {
-            composeRule.onAllNodesWithTag("set_row_0_0").fetchSemanticsNodes().isNotEmpty()
-        }
-    }
-
-    @Test
-    fun addingAWarmUpFromSummaryModeExpandsTheIndividualRows() {
-        val exercise = saveExercise("Summary WarmAdd ${uid()}", LoadMode.EXTERNAL_WEIGHT, MeasurementMode.REPS)
-        val session = startWorkoutWithExercise(exercise)
-        val sessionExerciseId = sessionExerciseId(session)
-        seedSets(session.sessionId, sessionExerciseId, List(2) { Triple(false, null, null) })
-        openWorkout(session.sessionId)
-
-        composeRule.scrollUntilVisible("exercise_add_warmup_0", "workout_list")
-        composeRule.onNodeWithTag("exercise_add_warmup_0").performClick()
-
-        val sets = awaitSets(sessionExerciseId) { list -> list.any { it.isWarmup } }
-        assertEquals(1, sets.count { it.isWarmup })
         composeRule.awaitCondition {
             composeRule.onAllNodesWithTag("set_row_0_0").fetchSemanticsNodes().isNotEmpty()
         }

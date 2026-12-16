@@ -114,17 +114,30 @@ class FieldBufferSyncUiTest {
         typeAndCommit("weight_field_0_0", "60")
         composeRule.awaitCondition { committedSets().first().weightKg == 60.0 }
 
-        // Switch ON (confirmed — a set holds a weight): stored weights clear; the weight
-        // field itself is not composed under a no-weights snapshot.
-        scrollIntoView("exercise_no_weights_0")
-        composeRule.onNodeWithTag("exercise_no_weights_0").performClick()
+        // The "No weights" switch lives in the Adjust sheet now. ON (confirmed — a set holds
+        // a weight): stored weights clear; the weight field itself is not composed under a
+        // no-weights snapshot.
+        composeRule.onNodeWithTag("exercise_adjust_0").performClick()
+        composeRule.awaitCondition {
+            composeRule.onAllNodesWithTag("exercise_adjust_sheet").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("adjust_no_weights").performClick()
+        composeRule.onNodeWithTag("adjust_apply").performClick()
         composeRule.onNodeWithText("Turn off weights").performClick()
         composeRule.awaitCondition { committedSets().first().weightKg == null }
 
-        // Switch back OFF: the weight field comes BACK EMPTY and matches the (still empty)
-        // database — a preserved blank-or-stale buffer must never shadow the stored truth.
-        scrollIntoView("exercise_no_weights_0")
-        composeRule.onNodeWithTag("exercise_no_weights_0").performClick()
+        // Switch back OFF through the sheet: the weight field comes BACK EMPTY and matches
+        // the (still empty) database — a preserved blank-or-stale buffer must never shadow
+        // the stored truth.
+        composeRule.onNodeWithTag("exercise_adjust_0").performClick()
+        composeRule.awaitCondition {
+            composeRule.onAllNodesWithTag("exercise_adjust_sheet").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("adjust_no_weights").performClick()
+        composeRule.onNodeWithTag("adjust_apply").performClick()
+        composeRule.awaitCondition {
+            composeRule.onAllNodesWithTag("exercise_adjust_sheet").fetchSemanticsNodes().isEmpty()
+        }
         composeRule.awaitCondition { editText("weight_field_0_0") == "" }
         assertNull("Weights stay cleared after switching back", committedSets().first().weightKg)
     }
