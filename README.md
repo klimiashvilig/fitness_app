@@ -13,23 +13,30 @@ data leaves the device is an explicit JSON backup export you choose to save.
   session at a time. Adding an exercise to a live workout opens a "Set up exercise" step
   (set count 1–10, target rep or duration ranges) prefilled from the exercise's defaults;
   confirming creates the exercise and all of its sets in one transaction, cancelling adds
-  nothing.
+  nothing. Exercise names wrap in full — never truncated — in the workout card and the
+  routine editor.
 - **Set entry** — log weight, reps, RIR, and duration per set, with warm-up sets (an
   "Add warm-up set" row inserts one above the first working set): weight and duration are
   typed (weight has a kg/lb selector right in the field that declares the typed number's
   unit), reps are chosen from a dropdown; the active workout autosaves as you type. Each
   set shows a derived status — not logged / logged, met target / failed: below target — as
-  an icon with an explicit label, never a manual completion button. Every exercise also
-  carries an in-workout "No weights" toggle (confirming first, then clearing the stored
-  weights of that exercise). "Add set" prefills the previous working set's weight (warm-ups
-  are never a prefill source), and an empty weight row under a set with the same kind and a
-  stored weight offers a “Copy 40 kg”-style tonal button (the unit stated once) that copies
-  the weight and its entered unit through the normal save path. Typed fields always show the database truth after
-  a programmatic change (prefill from previous, no-weights toggle) unless you are mid-edit.
-- **Exercise-level entry** — an exercise opens with a summary row: weight, reps (or duration)
-  typed once apply to every working set, broadcast through the same per-set save path.
-  "Show individual sets" expands per-set entry; mixed channels show a "Mixed" placeholder
-  that expands on tap; warm-ups appear as a count line. "Add set" copies the uniform values.
+  an icon with an explicit label, never a manual completion button. "Add set" and
+  "Add warm-up set" live in the individual-sets view; "Add set" prefills the previous working
+  set's weight (warm-ups are never a prefill source), and an empty weight row under a set with
+  the same kind and a stored weight offers a “Copy 40 kg”-style tonal button (the unit stated
+  once) that copies the weight and its entered unit through the normal save path. The
+  per-exercise "No weights" switch (confirming first, then clearing the stored weights of that
+  exercise) lives in the exercise's Adjust sheet. Typed fields always show the database truth
+  after a programmatic change (prefill from previous, no-weights toggle) unless you are
+  mid-edit.
+- **Exercise-level entry** — an exercise card shows exactly ONE aggregate line — the status
+  line ("N of M sets logged", failed count, common target) — in BOTH summary and
+  individual-sets modes. The summary row types weight/reps (or duration) once for every
+  working set; mixed channels show a "Mixed" placeholder that expands on tap; warm-ups appear
+  as a count line. An adjust icon at the end of the "All N sets" / "Hide individual sets" row
+  opens the Adjust sheet: working-set count (1–10), target rep/duration ranges and the
+  No-weights switch, applied atomically — increasing appends sets carrying the common values,
+  decreasing removes the last working sets (confirming when they hold data).
 - **History** — browse completed sessions and edit a finished session (sets, targets, notes).
 - **Exercise library** — 56 predefined exercises (seeded at first launch, never overwritten),
   custom exercises, and archive-only removal (exercises are never deleted, so history stays

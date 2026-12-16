@@ -118,12 +118,13 @@ High level (details in `SessionRepository` and `ActiveWorkoutViewModel`):
   stated once), copying weight AND the entered unit through the normal save path so derived
   completion applies. No-weights exercises show neither nor a prefill.
 - **Exercise-level entry** (`ui/workout/ExerciseSummaryRules.kt`, pure; row in
-  `ExerciseSummaryRow.kt`): uniform working-set channels open COLLAPSED with one summary field
-  per channel; typing broadcasts through the EXISTING per-set ViewModel handlers
-  (`ExerciseSummaryBroadcast.kt`), keeping autosave/validation/buffers single-sourced. Mixed
-  channels show a non-editable "Mixed" placeholder that expands on tap; the expand/collapse
-  toggle is UI-only `rememberSaveable` state keyed by session-exercise id; "Add set" copies
-  the uniform values; warm-ups never join the channels — their count is a line.
+  `ExerciseSummaryRow.kt`): uniform channels open COLLAPSED with one summary field per channel;
+  typing broadcasts through the EXISTING per-set handlers (`ExerciseSummaryBroadcast.kt`);
+  mixed channels show a "Mixed" placeholder that expands on tap; warm-ups never join. The
+  card's ONE aggregate line is the status line, in BOTH modes; summary mode has no buttons. The
+  adjust icon opens `ExerciseAdjustSheet.kt` (rules: `ExerciseAdjustRules.kt`): count, targets
+  and no-weights apply as ONE atomic `applyExerciseAdjustments` after buffers flush — increases
+  append common values, decreases drop the LAST working sets (confirm when they hold data).
 
 ## Navigation and editors
 
@@ -234,7 +235,7 @@ refused while a workout is in progress.
   by `TestDatabaseHarness`, so production data and key material are never touched. Most
   ViewModel logic is verified on-device because ViewModels reach dependencies through the
   Application container rather than constructors.
-- Last verified (2026-12-15): **324/324 JVM unit tests**; **292/292 instrumentation tests**
+- Last verified (2026-12-15): **342/342 JVM unit tests**; **309/309 instrumentation tests**
   on both an API 24 and an API 31 emulator; lint clean (0 errors). Counts move as tests are
   added — treat them as "last verified", not current truth.
 
