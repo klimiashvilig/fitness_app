@@ -99,6 +99,44 @@ class BackupValidatorTest {
         require(expectValidationFailure(withTables(tables)).message!!.contains("session exercise"))
     }
 
+    // ---- Rule: the v4 rest band (null or 0..86,400 seconds) ----
+
+    @Test
+    fun sessionExerciseRestSecondsAboveTheRestoreBandIsRejected() {
+        val tables = BackupFixtures.validTables().copy(
+            sessionExercises = listOf(
+                BackupFixtures.validSessionExercise().copy(restSeconds = 86_401),
+            ),
+        )
+        require(
+            expectValidationFailure(withTables(tables)).message!!.contains("rest_seconds"),
+        )
+    }
+
+    @Test
+    fun sessionExerciseRestSecondsBelowZeroIsRejected() {
+        val tables = BackupFixtures.validTables().copy(
+            sessionExercises = listOf(
+                BackupFixtures.validSessionExercise().copy(restSeconds = -1),
+            ),
+        )
+        require(
+            expectValidationFailure(withTables(tables)).message!!.contains("rest_seconds"),
+        )
+    }
+
+    @Test
+    fun sessionExerciseRestSecondsWithinTheRestoreBandIsAccepted() {
+        listOf(null, 0, 45, 86_400).forEach { rest ->
+            val tables = BackupFixtures.validTables().copy(
+                sessionExercises = listOf(
+                    BackupFixtures.validSessionExercise().copy(restSeconds = rest),
+                ),
+            )
+            BackupValidator.validate(withTables(tables))
+        }
+    }
+
     // ---- Rule c: enum-valued columns parse ----
 
     @Test

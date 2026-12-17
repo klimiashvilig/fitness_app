@@ -130,6 +130,7 @@ class AnalyticsPerformanceTest {
                     measurementMode = MeasurementMode.REPS,
                     loadMode = LoadMode.EXTERNAL_WEIGHT,
                     weightConvention = WeightConvention.COMBINED_TOTAL,
+                    restSeconds = null,
                 ),
             )
             repeat(setsPerSession) { setIndex ->

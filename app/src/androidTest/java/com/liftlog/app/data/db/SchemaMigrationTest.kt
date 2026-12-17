@@ -56,7 +56,11 @@ class SchemaMigrationTest {
             InstrumentationRegistry.getInstrumentation().targetContext,
             LiftLogDatabase::class.java,
             DB_NAME,
-        ).addMigrations(LiftLogDatabase.MIGRATION_1_2, LiftLogDatabase.MIGRATION_2_3).build()
+        ).addMigrations(
+            LiftLogDatabase.MIGRATION_1_2,
+            LiftLogDatabase.MIGRATION_2_3,
+            LiftLogDatabase.MIGRATION_3_4,
+        ).build()
         val raw = migrated.openHelper.writableDatabase
         raw.use { database ->
             // ---- Exercise-level backfills (§24A.3 mapping table) ----
@@ -214,7 +218,7 @@ class SchemaMigrationTest {
             InstrumentationRegistry.getInstrumentation().targetContext,
             LiftLogDatabase::class.java,
             V3_DB_NAME,
-        ).build()
+        ).addMigrations(LiftLogDatabase.MIGRATION_3_4).build()
         val raw = migrated.openHelper.writableDatabase
         raw.use { database ->
             // Every stored value survives byte-identical.
@@ -264,6 +268,96 @@ class SchemaMigrationTest {
                 assertTrue(cursor.moveToFirst())
                 assertEquals("V2 session", cursor.getString(0))
                 assertEquals(LEGACY_TS + 99, cursor.getLong(1))
+            }
+        }
+    }
+
+    /** Seeds a minimal but complete v3 database (raw SQL against the committed 3.json). */
+    private fun seedV3Data(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "INSERT INTO exercises (exercise_id, name, category, equipment, exercise_type, " +
+                "weight_convention, default_rep_min, default_rep_max, measurement_mode, " +
+                "load_mode, default_duration_min_seconds, default_duration_max_seconds, " +
+                "is_custom, is_archived, created_at, updated_at) " +
+                "VALUES ('ex-a', 'Bench Press', 'CHEST', 'Barbell', 'WEIGHTED', " +
+                "'COMBINED_TOTAL', 4, 6, 'REPS', 'EXTERNAL_WEIGHT', NULL, NULL, 0, 0, ?, ?)",
+            arrayOf<Any?>(LEGACY_TS, LEGACY_TS),
+        )
+        db.execSQL(
+            "INSERT INTO workout_sessions (session_id, routine_id, routine_name_snapshot, " +
+                "session_name, started_at, completed_at, notes, created_at, updated_at) " +
+                "VALUES ('session-a', NULL, NULL, 'V3 session', ?, NULL, NULL, ?, ?)",
+            arrayOf<Any?>(LEGACY_TS, LEGACY_TS, LEGACY_TS + 99),
+        )
+        db.execSQL(
+            "INSERT INTO session_exercises (session_exercise_id, session_id, exercise_id, " +
+                "exercise_order, notes, measurement_mode, load_mode, weight_convention) " +
+                "VALUES ('se-a', 'session-a', 'ex-a', 1, NULL, 'REPS', 'EXTERNAL_WEIGHT', " +
+                "'COMBINED_TOTAL')",
+        )
+        db.execSQL(
+            "INSERT INTO set_entries (set_id, session_exercise_id, set_number, weight_kg, " +
+                "weight_unit, actual_reps, target_rep_min, target_rep_max, is_warmup, " +
+                "is_completed, rir, actual_duration_seconds, target_duration_min_seconds, " +
+                "target_duration_max_seconds, created_at, updated_at) " +
+                "VALUES ('set-a', 'se-a', 1, 70.25, 'KG', 6, 4, 6, 0, 0, NULL, NULL, NULL, " +
+                "NULL, ?, ?)",
+            arrayOf<Any?>(LEGACY_TS, LEGACY_TS + 5),
+        )
+    }
+
+    @Test
+    fun migratesV3ToV4AddingRestSecondsAsNull() {
+        val helper = helper()
+        val db = helper.createDatabase(V4_DB_NAME, 3)
+        seedV3Data(db)
+        db.close()
+
+        // The full v1 → v2 → v3 → v4 chain runs; the result validates against 4.json.
+        helper.runMigrationsAndValidate(
+            V4_DB_NAME,
+            4,
+            true,
+            LiftLogDatabase.MIGRATION_1_2,
+            LiftLogDatabase.MIGRATION_2_3,
+            LiftLogDatabase.MIGRATION_3_4,
+        )
+
+        val migrated = androidx.room.Room.databaseBuilder(
+            InstrumentationRegistry.getInstrumentation().targetContext,
+            LiftLogDatabase::class.java,
+            V4_DB_NAME,
+        ).build()
+        val raw = migrated.openHelper.writableDatabase
+        raw.use { database ->
+            // The new column exists and is NULL on every pre-existing row — nothing was
+            // backfilled or guessed.
+            assertEquals(
+                0,
+                count(database, "session_exercises WHERE rest_seconds IS NOT NULL"),
+            )
+            // Stored values survive byte-identical; identity and timestamps untouched.
+            database.query(
+                "SELECT weight_kg, weight_unit, actual_reps, created_at, updated_at " +
+                    "FROM set_entries WHERE set_id = ?",
+                arrayOf<Any?>("set-a"),
+            ).use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals(70.25, cursor.getDouble(0), 0.0)
+                assertEquals("KG", cursor.getString(1))
+                assertEquals(6, cursor.getInt(2))
+                assertEquals(LEGACY_TS, cursor.getLong(3))
+                assertEquals(LEGACY_TS + 5, cursor.getLong(4))
+            }
+            database.query(
+                "SELECT session_exercise_id, measurement_mode, load_mode, weight_convention " +
+                    "FROM session_exercises WHERE session_exercise_id = ?",
+                arrayOf<Any?>("se-a"),
+            ).use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("REPS", cursor.getString(1))
+                assertEquals("EXTERNAL_WEIGHT", cursor.getString(2))
+                assertEquals("COMBINED_TOTAL", cursor.getString(3))
             }
         }
     }
@@ -517,6 +611,7 @@ class SchemaMigrationTest {
     private companion object {
         const val DB_NAME = "liftlog-migration-test.db"
         const val V3_DB_NAME = "liftlog-migration-v3-test.db"
+        const val V4_DB_NAME = "liftlog-migration-v4-test.db"
         const val BAD_DB_NAME = "liftlog-migration-bad.db"
         const val LEGACY_TS = 1_796_000_000_000L
 

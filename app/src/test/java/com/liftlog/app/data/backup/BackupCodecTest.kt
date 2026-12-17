@@ -82,7 +82,7 @@ class BackupCodecTest {
 
     @Test
     fun newerSchemaVersionIsRejected() {
-        val json = BackupCodec.encode(BackupFixtures.validFile().copy(schemaVersion = 4))
+        val json = BackupCodec.encode(BackupFixtures.validFile().copy(schemaVersion = 5))
         val error = expectFormatFailure(json)
         assertTrue(error.message!!.contains("newer", ignoreCase = true))
     }
@@ -98,8 +98,18 @@ class BackupCodecTest {
     fun supportedSchemaVersionsAreAccepted() {
         // The current schema version round-trips.
         BackupCodec.decode(
-            BackupCodec.encode(BackupFixtures.validFile().copy(schemaVersion = 3)),
+            BackupCodec.encode(BackupFixtures.validFile().copy(schemaVersion = 4)),
         )
+        // A v3 file (no rest key at all) decodes its session exercises to a null rest.
+        val v3Like = BackupCodec
+            .encode(BackupFixtures.validFile().copy(schemaVersion = 3))
+            .toString(Charsets.UTF_8)
+            // Drop the v4-only key without leaving a dangling comma behind.
+            .replace(",\"restSeconds\":null,", ",")
+            .replace(",\"restSeconds\":null", "")
+        val decodedV3 = BackupCodec.decode(v3Like.toByteArray(Charsets.UTF_8))
+        assertEquals(3, decodedV3.schemaVersion)
+        decodedV3.tables.sessionExercises.forEach { row -> assertNull(row.restSeconds) }
         // So does the oldest supported version: a file without the additive v3 keys decodes
         // them to their neutral defaults (null unit / false) instead of failing.
         val v2Like = BackupCodec

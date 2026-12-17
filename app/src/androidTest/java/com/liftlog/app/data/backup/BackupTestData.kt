@@ -100,6 +100,7 @@ internal object BackupTestData {
         measurementMode: MeasurementMode = MeasurementMode.REPS,
         loadMode: LoadMode = LoadMode.EXTERNAL_WEIGHT,
         convention: WeightConvention = WeightConvention.COMBINED_TOTAL,
+        restSeconds: Int? = null,
     ) = SessionExerciseEntity(
         sessionExerciseId = id,
         sessionId = sessionId,
@@ -109,6 +110,7 @@ internal object BackupTestData {
         measurementMode = measurementMode,
         loadMode = loadMode,
         weightConvention = convention,
+        restSeconds = restSeconds,
     )
 
     fun weightSet(

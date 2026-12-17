@@ -8,9 +8,11 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.liftlog.app.AppContainer
@@ -359,6 +361,51 @@ class ExerciseAdjustSheetUiTest {
         composeRule.onNodeWithTag("adjust_cancel").performClick()
     }
 
+    // ---- rest between sets (stored only, no timer) ----
+
+    @Test
+    fun restFieldStoresAndClearsTheStoredRest() {
+        val exercise = saveExercise("Adjust Rest ${uid()}", LoadMode.EXTERNAL_WEIGHT)
+        val session = startWorkout(exercise)
+        val sessionExerciseId = sessionExerciseId(session)
+        seedSets(sessionExerciseId, setsOf(40.0 to 8))
+        openWorkout(session.sessionId)
+
+        openAdjustSheet()
+        composeRule.onNodeWithTag("adjust_rest").performScrollTo()
+        composeRule.setFieldText("adjust_rest", "90")
+        applyAdjustments()
+        composeRule.awaitCondition {
+            committedExercises(session.sessionId).single().restSeconds == 90
+        }
+
+        // A blank field clears the stored rest; nothing else is rewritten.
+        openAdjustSheet()
+        composeRule.onNodeWithTag("adjust_rest").performScrollTo()
+        composeRule.setFieldText("adjust_rest", "")
+        applyAdjustments()
+        composeRule.awaitCondition {
+            committedExercises(session.sessionId).single().restSeconds == null
+        }
+        assertEquals(40.0, committedSets(sessionExerciseId).single().weightKg!!, 0.001)
+    }
+
+    @Test
+    fun restAboveTheSheetBandDisablesApply() {
+        val exercise = saveExercise("Adjust RestBad ${uid()}", LoadMode.EXTERNAL_WEIGHT)
+        val session = startWorkout(exercise)
+        seedSets(sessionExerciseId(session), setsOf(40.0 to 8))
+        openWorkout(session.sessionId)
+
+        openAdjustSheet()
+        composeRule.onNodeWithTag("adjust_rest").performScrollTo()
+        composeRule.setFieldText("adjust_rest", "3601")
+        composeRule.onNodeWithTag("adjust_apply").assertIsNotEnabled()
+        composeRule.setFieldText("adjust_rest", "3600")
+        composeRule.onNodeWithTag("adjust_apply").assertIsEnabled()
+        composeRule.onNodeWithTag("adjust_cancel").performClick()
+    }
+
     // ---- edit-completed-session path ----
 
     @Test
@@ -550,6 +597,9 @@ class ExerciseAdjustSheetUiTest {
     }
 
     private fun applyAdjustments() {
+        // On short screens the button row can sit below the sheet's fold (especially with
+        // the keyboard open); scroll it into view before clicking.
+        composeRule.onNodeWithTag("adjust_apply").performScrollTo()
         composeRule.onNodeWithTag("adjust_apply").performClick()
         composeRule.awaitCondition {
             composeRule.onAllNodesWithTag("exercise_adjust_sheet").fetchSemanticsNodes().isEmpty()

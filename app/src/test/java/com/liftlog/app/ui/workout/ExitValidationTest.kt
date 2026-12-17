@@ -201,6 +201,7 @@ class ExitValidationTest {
         allowsWeight = true,
         showsReps = true,
         showsDuration = true,
+        restSeconds = null,
         weightLabel = "Total weight",
     )
 }

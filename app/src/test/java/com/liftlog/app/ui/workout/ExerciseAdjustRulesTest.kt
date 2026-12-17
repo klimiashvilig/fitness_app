@@ -6,6 +6,7 @@ import com.liftlog.app.domain.model.SetOutcome
 import com.liftlog.app.domain.model.WeightUnit
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -71,6 +72,7 @@ class ExerciseAdjustRulesTest {
         repMixed: Boolean = false,
         durationMixed: Boolean = false,
         noWeights: Boolean = false,
+        restSeconds: Int? = null,
     ) = AdjustSheetInitial(
         workingSetCount = count,
         repTarget = rep,
@@ -78,6 +80,7 @@ class ExerciseAdjustRulesTest {
         repMixed = repMixed,
         durationMixed = durationMixed,
         noWeightsOn = noWeights,
+        restSeconds = restSeconds,
     )
 
     private fun current(
@@ -87,6 +90,7 @@ class ExerciseAdjustRulesTest {
         durationMin: String = "",
         durationMax: String = "",
         noWeights: Boolean = false,
+        restText: String = "",
     ) = AdjustSheetCurrent(
         workingSetCount = count,
         repMin = repMin,
@@ -94,6 +98,7 @@ class ExerciseAdjustRulesTest {
         durationMinText = durationMin,
         durationMaxText = durationMax,
         noWeights = noWeights,
+        restText = restText,
     )
 
     // ---- buildAdjustPlan: only changed aspects are written ----
@@ -284,6 +289,66 @@ class ExerciseAdjustRulesTest {
         )
         assertFalse(initial.repMixed)
         assertEquals(AdjustTarget(null, null), initial.repTarget)
+    }
+
+    // ---- rest between sets (stored only, no timer) ----
+
+    @Test
+    fun restFieldUntouchedChangesNothing() {
+        val plan = buildAdjustPlan(initial(restSeconds = 45), current(restText = "45"))
+        assertNull(plan.restSeconds)
+        assertFalse(plan.restCleared)
+    }
+
+    @Test
+    fun typedRestReplacesTheStoredRest() {
+        val plan = buildAdjustPlan(initial(restSeconds = null), current(restText = "90"))
+        assertEquals(90, plan.restSeconds)
+        assertFalse(plan.restCleared)
+    }
+
+    @Test
+    fun typedRestReplacesAStoredRestToo() {
+        val plan = buildAdjustPlan(initial(restSeconds = 45), current(restText = "30"))
+        assertEquals(30, plan.restSeconds)
+        assertFalse(plan.restCleared)
+    }
+
+    @Test
+    fun blankRestClearsAStoredRest() {
+        val plan = buildAdjustPlan(initial(restSeconds = 45), current(restText = ""))
+        assertNull(plan.restSeconds)
+        assertTrue(plan.restCleared)
+    }
+
+    @Test
+    fun blankRestWithNothingStoredChangesNothing() {
+        val plan = buildAdjustPlan(initial(restSeconds = null), current(restText = ""))
+        assertNull(plan.restSeconds)
+        assertFalse(plan.restCleared)
+    }
+
+    @Test
+    fun restValidatorAcceptsTheZeroTo3600Band() {
+        assertNull(validateRestSecondsText(""))
+        assertNull(validateRestSecondsText("0"))
+        assertNull(validateRestSecondsText("3600"))
+        assertNotNull(validateRestSecondsText("3601"))
+        assertNotNull(validateRestSecondsText("-1"))
+        assertNotNull(validateRestSecondsText("12.5"))
+        assertNotNull(validateRestSecondsText("abc"))
+    }
+
+    @Test
+    fun sheetInitialCarriesTheStoredRest() {
+        val initial = adjustSheetInitial(
+            sets = listOf(set()),
+            noWeightsOn = false,
+            showsReps = true,
+            showsDuration = false,
+            restSeconds = 75,
+        )
+        assertEquals(75, initial.restSeconds)
     }
 
 }
