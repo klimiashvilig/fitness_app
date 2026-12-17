@@ -32,8 +32,8 @@ swap in an isolated container before launch.
 
 ## Data model
 
-Seven tables (verified against `app/schemas/com.liftlog.app.data.db.LiftLogDatabase/3.json`,
-database version 3):
+Seven tables (verified against `app/schemas/com.liftlog.app.data.db.LiftLogDatabase/4.json`,
+database version 4):
 
 - `exercises` — the exercise catalog: predefined seeds plus user-created rows; name,
   category, equipment, legacy type, measurement/load mode, weight convention, archive flag.
@@ -43,7 +43,7 @@ database version 3):
 - `workout_sessions` — a workout: `routine_id` (intentionally NO foreign key) and
   `routine_name_snapshot`, so routine edits/deletes never rewrite history.
 - `session_exercises` — an exercise within a session; snapshots `measurement_mode`, `load_mode`,
-  `weight_convention` at creation. FK → `workout_sessions` (CASCADE), `exercises` (RESTRICT).
+  `weight_convention` at creation, plus the stored-only `rest_seconds` (no timer). FK → `workout_sessions` (CASCADE), `exercises` (RESTRICT).
 - `set_entries` — individual sets: weight_kg, the entered `weight_unit` (NULL for rows predating
   per-entry units), actual reps, target rep/duration ranges (copied at creation), duration
   seconds, warm-up flag, the DERIVED `is_completed` flag, RIR. FK → `session_exercises` (CASCADE).
@@ -74,13 +74,13 @@ Key modelling decisions (each verified in code):
 ## Migrations policy
 
 - Room schema export is on via the KSP arg `room.schemaLocation`; every exported schema under
-  `app/schemas/com.liftlog.app.data.db.LiftLogDatabase/` (`1.json`–`3.json`) is committed and
+  `app/schemas/com.liftlog.app.data.db.LiftLogDatabase/` (`1.json`–`4.json`) is committed and
   bundled into the instrumentation-test APK as assets for contract checks.
 - There is deliberately **no `fallbackToDestructiveMigration`** anywhere (`LiftLogDatabaseFactory`,
   `LiftLogDatabase`): a schema mismatch must fail loudly, never destroy data. `SchemaMigrationTest`
   (androidTest) builds real legacy v1/v2 databases with `MigrationTestHelper`, migrates them
   against the committed schemas, and asserts byte-identical data preservation plus exact snapshot
-  backfill; v3 adds nullable/defaulted columns (legacy rows land on NULL / `false`).
+  backfill; v3/v4 add nullable columns (legacy rows land on NULL / `false` / null rest).
 
 ## Security and persistence
 
@@ -120,11 +120,11 @@ High level (details in `SessionRepository` and `ActiveWorkoutViewModel`):
 - **Exercise-level entry** (`ui/workout/ExerciseSummaryRules.kt`, pure; row in
   `ExerciseSummaryRow.kt`): uniform channels open COLLAPSED with one summary field per channel;
   typing broadcasts through the EXISTING per-set handlers (`ExerciseSummaryBroadcast.kt`);
-  mixed channels show a "Mixed" placeholder that expands on tap; warm-ups never join. The
-  card's ONE aggregate line is the status line, in BOTH modes; summary mode has no buttons. The
-  adjust icon opens `ExerciseAdjustSheet.kt` (rules: `ExerciseAdjustRules.kt`): count, targets
-  and no-weights apply as ONE atomic `applyExerciseAdjustments` after buffers flush — increases
-  append common values, decreases drop the LAST working sets (confirm when they hold data).
+  mixed channels show a "Mixed" placeholder; warm-ups never join. The card's ONE aggregate line
+  is the status line, in BOTH modes; summary mode has no buttons. The adjust icon opens
+  `ExerciseAdjustSheet.kt` (rules: `ExerciseAdjustRules.kt`): count, targets, no-weights and the
+  stored-only rest field apply as ONE atomic `applyExerciseAdjustments` after buffers flush —
+  increases append common values, decreases drop the LAST working sets (confirm when they hold data).
 
 ## Navigation and editors
 
@@ -217,12 +217,12 @@ numbers, the unit stated once in the summary line.
 ## Backup and restore
 
 See **BACKUP.md** — it is the source of truth. In short: Export writes a plain UNENCRYPTED JSON
-file (format version 1, schema version 3, all seven tables losslessly plus three portable
+file (format version 1, schema version 4, all seven tables losslessly plus three portable
 preferences). Restore reads, validates, previews row counts, then applies in ONE all-or-nothing
 Room transaction (delete-all in reverse-FK order, insert in FK order; any exception rolls the
-whole restore back); it accepts backup schema versions 2 and 3 (older refused; missing
-unit/no-weights fields default to NULL / `false`) and, being replace-all with no merge, is
-refused while a workout is in progress.
+whole restore back); it accepts backup schema versions 2, 3 and 4 (older refused; missing
+unit/no-weights/rest fields default to NULL / `false`; `restSeconds` must be null or 0..86,400)
+and, being replace-all with no merge, is refused while a workout is in progress.
 
 ## Testing strategy
 
@@ -235,7 +235,7 @@ refused while a workout is in progress.
   by `TestDatabaseHarness`, so production data and key material are never touched. Most
   ViewModel logic is verified on-device because ViewModels reach dependencies through the
   Application container rather than constructors.
-- Last verified (2026-12-15): **342/342 JVM unit tests**; **309/309 instrumentation tests**
+- Last verified (2026-12-16): **352/352 JVM unit tests**; **320/320 instrumentation tests**
   on both an API 24 and an API 31 emulator; lint clean (0 errors). Counts move as tests are
   added — treat them as "last verified", not current truth.
 

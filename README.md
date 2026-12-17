@@ -34,9 +34,10 @@ data leaves the device is an explicit JSON backup export you choose to save.
   individual-sets modes. The summary row types weight/reps (or duration) once for every
   working set; mixed channels show a "Mixed" placeholder that expands on tap; warm-ups appear
   as a count line. An adjust icon at the end of the "All N sets" / "Hide individual sets" row
-  opens the Adjust sheet: working-set count (1–10), target rep/duration ranges and the
-  No-weights switch, applied atomically — increasing appends sets carrying the common values,
-  decreasing removes the last working sets (confirming when they hold data).
+  opens the Adjust sheet: working-set count (1–10), target rep/duration ranges, rest between
+  sets (seconds — stored only, no timer) and the No-weights switch, applied atomically —
+  increasing appends sets carrying the common values, decreasing removes the last working sets
+  (confirming when they hold data).
 - **History** — browse completed sessions and edit a finished session (sets, targets, notes).
 - **Exercise library** — 56 predefined exercises (seeded at first launch, never overwritten),
   custom exercises, and archive-only removal (exercises are never deleted, so history stays

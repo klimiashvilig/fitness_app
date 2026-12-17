@@ -18,7 +18,7 @@ file, and restore from such a file by replacing all local data.
 A backup file is **plain, UNENCRYPTED JSON** (UTF-8, one JSON object):
 
 - `formatVersion` (Int) — backup format version, currently `1`.
-- `schemaVersion` (Int) — Room schema version the tables mirror, currently `3`.
+- `schemaVersion` (Int) — Room schema version the tables mirror, currently `4`.
 - `appVersionName` (String) — app version that wrote the file.
 - `exportedAtEpochMs` (Long) — export time, UTC epoch milliseconds.
 - `tables` — seven arrays, one per database table (all columns of every row, lossless):
@@ -30,17 +30,25 @@ A backup file is **plain, UNENCRYPTED JSON** (UTF-8, one JSON object):
   NOT exported (it describes the source device, not the user's data).
 
 Files with `formatVersion != 1` are rejected with a clear message (newer file / older
-file). Restoring accepts `schemaVersion` **2 and 3**:
+file). Restoring accepts `schemaVersion` **2, 3 and 4**:
 
-- A **v3** file carries every current column, including `set_entries.weightUnit`,
+- A **v4** file carries every current column, including `session_exercises.restSeconds`
+  (rest between sets in seconds, stored only — the app never runs a timer from it). The
+  validator accepts `null` or a whole number in **0..86,400**; anything else fails with a
+  readable message.
+- A **v3** file carries every current column except the v4 rest key (`set_entries.weightUnit`,
   `bodyweight_measurements.weightUnit` (`"KG"`/`"LB"`/null — the unit the entry was
-  entered in) and `routine_exercises.noWeights` (boolean).
-- A **v2** file predates those keys; the three additive fields decode to their neutral
-  defaults (null unit / `false`) and everything else restores verbatim. The codec stays
-  strict otherwise — unknown or mis-typed keys still fail.
+  entered in) and `routine_exercises.noWeights` (boolean)); its session exercises decode
+  with a NULL rest.
+- A **v2** file predates those keys; the additive fields decode to their neutral
+  defaults (null unit / `false` / null rest) and everything else restores verbatim. The
+  codec stays strict otherwise — unknown or mis-typed keys still fail.
 - Files older than schema version 2 are rejected.
 
-The export always writes schemaVersion 3 with all keys present.
+The export always writes schemaVersion 4 with all keys present. A committed
+schemaVersion 3 fixture (`app/src/androidTest/assets/legacy/backup_v3_fixture.json`)
+proves the v3 → v4 restore path: every stored value survives, and the rest column takes
+its neutral NULL default.
 
 ### Input ceiling
 
@@ -179,9 +187,9 @@ Homebrew command-line-tools SDK): `liftlog_api24` (API 24, serial `emulator-5556
 Each item below is NOT RUN — it requires a real phone and the owner's hands:
 
 - [ ] Install the debug build; log a workout; add a bodyweight entry; change weight unit to lb.
-- [ ] **Export a backup BEFORE installing the new (schema 3) build**, then restore that OLD
-      (schemaVersion 2) file after the upgrade — it must restore with entry units defaulting
-      to the global preference and no "No weights" flags set.
+- [ ] **Export a backup BEFORE installing the new (schema 4) build**, then restore that OLD
+      (schemaVersion 2 or 3) file after the upgrade — it must restore with entry units
+      defaulting to the global preference, no "No weights" flags set, and no rest plan.
 - [ ] Settings → Export backup → save to Downloads. Confirm "Last backup" updates.
 - [ ] Copy the .json OFF the phone (cloud drive or computer). The file is unencrypted.
 - [ ] Uninstall the app, reinstall, Settings → Restore from backup → pick the file.

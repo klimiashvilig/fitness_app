@@ -62,6 +62,9 @@ ANDROID_SERIAL=emulator-5556 ./gradlew :app:connectedDebugAndroidTest
   `app/schemas/`, and a migration test (see `SchemaMigrationTest` for the pattern).
 - NEVER use `fallbackToDestructiveMigration` — it does not exist in this codebase for a
   reason; keep it that way.
+- The database is at schema **v4**: `session_exercises.rest_seconds` is the rest-between-sets
+  plan — STORED ONLY, no timer reads it. Backup export writes schemaVersion 4; restore accepts
+  2–4 and validates `restSeconds` as null or 0..86,400 (`BACKUP.md` is the source of truth).
 - NEVER weaken, delete, or `@Ignore` a test to make a build pass.
 - NEVER invent test results. Report only what you actually ran, with counts and dates.
 - The database is user data behind SQLCipher + a device-bound Keystore key. Any change that
