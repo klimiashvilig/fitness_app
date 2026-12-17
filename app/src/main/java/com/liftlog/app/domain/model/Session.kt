@@ -44,6 +44,11 @@ data class SessionExercise(
     val loadMode: LoadMode = LoadMode.NO_EXTERNAL_LOAD,
     /** Frozen weight-convention snapshot (governs weight interpretation). */
     val weightConvention: WeightConvention = WeightConvention.NONE,
+    /**
+     * Rest between sets in seconds — stored only, never interpreted by a timer. Copied from
+     * the routine slot at start / repeat-previous; null when nothing was planned.
+     */
+    val restSeconds: Int? = null,
 )
 
 /**

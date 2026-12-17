@@ -11,6 +11,22 @@ import com.liftlog.app.domain.model.ExerciseAdjustPlan
  * [ExerciseAdjustPlan] atomically.
  */
 
+/** Upper bound of the sheet's rest field (seconds); the stored band is wider (see backup).
+ */
+const val MAX_ADJUST_REST_SECONDS = 3600
+
+/** Validates the sheet's rest field: blank clears, a typed value must be 0..[MAX_ADJUST_REST_SECONDS]. */
+fun validateRestSecondsText(text: String): String? {
+    val trimmed = text.trim()
+    if (trimmed.isEmpty()) return null
+    val value = trimmed.toIntOrNull()
+        ?: return "Rest must be a whole number of seconds"
+    if (value < 0 || value > MAX_ADJUST_REST_SECONDS) {
+        return "Rest must be between 0 and $MAX_ADJUST_REST_SECONDS seconds"
+    }
+    return null
+}
+
 /** The sheet's starting picture for one exercise, captured when it opens. */
 data class AdjustSheetInitial(
     val workingSetCount: Int,
@@ -23,6 +39,8 @@ data class AdjustSheetInitial(
     /** True when the working sets disagree on their duration target. */
     val durationMixed: Boolean,
     val noWeightsOn: Boolean,
+    /** The stored rest-between-sets seconds (null when none was planned). */
+    val restSeconds: Int?,
 )
 
 /** The sheet's live field values (dropdown selections and typed text). */
@@ -33,6 +51,8 @@ data class AdjustSheetCurrent(
     val durationMinText: String,
     val durationMaxText: String,
     val noWeights: Boolean,
+    /** The typed rest field text (blank clears a stored rest). */
+    val restText: String,
 )
 
 /**
@@ -57,11 +77,31 @@ fun buildAdjustPlan(
             current.durationMaxText.trim().toIntOrNull(),
         )
     }
+    // Rest: blank clears a stored rest, a typed value replaces it; an untouched field (same
+    // text as the stored value, or blank with nothing stored) changes nothing.
+    val restTrimmed = current.restText.trim()
+    val restSeconds: Int?
+    val restCleared: Boolean
+    when {
+        restTrimmed.isEmpty() && initial.restSeconds == null -> {
+            restSeconds = null; restCleared = false
+        }
+        restTrimmed.isEmpty() -> {
+            restSeconds = null; restCleared = true
+        }
+        else -> {
+            val typed = restTrimmed.toIntOrNull()
+            restSeconds = if (typed == null || typed == initial.restSeconds) null else typed
+            restCleared = false
+        }
+    }
     return ExerciseAdjustPlan(
         workingSetCount = current.workingSetCount.takeIf { it != initial.workingSetCount },
         repTarget = repTarget.takeIf { it != initial.repTarget },
         durationTarget = durationTarget?.takeIf { it != initial.durationTarget },
         noWeights = current.noWeights.takeIf { it != initial.noWeightsOn },
+        restSeconds = restSeconds,
+        restCleared = restCleared,
     )
 }
 
@@ -138,6 +178,7 @@ fun adjustSheetInitial(
     noWeightsOn: Boolean,
     showsReps: Boolean,
     showsDuration: Boolean,
+    restSeconds: Int? = null,
 ): AdjustSheetInitial {
     val working = adjustWorkingSets(sets)
     val repPairs = working.map { it.targetRepMin to it.targetRepMax }
@@ -151,5 +192,6 @@ fun adjustSheetInitial(
         repMixed = showsReps && targetChannelMixed(repPairs),
         durationMixed = showsDuration && targetChannelMixed(durationPairs),
         noWeightsOn = noWeightsOn,
+        restSeconds = restSeconds,
     )
 }

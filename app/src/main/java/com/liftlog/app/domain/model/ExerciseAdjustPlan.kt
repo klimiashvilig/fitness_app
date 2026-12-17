@@ -26,4 +26,8 @@ data class ExerciseAdjustPlan(
     val durationTarget: AdjustTarget? = null,
     /** New "No weights" state, or null to keep the current state. */
     val noWeights: Boolean? = null,
+    /** New rest-between-sets seconds to store on the session exercise, or null to keep. */
+    val restSeconds: Int? = null,
+    /** True when the stored rest should be CLEARED (stored-only field, no timer). */
+    val restCleared: Boolean = false,
 )

@@ -45,7 +45,11 @@ class LiftLogDatabaseFactory(
             .openHelperFactory(SupportOpenHelperFactory(key))
             // Approved additive migrations (v1 → v2 → v3). There is deliberately NO
             // destructive fallback anywhere in this factory.
-            .addMigrations(LiftLogDatabase.MIGRATION_1_2, LiftLogDatabase.MIGRATION_2_3)
+            .addMigrations(
+                LiftLogDatabase.MIGRATION_1_2,
+                LiftLogDatabase.MIGRATION_2_3,
+                LiftLogDatabase.MIGRATION_3_4,
+            )
             .build()
 
         // Step 3: probe-open with a real read. Reading sqlite_master forces decryption of

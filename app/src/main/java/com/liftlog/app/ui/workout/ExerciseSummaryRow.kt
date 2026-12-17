@@ -267,7 +267,7 @@ fun ExerciseStatusLine(exerciseIndex: Int, sets: List<WorkoutSetUi>) {
 
 /**
  * The card's single "Adjust exercise" icon button: the entry point to the [ExerciseAdjustSheet]
- * (set count, targets, no weights). Disabled while the workout is not editable.
+ * (set count, targets, rest, no weights). Disabled while the workout is not editable.
  */
 @Composable
 fun ExerciseAdjustButton(

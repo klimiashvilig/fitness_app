@@ -119,6 +119,8 @@ data class WorkoutExerciseUi(
     val allowsWeight: Boolean,
     val showsReps: Boolean,
     val showsDuration: Boolean,
+    /** Rest between sets (seconds) stored on this session exercise — stored only, no timer. */
+    val restSeconds: Int?,
     val weightLabel: String,
 )
 
@@ -443,6 +445,7 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
                             allowsWeight = allowsWeight,
                             showsReps = showsReps,
                             showsDuration = showsDuration,
+                            restSeconds = sessionExercise.restSeconds,
                             weightLabel = weightLabel,
                         )
                     }

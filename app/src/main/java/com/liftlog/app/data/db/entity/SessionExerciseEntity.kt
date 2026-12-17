@@ -68,4 +68,12 @@ data class SessionExerciseEntity(
 
     @ColumnInfo(name = "weight_convention")
     val weightConvention: WeightConvention,
+
+    /**
+     * Rest between sets in seconds — STORED ONLY, never interpreted by a timer. Copied from
+     * the routine slot when a workout starts (or repeats a previous session); null for
+     * exercises added mid-workout. Added in schema v4: pre-v4 rows are NULL.
+     */
+    @ColumnInfo(name = "rest_seconds")
+    val restSeconds: Int?,
 )

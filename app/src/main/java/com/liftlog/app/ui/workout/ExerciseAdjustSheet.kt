@@ -78,6 +78,7 @@ fun ExerciseAdjustSheet(
             noWeightsOn = exercise.noWeightsOn,
             showsReps = exercise.showsReps,
             showsDuration = exercise.showsDuration,
+            restSeconds = exercise.restSeconds,
         )
     }
     var setCount by remember(exercise.sessionExerciseId) {
@@ -93,6 +94,9 @@ fun ExerciseAdjustSheet(
         mutableStateOf(initial.durationTarget.max?.toString().orEmpty())
     }
     var noWeights by remember(exercise.sessionExerciseId) { mutableStateOf(initial.noWeightsOn) }
+    var restText by remember(exercise.sessionExerciseId) {
+        mutableStateOf(initial.restSeconds?.toString().orEmpty())
+    }
     var pendingConfirmation by remember { mutableStateOf<AdjustConfirmation?>(null) }
 
     val repError = if (exercise.showsReps) {
@@ -105,7 +109,8 @@ fun ExerciseAdjustSheet(
     } else {
         null
     }
-    val applyEnabled = repError == null && durationError == null
+    val restError = validateRestSecondsText(restText)
+    val applyEnabled = repError == null && durationError == null && restError == null
 
     fun currentValues() = AdjustSheetCurrent(
         workingSetCount = setCount,
@@ -114,6 +119,7 @@ fun ExerciseAdjustSheet(
         durationMinText = if (exercise.showsDuration) durationMinText else "",
         durationMaxText = if (exercise.showsDuration) durationMaxText else "",
         noWeights = noWeights,
+        restText = restText,
     )
 
     fun requestApply() {
@@ -254,6 +260,21 @@ fun ExerciseAdjustSheet(
                     modifier = Modifier.testTag("adjust_mixed_hint"),
                 )
             }
+
+            // Rest between sets: a STORED-only value on the session exercise — the app never
+            // runs a timer from it. Blank clears a stored rest.
+            OutlinedTextField(
+                value = restText,
+                onValueChange = { restText = it },
+                label = { Text("Rest between sets (seconds)") },
+                isError = restError != null,
+                supportingText = restError?.let { error -> { Text(error) } },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("adjust_rest"),
+            )
 
             if (exercise.baseAllowsWeight) {
                 Row(

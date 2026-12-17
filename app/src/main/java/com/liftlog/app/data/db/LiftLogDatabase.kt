@@ -79,7 +79,18 @@ abstract class LiftLogDatabase : RoomDatabase() {
          * [SeedExercises.catalog] with fixed UUIDs), which also populates an already-created
          * version-1 database. See [SeedExercises] for the full seeding lifecycle.
          */
-        const val CURRENT_VERSION = 3
+        const val CURRENT_VERSION = 4
+
+        /**
+         * The additive v3 → v4 migration: one nullable INTEGER column on `session_exercises`
+         * — the rest-between-sets seconds the session records (stored only, no timer). 
+         * Pre-existing rows keep NULL; nothing is rewritten or reinterpreted.
+         */
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE session_exercises ADD COLUMN rest_seconds INTEGER")
+            }
+        }
 
         /**
          * The additive v2 → v3 migration: one nullable TEXT column per weight-carrying table

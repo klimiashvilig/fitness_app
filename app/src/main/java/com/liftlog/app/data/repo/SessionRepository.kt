@@ -472,6 +472,9 @@ class RoomSessionRepository(
                 measurementMode = exercise.measurementMode,
                 loadMode = effectiveLoad,
                 weightConvention = effectiveConvention,
+                // The slot's planned rest travels into the session; a slot without rest
+                // plans none.
+                restSeconds = slot.defaultRestSeconds,
             ) to (1..slot.targetSets).map { setNumber ->
                 SetEntry(
                     setId = newRecordId(),
@@ -581,6 +584,8 @@ class RoomSessionRepository(
                         measurementMode = sourceExercise.measurementMode,
                         loadMode = sourceExercise.loadMode,
                         weightConvention = sourceExercise.weightConvention,
+                        // The recorded rest plan travels with the copied configuration.
+                        restSeconds = sourceExercise.restSeconds,
                     )
                 )
                 val sourceSets = sourceSetsByExercise[sourceExercise.sessionExerciseId].orEmpty()
@@ -991,21 +996,37 @@ class RoomSessionRepository(
             }
             // 3) No weights: the snapshot switch and the weight clearing, after the set
             // changes so appended weights validate under the previous load mode first.
+            // 4) Rest between sets: stored-only on the session exercise — never interpreted
+            // by a timer. Both aspects land in ONE upsert so neither overwrites the other.
+            var snapshot = sessionExercise
+            var snapshotChanged = false
             plan.noWeights?.let { noWeights ->
                 val effectiveLoad = effectiveLoadMode(exercise.loadMode, noWeights)
                 val effectiveConvention =
                     effectiveWeightConvention(effectiveLoad, exercise.weightConvention)
-                sessionDao.upsertSessionExercise(
-                    sessionExercise.copy(
-                        loadMode = effectiveLoad,
-                        weightConvention = effectiveConvention,
-                    ).toEntity(),
+                snapshot = snapshot.copy(
+                    loadMode = effectiveLoad,
+                    weightConvention = effectiveConvention,
                 )
+                snapshotChanged = true
                 if (noWeights) {
                     getSets(sessionExerciseId)
                         .filter { it.weightKg != null || it.weightUnit != null }
                         .forEach { set -> saveSet(set.copy(weightKg = null, weightUnit = null)) }
                 }
+            }
+            if (plan.restCleared) {
+                snapshot = snapshot.copy(restSeconds = null)
+                snapshotChanged = true
+            } else {
+                plan.restSeconds?.let { rest ->
+                    require(rest >= 0) { "Rest seconds cannot be negative" }
+                    snapshot = snapshot.copy(restSeconds = rest)
+                    snapshotChanged = true
+                }
+            }
+            if (snapshotChanged) {
+                sessionDao.upsertSessionExercise(snapshot.toEntity())
             }
         }
     }
@@ -1182,6 +1203,7 @@ internal fun SessionExerciseEntity.toDomain(): SessionExercise = SessionExercise
     measurementMode = measurementMode,
     loadMode = loadMode,
     weightConvention = weightConvention,
+    restSeconds = restSeconds,
 )
 
 internal fun SessionExercise.toEntity(): SessionExerciseEntity = SessionExerciseEntity(
@@ -1193,6 +1215,7 @@ internal fun SessionExercise.toEntity(): SessionExerciseEntity = SessionExercise
     measurementMode = measurementMode,
     loadMode = loadMode,
     weightConvention = weightConvention,
+    restSeconds = restSeconds,
 )
 
 internal fun SetEntryEntity.toDomain(): SetEntry = SetEntry(
