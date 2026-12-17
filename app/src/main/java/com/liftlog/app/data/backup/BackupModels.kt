@@ -117,6 +117,11 @@ data class SessionExerciseDto(
     val measurementMode: String,
     val loadMode: String,
     val weightConvention: String,
+    /**
+     * Rest between sets in seconds (stored only). Optional with a null default so older
+     * schemaVersion files (which predate the key) decode to the neutral legacy default.
+     */
+    val restSeconds: Int? = null,
 )
 
 @Serializable

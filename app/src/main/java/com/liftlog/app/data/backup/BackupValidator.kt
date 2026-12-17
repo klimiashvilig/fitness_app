@@ -22,6 +22,13 @@ import com.liftlog.app.domain.model.VisualStyle
  */
 object BackupValidator {
 
+    /**
+     * The restore band for rest-between-sets seconds: null (no rest planned) or a whole
+     * number of seconds inside 0..86,400 — the same engineering band as duration targets.
+     */
+    private const val MIN_RESTORE_REST_SECONDS = 0
+    private const val MAX_RESTORE_REST_SECONDS = 86_400
+
     fun validate(file: BackupFile) {
         // Rule f (all seven table keys present) is guaranteed by the strict codec: every
         // key is a required, non-nullable field, so a missing key fails at decode time.
@@ -84,6 +91,14 @@ object BackupValidator {
             parseEnum<MeasurementMode>("session_exercises.${row.sessionExerciseId}.measurement_mode", row.measurementMode)
             parseEnum<LoadMode>("session_exercises.${row.sessionExerciseId}.load_mode", row.loadMode)
             parseEnum<WeightConvention>("session_exercises.${row.sessionExerciseId}.weight_convention", row.weightConvention)
+            val rest = row.restSeconds
+            if (rest != null && rest !in MIN_RESTORE_REST_SECONDS..MAX_RESTORE_REST_SECONDS) {
+                throw BackupValidationException(
+                    "Session exercise ${row.sessionExerciseId} has rest_seconds $rest; " +
+                        "the restore band is null or " +
+                        "$MIN_RESTORE_REST_SECONDS..$MAX_RESTORE_REST_SECONDS seconds.",
+                )
+            }
         }
 
         file.tables.setEntries.forEach { row -> validateSetEntry(row) }

@@ -135,6 +135,7 @@ fun SessionExerciseEntity.toDto() = SessionExerciseDto(
     measurementMode = measurementMode.name,
     loadMode = loadMode.name,
     weightConvention = weightConvention.name,
+    restSeconds = restSeconds,
 )
 
 fun SessionExerciseDto.toEntity() = SessionExerciseEntity(
@@ -146,6 +147,7 @@ fun SessionExerciseDto.toEntity() = SessionExerciseEntity(
     measurementMode = MeasurementMode.valueOf(measurementMode),
     loadMode = LoadMode.valueOf(loadMode),
     weightConvention = WeightConvention.valueOf(weightConvention),
+    restSeconds = restSeconds,
 )
 
 fun SetEntryEntity.toDto() = SetEntryDto(
