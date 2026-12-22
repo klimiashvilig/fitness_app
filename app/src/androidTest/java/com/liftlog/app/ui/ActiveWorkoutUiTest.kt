@@ -435,9 +435,10 @@ class ActiveWorkoutUiTest {
             composeRule.onAllNodes(hasTestTag("exercise_prefill_0")).fetchSemanticsNodes().isNotEmpty()
         }
 
-        // The history line shows the previous load, reps, and target range.
+        // The history line shows the compact previous summary: sets · weight · reps
+        // (targets belong to the plan, not to this line).
         composeRule.awaitCondition {
-            composeRule.onAllNodes(hasText("8 reps · 80 kg · target 6–8", substring = true))
+            composeRule.onAllNodes(hasText("1 set · 80 kg · 8 reps", substring = true))
                 .fetchSemanticsNodes().isNotEmpty()
         }
         // The new session's sets start empty: previous reps are history, not today's values.
