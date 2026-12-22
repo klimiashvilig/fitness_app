@@ -346,6 +346,7 @@ class Task6UiTest {
         // Train → start an empty workout → add the exercise → add a set.
         composeRule.onNodeWithText("Train").performClick()
         composeRule.onNodeWithTag("start_empty_workout").performClick()
+        composeRule.confirmWorkoutNameDialog()
         composeRule.awaitCondition {
             composeRule.onAllNodes(hasTestTag("workout_list")).fetchSemanticsNodes().isNotEmpty()
         }

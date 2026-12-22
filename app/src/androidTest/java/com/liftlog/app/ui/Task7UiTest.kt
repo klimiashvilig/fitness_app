@@ -74,6 +74,7 @@ class Task7UiTest {
 
         openTrain()
         composeRule.onNodeWithTag("start_empty_workout").performClick()
+        composeRule.confirmWorkoutNameDialog()
         composeRule.awaitText("No exercises yet")
         composeRule.onNodeWithTag("add_exercise_button").performClick()
         composeRule.awaitCondition {
@@ -120,6 +121,7 @@ class Task7UiTest {
 
         openTrain()
         composeRule.onNodeWithTag("start_empty_workout").performClick()
+        composeRule.confirmWorkoutNameDialog()
         composeRule.awaitText("No exercises yet")
         composeRule.onNodeWithTag("add_exercise_button").performClick()
         composeRule.awaitCondition {
@@ -198,6 +200,7 @@ class Task7UiTest {
 
         openTrain()
         composeRule.onNodeWithTag("start_empty_workout").performClick()
+        composeRule.confirmWorkoutNameDialog()
         composeRule.awaitText("No exercises yet")
         composeRule.onNodeWithTag("add_exercise_button").performClick()
         composeRule.awaitCondition {

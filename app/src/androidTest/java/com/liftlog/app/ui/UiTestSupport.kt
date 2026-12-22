@@ -223,6 +223,22 @@ internal fun ComposeTestRule.confirmExerciseSetup(setCount: String? = null) {
 }
 
 /**
+ * Confirms the workout-name dialog the Train screen shows before starting an empty workout
+ * (or the live workout's rename dialog — same field and confirm tag). [name] replaces the
+ * field text when given; confirming without typing leaves whatever the dialog was prefilled
+ * with (blank for start, the current name for rename).
+ */
+internal fun ComposeTestRule.confirmWorkoutNameDialog(name: String? = null) {
+    awaitCondition {
+        onAllNodesWithTag("workout_name_confirm").fetchSemanticsNodes().isNotEmpty()
+    }
+    if (name != null) {
+        setFieldText("workout_name_input", name)
+    }
+    onNodeWithTag("workout_name_confirm").performClick()
+}
+
+/**
  * Opens the individual set rows of exercise [exerciseIndex]: an exercise whose working-set
  * channels are uniform opens in the exercise-level SUMMARY view, where the per-set controls
  * do not exist yet, so per-set tests tap "Show individual sets" first. A no-op when the rows

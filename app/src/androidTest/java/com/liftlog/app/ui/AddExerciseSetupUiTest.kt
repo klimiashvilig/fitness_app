@@ -263,6 +263,7 @@ class AddExerciseSetupUiTest {
         composeRule.onNodeWithText("Train").performClick()
         composeRule.awaitText("New routine")
         composeRule.onNodeWithTag("start_empty_workout").performClick()
+        composeRule.confirmWorkoutNameDialog()
         composeRule.awaitText("No exercises yet")
     }
 

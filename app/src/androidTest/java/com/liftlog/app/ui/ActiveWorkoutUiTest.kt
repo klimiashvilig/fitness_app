@@ -139,6 +139,7 @@ class ActiveWorkoutUiTest {
 
         openTrain()
         composeRule.onNodeWithTag("start_empty_workout").performClick()
+        composeRule.confirmWorkoutNameDialog()
         composeRule.awaitText("No exercises yet")
         composeRule.onNodeWithTag("add_exercise_button").performClick()
         composeRule.awaitCondition {
@@ -177,6 +178,7 @@ class ActiveWorkoutUiTest {
         // picker from a workout must seed the frozen catalog itself (ARCHITECTURE.md §5.4).
         openTrain()
         composeRule.onNodeWithTag("start_empty_workout").performClick()
+        composeRule.confirmWorkoutNameDialog()
         composeRule.awaitText("No exercises yet")
         composeRule.onNodeWithTag("add_exercise_button").performClick()
         composeRule.awaitText("Bench Press")
@@ -547,6 +549,7 @@ class ActiveWorkoutUiTest {
         }
         // Starting something else is refused with an explicit prompt (never silent).
         composeRule.onNodeWithTag("start_empty_workout").performClick()
+        composeRule.confirmWorkoutNameDialog()
         composeRule.awaitText("Workout already in progress")
         composeRule.onNodeWithText("Not now").performClick()
         assertEquals(1, runBlocking { sessionRepository().getSessions() }.size)

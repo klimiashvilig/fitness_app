@@ -53,6 +53,7 @@ import com.liftlog.app.ui.theme.LiftLogSpacing
 import com.liftlog.app.ui.theme.LocalLiftLogColors
 import com.liftlog.app.ui.theme.tabular
 import com.liftlog.app.ui.workout.WorkoutAbortDialog
+import com.liftlog.app.ui.workout.WorkoutNameDialog
 import java.text.DateFormat
 import java.util.Date
 
@@ -76,6 +77,7 @@ fun TrainScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     var previousSessionPickerOpen by rememberSaveable { mutableStateOf(false) }
     var discardDialogOpen by rememberSaveable { mutableStateOf(false) }
+    var workoutNameDialogOpen by rememberSaveable { mutableStateOf(false) }
 
     // Refresh on every entry: the ViewModel is retained per back-stack entry, so the list may be
     // stale after editing/creating a routine, finishing a workout, or starting one elsewhere.
@@ -158,7 +160,7 @@ fun TrainScreen(
                     )
                 }
                 Button(
-                    onClick = viewModel::startEmptyWorkout,
+                    onClick = { workoutNameDialogOpen = true },
                     // Disabled while a start is in flight so a double tap cannot fire two
                     // requests (the repository transaction is the real enforcement).
                     enabled = !state.isStarting,
@@ -281,6 +283,20 @@ fun TrainScreen(
             onConfirm = {
                 discardDialogOpen = false
                 viewModel.discardUnfinished()
+            },
+        )
+    }
+
+    // Naming the empty workout BEFORE it starts: a blank name falls back to the default.
+    if (workoutNameDialogOpen) {
+        WorkoutNameDialog(
+            title = "Start empty workout",
+            initialName = "",
+            confirmLabel = "Start",
+            onDismiss = { workoutNameDialogOpen = false },
+            onConfirm = { name ->
+                workoutNameDialogOpen = false
+                viewModel.startEmptyWorkout(name)
             },
         )
     }

@@ -215,6 +215,10 @@ class WorkoutAbortUiTest {
 
     private fun openWorkoutFromResumeCard() {
         openTrain()
+        // The resume card lands with the async refresh — wait for it before clicking.
+        composeRule.awaitCondition {
+            composeRule.onAllNodesWithTag("resume_workout").fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithTag("resume_workout").performClick()
         composeRule.awaitCondition {
             composeRule.onAllNodesWithTag("workout_options").fetchSemanticsNodes().isNotEmpty()

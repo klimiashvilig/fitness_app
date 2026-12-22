@@ -134,9 +134,9 @@ class TrainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** Starts an empty workout (plan §7.1). */
-    fun startEmptyWorkout() = startNewSession { sessionId ->
-        sessionRepository.startEmptyWorkout(EMPTY_WORKOUT_NAME, sessionId)
+    /** Starts an empty workout under [sessionName]; a blank name falls back to the default. */
+    fun startEmptyWorkout(sessionName: String) = startNewSession { sessionId ->
+        sessionRepository.startEmptyWorkout(sessionName.trim().ifBlank { EMPTY_WORKOUT_NAME }, sessionId)
     }
 
     /** Starts a workout from a saved routine; the routine is only read (plan §7.1). */

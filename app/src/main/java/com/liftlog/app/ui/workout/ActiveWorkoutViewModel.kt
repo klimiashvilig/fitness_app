@@ -1009,6 +1009,23 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
         }
     }
 
+    /**
+     * Renames the live workout: the trimmed name replaces the session name and the change
+     * persists through the normal mutation path. An empty name is ignored — the session keeps
+     * its current one — and so is a no-op rename. Only live sessions are renameable here;
+     * the exit gate applies like every other mutation.
+     */
+    fun renameWorkout(newName: String) {
+        if (isEditorLocked) return
+        val sessionId = _state.value.sessionId ?: return
+        val trimmed = newName.trim()
+        if (trimmed.isEmpty() || trimmed == _state.value.sessionName) return
+        runMutation("Could not rename the workout") {
+            val session = sessionRepository.getSession(sessionId) ?: return@runMutation
+            sessionRepository.saveSession(session.copy(sessionName = trimmed))
+        }
+    }
+
     /** Test-only seam (instrumentation; never called by production code — the same role
      * [LiftLogApp.replaceContainerForTesting] plays for the database): takes/releases
      * [writeMutex] so a test can hold the exit flush suspended mid-flight and observe the

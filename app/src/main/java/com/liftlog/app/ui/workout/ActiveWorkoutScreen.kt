@@ -129,6 +129,7 @@ fun ActiveWorkoutScreen(
     var removeSetIndex by rememberSaveable { mutableStateOf<Pair<Int, Int>?>(null) }
     var adjustIndex by rememberSaveable { mutableStateOf<Int?>(null) }
     var abortDialogOpen by rememberSaveable { mutableStateOf(false) }
+    var renameDialogOpen by rememberSaveable { mutableStateOf(false) }
     val collapsedExercises = rememberSaveable { mutableStateListOf<String>() }
     // Individual-sets visibility per session exercise: UI-only, survives rotation, defaults
     // per the mixed/uniform rule until the user toggles.
@@ -177,6 +178,7 @@ fun ActiveWorkoutScreen(
             removeSetIndex = null
             adjustIndex = null
             abortDialogOpen = false
+            renameDialogOpen = false
         }
     }
 
@@ -186,7 +188,12 @@ fun ActiveWorkoutScreen(
                 title = state.sessionName.ifBlank { "Workout" },
                 onBack = requestExit,
                 actions = if (!state.isLoading && state.completedAt == null && !state.showSummary) {
-                    { WorkoutOverflowActions(onAbort = { abortDialogOpen = true }) }
+                    {
+                        WorkoutOverflowActions(
+                            onRename = { renameDialogOpen = true },
+                            onAbort = { abortDialogOpen = true },
+                        )
+                    }
                 } else null,
             )
         },
@@ -400,6 +407,21 @@ fun ActiveWorkoutScreen(
             onConfirm = {
                 abortDialogOpen = false
                 viewModel.abortWorkout { onConfirmation("Workout aborted"); onBack() }
+            },
+        )
+    }
+
+    // Renaming a live workout: the dialog is prefilled with the current name; a blank
+    // confirm keeps it (the ViewModel ignores empty names).
+    if (renameDialogOpen) {
+        WorkoutNameDialog(
+            title = "Rename workout",
+            initialName = state.sessionName,
+            confirmLabel = "Rename",
+            onDismiss = { renameDialogOpen = false },
+            onConfirm = { name ->
+                renameDialogOpen = false
+                viewModel.renameWorkout(name)
             },
         )
     }
