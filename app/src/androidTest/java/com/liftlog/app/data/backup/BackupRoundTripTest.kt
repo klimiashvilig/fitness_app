@@ -7,10 +7,15 @@ import com.liftlog.app.data.db.SeedExercises
 import com.liftlog.app.data.db.TestDatabaseHarness
 import com.liftlog.app.data.repo.RoomAnalyticsRepository
 import com.liftlog.app.data.repo.RoomExerciseRepository
+import com.liftlog.app.domain.model.ExerciseCategory
+import com.liftlog.app.domain.model.ExerciseType
+import com.liftlog.app.domain.model.LoadMode
+import com.liftlog.app.domain.model.WeightConvention
 import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -135,5 +140,54 @@ class BackupRoundTripTest {
             assertEquals(1, after.count { it.exerciseId == row.exerciseId })
             assertEquals(row, after.first { it.exerciseId == row.exerciseId })
         }
+    }
+
+    @Test
+    fun editedBuiltInExerciseSurvivesBackupRoundTripAndReseeding() = runBlocking {
+        val sourceRepo = RoomExerciseRepository(sourceDb.exerciseDao())
+        sourceRepo.ensureCatalogSeeded()
+        val benchPressId = SeedExercises.catalog.first { it.name == "Bench Press" }.exerciseId
+        // Edit every catalog-owned field of the built-in (built-ins are fully editable).
+        sourceRepo.saveExercise(
+            sourceRepo.getExercise(benchPressId)!!.copy(
+                name = "My Bench Press",
+                category = ExerciseCategory.BACK,
+                equipment = "Machine",
+                exerciseType = ExerciseType.BODYWEIGHT_PLUS_LOAD,
+                loadMode = LoadMode.BODYWEIGHT_PLUS_LOAD,
+                weightConvention = WeightConvention.PER_ITEM,
+                defaultRepMin = 5,
+                defaultRepMax = 12,
+            ),
+        )
+
+        val exporter = BackupExporter(sourceDb, sourceDb.backupDao(), sourceSettings.port, "0.1.0")
+        exporter.export(
+            openDestination = { backupFile.outputStream() },
+            openForVerification = { backupFile.inputStream() },
+        )
+        BackupRestorer(targetDb, targetDb.backupDao(), targetSettings.port).restore {
+            backupFile.inputStream()
+        }
+
+        val targetRepo = RoomExerciseRepository(targetDb.exerciseDao())
+        val restored = targetRepo.getExercise(benchPressId)
+        assertNotNull("The edited built-in must come across in the backup", restored)
+        assertEquals("My Bench Press", restored!!.name)
+        assertEquals(ExerciseCategory.BACK, restored.category)
+        assertEquals("Machine", restored.equipment)
+        assertEquals(LoadMode.BODYWEIGHT_PLUS_LOAD, restored.loadMode)
+        assertEquals(WeightConvention.PER_ITEM, restored.weightConvention)
+        assertEquals(5, restored.defaultRepMin)
+        assertEquals(12, restored.defaultRepMax)
+
+        // Re-seeding on the target fills the rest of the catalog but must never overwrite the
+        // edited built-in (INSERT OR IGNORE keyed on the frozen UUID).
+        targetRepo.ensureCatalogSeeded()
+        val afterReseed = targetRepo.getExercise(benchPressId)!!
+        assertEquals("The edit must survive re-seeding", "My Bench Press", afterReseed.name)
+        assertEquals(LoadMode.BODYWEIGHT_PLUS_LOAD, afterReseed.loadMode)
+        assertEquals(5, afterReseed.defaultRepMin)
+        assertEquals(12, afterReseed.defaultRepMax)
     }
 }

@@ -15,7 +15,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -59,19 +58,21 @@ import com.liftlog.app.ui.theme.LiftLogSpacing
 import com.liftlog.app.ui.theme.LocalLiftLogColors
 import kotlinx.coroutines.launch
 
-/** Task 7 (plan §24A.3): load handling and measurement mode are INDEPENDENT choices for
- * custom exercises — every combination is selectable (a weighted timed exercise is
- * representable). Built-in exercises stay frozen (D-T7-4) and never reach these pickers. */
+/** Load handling and measurement mode are INDEPENDENT choices — every combination is
+ * selectable (a weighted timed exercise is representable), for built-in and custom exercises
+ * alike. Built-ins can be reset to their frozen catalog definition. */
 
 /**
- * Exercise editor (plan §6.2, Task 7 §24A). Custom exercises: full edit (name, category,
- * equipment, load mode, measurement mode, weight convention, optional exercise-level target
- * ranges — reps and/or seconds, archive). Built-in exercises: rename + archive only —
- * configuration is catalog-owned and shown read-only (ARCHITECTURE.md §5.5, D-T7-4).
- * The dumbbell convention is always explicit (PER_ITEM = one dumbbell vs COMBINED_TOTAL =
- * total load); BODYWEIGHT_ONLY / NO_EXTERNAL_LOAD are NONE.
- * `exerciseType` is the deprecated legacy classification: not editable, shown read-only.
- * There is no delete — archiving preserves historical references.
+ * Exercise editor: built-in AND custom exercises open in the SAME full editing form (name,
+ * category, equipment, load mode, measurement mode, weight convention, optional exercise-level
+ * target ranges — reps and/or seconds, archive). The dumbbell convention is always explicit
+ * (PER_ITEM = one dumbbell vs COMBINED_TOTAL = total load); BODYWEIGHT_ONLY / NO_EXTERNAL_LOAD
+ * are NONE. A built-in exercise additionally offers "Restore original values" — a reset to the
+ * frozen catalog definition that leaves the archived state and history untouched.
+ * `exerciseType` is the deprecated legacy classification: not editable, written as the
+ * deterministic frozen alias of the load mode. There is no delete — archiving preserves
+ * historical references. Changing an exercise's measurement or load mode never rewrites past
+ * workouts: session exercises keep their frozen snapshots.
  */
 @Composable
 fun ExerciseEditorScreen(
@@ -86,6 +87,7 @@ fun ExerciseEditorScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var discardDialogOpen by rememberSaveable { mutableStateOf(false) }
+    var restoreDialogOpen by rememberSaveable { mutableStateOf(false) }
 
     // Unsaved-changes guard: every exit (top-bar back, system back) confirms first while the
     // draft differs from the loaded snapshot; a clean draft leaves immediately. The same flag
@@ -169,163 +171,176 @@ fun ExerciseEditorScreen(
 
                 if (state.isBuiltIn) {
                     item {
-                        BuiltInInfoCard(state = state)
-                    }
-                } else {
-                    item {
-                        Column(verticalArrangement = Arrangement.spacedBy(LiftLogSpacing.xxs)) {
-                            SectionLabel("Category")
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(LiftLogSpacing.xs)) {
-                                items(ExerciseCategory.entries.toList()) { exerciseCategory ->
-                                    FilterChip(
-                                        selected = state.category == exerciseCategory,
-                                        onClick = { viewModel.onCategoryChange(exerciseCategory) },
-                                        label = { Text(exerciseCategory.displayLabel()) },
-                                        modifier = Modifier.heightIn(min = LiftLogSpacing.touchTargetMin),
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    item {
-                        OutlinedTextField(
-                            value = state.equipment,
-                            onValueChange = viewModel::onEquipmentChange,
-                            label = { Text("Equipment (optional)") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
+                        BuiltInRestoreRow(
+                            canRestore = state.canRestoreBuiltInDefaults,
+                            onRestore = { restoreDialogOpen = true },
                         )
                     }
+                }
 
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(LiftLogSpacing.xxs)) {
+                        SectionLabel("Category")
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(LiftLogSpacing.xs)) {
+                            items(ExerciseCategory.entries.toList()) { exerciseCategory ->
+                                FilterChip(
+                                    selected = state.category == exerciseCategory,
+                                    onClick = { viewModel.onCategoryChange(exerciseCategory) },
+                                    label = { Text(exerciseCategory.displayLabel()) },
+                                    modifier = Modifier.heightIn(min = LiftLogSpacing.touchTargetMin),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                item {
+                    OutlinedTextField(
+                        value = state.equipment,
+                        onValueChange = viewModel::onEquipmentChange,
+                        label = { Text("Equipment (optional)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(LiftLogSpacing.xxs)) {
+                        SectionLabel("Load handling")
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(LiftLogSpacing.xs)) {
+                            items(LoadMode.entries.toList()) { loadMode ->
+                                FilterChip(
+                                    selected = state.loadMode == loadMode,
+                                    onClick = { viewModel.onLoadModeChange(loadMode) },
+                                    label = { Text(loadMode.displayLabel()) },
+                                    modifier = Modifier
+                                        .heightIn(min = LiftLogSpacing.touchTargetMin)
+                                        .testTag("load_mode_chip_${loadMode.name}"),
+                                )
+                            }
+                        }
+                        Caption(state.loadMode.descriptionLabel())
+                    }
+                }
+
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(LiftLogSpacing.xxs)) {
+                        SectionLabel("Measures")
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(LiftLogSpacing.xs)) {
+                            items(MeasurementMode.entries.toList()) { measurementMode ->
+                                FilterChip(
+                                    selected = state.measurementMode == measurementMode,
+                                    onClick = { viewModel.onMeasurementModeChange(measurementMode) },
+                                    label = { Text(measurementMode.displayLabel()) },
+                                    modifier = Modifier
+                                        .heightIn(min = LiftLogSpacing.touchTargetMin)
+                                        .testTag("measurement_mode_chip_${measurementMode.name}"),
+                                )
+                            }
+                        }
+                        Caption(state.measurementMode.descriptionLabel())
+                    }
+                }
+
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(LiftLogSpacing.xxs)) {
+                        SectionLabel("Weight tracking")
+                        if (state.loadMode.tracksWeightConvention) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(LiftLogSpacing.xs)) {
+                                FilterChip(
+                                    selected = state.weightConvention == WeightConvention.PER_ITEM,
+                                    onClick = { viewModel.onWeightConventionChange(WeightConvention.PER_ITEM) },
+                                    label = { Text("Per item") },
+                                    modifier = Modifier.heightIn(min = LiftLogSpacing.touchTargetMin),
+                                )
+                                FilterChip(
+                                    selected = state.weightConvention == WeightConvention.COMBINED_TOTAL,
+                                    onClick = { viewModel.onWeightConventionChange(WeightConvention.COMBINED_TOTAL) },
+                                    label = { Text("Total load") },
+                                    modifier = Modifier.heightIn(min = LiftLogSpacing.touchTargetMin),
+                                )
+                            }
+                            Caption(state.weightConvention.displayLabel())
+                        } else {
+                            Caption(WeightConvention.NONE.displayLabel())
+                        }
+                    }
+                }
+
+                if (configurationChangedSinceLoad(state)) {
+                    item {
+                        Caption(
+                            "Changing how an exercise measures or handles load never rewrites " +
+                                "past workouts — logged sets keep the configuration they were " +
+                                "created with.",
+                        )
+                    }
+                }
+
+                if (state.measurementMode.showsReps) {
                     item {
                         Column(verticalArrangement = Arrangement.spacedBy(LiftLogSpacing.xxs)) {
-                            SectionLabel("Load handling")
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(LiftLogSpacing.xs)) {
-                                items(LoadMode.entries.toList()) { loadMode ->
-                                    FilterChip(
-                                        selected = state.loadMode == loadMode,
-                                        onClick = { viewModel.onLoadModeChange(loadMode) },
-                                        label = { Text(loadMode.displayLabel()) },
-                                        modifier = Modifier
-                                            .heightIn(min = LiftLogSpacing.touchTargetMin)
-                                            .testTag("load_mode_chip_${loadMode.name}"),
-                                    )
-                                }
+                            SectionLabel("Default target reps (optional)")
+                            Row(horizontalArrangement = Arrangement.spacedBy(LiftLogSpacing.sm)) {
+                                OutlinedTextField(
+                                    value = state.defaultRepMinText,
+                                    onValueChange = viewModel::onRepMinChange,
+                                    label = { Text("Min") },
+                                    isError = state.repRangeError != null,
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("exercise_rep_min"),
+                                )
+                                OutlinedTextField(
+                                    value = state.defaultRepMaxText,
+                                    onValueChange = viewModel::onRepMaxChange,
+                                    label = { Text("Max") },
+                                    isError = state.repRangeError != null,
+                                    supportingText = state.repRangeError?.let { error -> { Text(error) } },
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("exercise_rep_max"),
+                                )
                             }
-                            Caption(state.loadMode.descriptionLabel())
+                            Caption("Leave both empty for an unspecified target range.")
                         }
                     }
+                }
 
+                if (state.measurementMode.showsDuration) {
                     item {
                         Column(verticalArrangement = Arrangement.spacedBy(LiftLogSpacing.xxs)) {
-                            SectionLabel("Measures")
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(LiftLogSpacing.xs)) {
-                                items(MeasurementMode.entries.toList()) { measurementMode ->
-                                    FilterChip(
-                                        selected = state.measurementMode == measurementMode,
-                                        onClick = { viewModel.onMeasurementModeChange(measurementMode) },
-                                        label = { Text(measurementMode.displayLabel()) },
-                                        modifier = Modifier
-                                            .heightIn(min = LiftLogSpacing.touchTargetMin)
-                                            .testTag("measurement_mode_chip_${measurementMode.name}"),
-                                    )
-                                }
+                            SectionLabel("Default target duration, seconds (optional)")
+                            Row(horizontalArrangement = Arrangement.spacedBy(LiftLogSpacing.sm)) {
+                                OutlinedTextField(
+                                    value = state.defaultDurationMinText,
+                                    onValueChange = viewModel::onDurationMinChange,
+                                    label = { Text("Min") },
+                                    isError = state.durationRangeError != null,
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("exercise_duration_min"),
+                                )
+                                OutlinedTextField(
+                                    value = state.defaultDurationMaxText,
+                                    onValueChange = viewModel::onDurationMaxChange,
+                                    label = { Text("Max") },
+                                    isError = state.durationRangeError != null,
+                                    supportingText = state.durationRangeError?.let { error -> { Text(error) } },
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("exercise_duration_max"),
+                                )
                             }
-                            Caption(state.measurementMode.descriptionLabel())
-                        }
-                    }
-
-                    item {
-                        Column(verticalArrangement = Arrangement.spacedBy(LiftLogSpacing.xxs)) {
-                            SectionLabel("Weight tracking")
-                            if (state.loadMode.tracksWeightConvention) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(LiftLogSpacing.xs)) {
-                                    FilterChip(
-                                        selected = state.weightConvention == WeightConvention.PER_ITEM,
-                                        onClick = { viewModel.onWeightConventionChange(WeightConvention.PER_ITEM) },
-                                        label = { Text("Per item") },
-                                        modifier = Modifier.heightIn(min = LiftLogSpacing.touchTargetMin),
-                                    )
-                                    FilterChip(
-                                        selected = state.weightConvention == WeightConvention.COMBINED_TOTAL,
-                                        onClick = { viewModel.onWeightConventionChange(WeightConvention.COMBINED_TOTAL) },
-                                        label = { Text("Total load") },
-                                        modifier = Modifier.heightIn(min = LiftLogSpacing.touchTargetMin),
-                                    )
-                                }
-                                Caption(state.weightConvention.displayLabel())
-                            } else {
-                                Caption(WeightConvention.NONE.displayLabel())
-                            }
-                        }
-                    }
-
-                    if (state.measurementMode.showsReps) {
-                        item {
-                            Column(verticalArrangement = Arrangement.spacedBy(LiftLogSpacing.xxs)) {
-                                SectionLabel("Default target reps (optional)")
-                                Row(horizontalArrangement = Arrangement.spacedBy(LiftLogSpacing.sm)) {
-                                    OutlinedTextField(
-                                        value = state.defaultRepMinText,
-                                        onValueChange = viewModel::onRepMinChange,
-                                        label = { Text("Min") },
-                                        isError = state.repRangeError != null,
-                                        singleLine = true,
-                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .testTag("exercise_rep_min"),
-                                    )
-                                    OutlinedTextField(
-                                        value = state.defaultRepMaxText,
-                                        onValueChange = viewModel::onRepMaxChange,
-                                        label = { Text("Max") },
-                                        isError = state.repRangeError != null,
-                                        supportingText = state.repRangeError?.let { error -> { Text(error) } },
-                                        singleLine = true,
-                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .testTag("exercise_rep_max"),
-                                    )
-                                }
-                                Caption("Leave both empty for an unspecified target range.")
-                            }
-                        }
-                    }
-
-                    if (state.measurementMode.showsDuration) {
-                        item {
-                            Column(verticalArrangement = Arrangement.spacedBy(LiftLogSpacing.xxs)) {
-                                SectionLabel("Default target duration, seconds (optional)")
-                                Row(horizontalArrangement = Arrangement.spacedBy(LiftLogSpacing.sm)) {
-                                    OutlinedTextField(
-                                        value = state.defaultDurationMinText,
-                                        onValueChange = viewModel::onDurationMinChange,
-                                        label = { Text("Min") },
-                                        isError = state.durationRangeError != null,
-                                        singleLine = true,
-                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .testTag("exercise_duration_min"),
-                                    )
-                                    OutlinedTextField(
-                                        value = state.defaultDurationMaxText,
-                                        onValueChange = viewModel::onDurationMaxChange,
-                                        label = { Text("Max") },
-                                        isError = state.durationRangeError != null,
-                                        supportingText = state.durationRangeError?.let { error -> { Text(error) } },
-                                        singleLine = true,
-                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .testTag("exercise_duration_max"),
-                                    )
-                                }
-                                Caption("Leave both empty for an unspecified target range.")
-                            }
+                            Caption("Leave both empty for an unspecified target range.")
                         }
                     }
                 }
@@ -387,62 +402,25 @@ fun ExerciseEditorScreen(
             },
         )
     }
-}
 
-/** Read-only catalog facts for built-in exercises (rename + archive are the only edits). */
-@Composable
-private fun BuiltInInfoCard(state: ExerciseEditorUiState) {
-    val colors = LocalLiftLogColors.current
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(LiftLogSpacing.xxs),
-    ) {
-        Caption(
-            "Built-in exercise — category, load handling, measurement mode, and weight " +
-                "convention are fixed by the catalog. You can rename it or archive it; " +
-                "renaming propagates to history.",
+    if (restoreDialogOpen) {
+        RestoreBuiltInConfirmDialog(
+            onDismiss = { restoreDialogOpen = false },
+            onConfirm = {
+                restoreDialogOpen = false
+                viewModel.restoreBuiltInDefaults()
+            },
         )
-        InfoRow("Category", state.category.displayLabel())
-        HorizontalDivider(color = colors.divider)
-        InfoRow("Load handling", state.loadMode.displayLabel())
-        HorizontalDivider(color = colors.divider)
-        InfoRow("Measures", state.measurementMode.displayLabel())
-        HorizontalDivider(color = colors.divider)
-        InfoRow("Weight tracking", state.weightConvention.displayLabel())
-        if (state.defaultRepMinText.isNotBlank() && state.defaultRepMaxText.isNotBlank()) {
-            HorizontalDivider(color = colors.divider)
-            InfoRow("Default target reps", "${state.defaultRepMinText}–${state.defaultRepMaxText}")
-        }
-        if (state.defaultDurationMinText.isNotBlank() && state.defaultDurationMaxText.isNotBlank()) {
-            HorizontalDivider(color = colors.divider)
-            InfoRow(
-                "Default target duration",
-                "${state.defaultDurationMinText}–${state.defaultDurationMaxText} s",
-            )
-        }
     }
 }
 
-@Composable
-private fun InfoRow(label: String, value: String) {
-    val colors = LocalLiftLogColors.current
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = LiftLogSpacing.xxs),
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = colors.textSecondary,
-        )
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodyMedium,
-            color = colors.textPrimary,
-        )
-    }
+/**
+ * Whether the on-screen load handling or measurement mode differs from the snapshot taken when
+ * loading finished — the editor states the frozen-snapshot rule while those fields are changed.
+ */
+private fun configurationChangedSinceLoad(state: ExerciseEditorUiState): Boolean {
+    val initial = state.initialDraft ?: return false
+    return state.loadMode != initial.loadMode || state.measurementMode != initial.measurementMode
 }
 
 @Composable

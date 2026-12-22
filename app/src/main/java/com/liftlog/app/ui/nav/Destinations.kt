@@ -37,7 +37,8 @@ object ExerciseLibraryDestination
 @Serializable
 object NewExerciseDestination
 
-/** Exercise editor for an existing exercise (built-in: rename/archive; custom: full edit). */
+/** Exercise editor for an existing exercise (built-ins and custom alike: full edit; a
+ * built-in can be restored to its catalog definition). */
 @Serializable
 data class ExerciseEditorDestination(val exerciseId: String)
 

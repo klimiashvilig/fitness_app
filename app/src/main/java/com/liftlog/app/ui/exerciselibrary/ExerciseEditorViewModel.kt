@@ -10,6 +10,7 @@ import com.liftlog.app.domain.model.ExerciseType
 import com.liftlog.app.domain.model.LoadMode
 import com.liftlog.app.domain.model.MeasurementMode
 import com.liftlog.app.domain.model.WeightConvention
+import com.liftlog.app.domain.model.differsFromBuiltInCatalog
 import com.liftlog.app.domain.model.legacyExerciseTypeAlias
 import com.liftlog.app.domain.model.tracksWeightConvention
 import com.liftlog.app.ui.common.ExerciseDraft
@@ -26,8 +27,15 @@ data class ExerciseEditorUiState(
     val isLoading: Boolean = true,
     /** null = creating a new custom exercise. */
     val exerciseId: String? = null,
-    /** Built-in exercises: rename + archive only (ARCHITECTURE.md §5.5 management rules). */
+    /** True for built-in (catalog) exercises — they open in the same full form as custom ones. */
     val isBuiltIn: Boolean = false,
+    /** The frozen catalog definition of a built-in exercise; null for custom/new exercises. */
+    val builtInDefaults: Exercise? = null,
+    /**
+     * Whether "Restore original values" is offered: a built-in exercise whose catalog-owned
+     * fields currently differ from its frozen catalog definition. Hidden when unmodified.
+     */
+    val canRestoreBuiltInDefaults: Boolean = false,
     val name: String = "",
     val category: ExerciseCategory = ExerciseCategory.OTHER,
     val equipment: String = "",
@@ -64,16 +72,21 @@ data class ExerciseEditorUiState(
 )
 
 /**
- * Exercise editor ViewModel (plan §6.2, Task 7 §24A): custom exercises are fully editable;
- * built-in exercises allow rename + archive only (their configuration is catalog-owned and
- * frozen — ARCHITECTURE.md §5.5, D-T7-4). Exercises are archive-only; there is no delete.
+ * Exercise editor ViewModel: built-in AND custom exercises open in the SAME full editing form
+ * (name, category, equipment, load handling, measurement mode, weight convention, default
+ * targets, archive). Saving a built-in never changes its identity — [Exercise.isCustom] stays
+ * false — so catalog seeding, the alias table keyed by seed UUIDs, and backups keep working.
+ * Built-ins additionally offer "Restore original values" ([restoreBuiltInDefaults]): a reset
+ * to the frozen catalog definition that leaves the archived state and history untouched.
+ * Exercises are archive-only; there is no delete.
  *
- * Task 7: the authoritative configuration is the three independent dimensions — [LoadMode],
+ * The authoritative configuration is the three independent dimensions — [LoadMode],
  * [MeasurementMode], and [WeightConvention] — chosen independently (a weighted TIMED exercise
- * is therefore representable as a custom exercise). `exerciseType` is the deprecated legacy
- * classification: read-only, and written as the deterministic frozen alias of the load mode
- * so legacy readers stay populated. Load-mode/convention consistency is validated here for the
- * UI and re-checked by the repository validation boundary on every save.
+ * is therefore representable). `exerciseType` is the deprecated legacy classification: not
+ * editable, and written as the deterministic frozen alias of the load mode so legacy readers
+ * stay populated. Load-mode/convention consistency is validated here for the UI and re-checked
+ * by the repository validation boundary on every save. Changing an exercise's measurement or
+ * load mode never rewrites past workouts — session exercises keep their frozen snapshots.
  */
 class ExerciseEditorViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -93,10 +106,19 @@ class ExerciseEditorViewModel(application: Application) : AndroidViewModel(appli
                 } else {
                     val exercise = exerciseRepository.getExercise(exerciseId)
                         ?: throw IllegalArgumentException("Exercise not found")
+                    val isBuiltIn = !exercise.isCustom
+                    val defaults = if (isBuiltIn) {
+                        exerciseRepository.getBuiltInDefaults(exerciseId)
+                    } else {
+                        null
+                    }
                     val loaded = _state.value.copy(
                         isLoading = false,
                         exerciseId = exercise.exerciseId,
-                        isBuiltIn = !exercise.isCustom,
+                        isBuiltIn = isBuiltIn,
+                        builtInDefaults = defaults,
+                        canRestoreBuiltInDefaults =
+                            defaults != null && exercise.differsFromBuiltInCatalog(defaults),
                         name = exercise.name,
                         category = exercise.category,
                         equipment = exercise.equipment.orEmpty(),
@@ -198,47 +220,45 @@ class ExerciseEditorViewModel(application: Application) : AndroidViewModel(appli
             _state.update { it.copy(nameError = "Exercise name must not be blank") }
             return
         }
-        // Rep-range rules (custom exercises only; built-ins keep their frozen range):
+        // Rep-range rules (every exercise, built-in and custom alike):
         // both bounds or neither, min <= max, >= 0 (repository validation boundary).
-        if (!snapshot.isBuiltIn) {
-            val minText = snapshot.defaultRepMinText.trim()
-            val maxText = snapshot.defaultRepMaxText.trim()
-            val min = minText.toIntOrNull()
-            val max = maxText.toIntOrNull()
-            val error = when {
-                minText.isEmpty() && maxText.isEmpty() -> null
-                minText.isEmpty() || maxText.isEmpty() ->
-                    "Enter both bounds or leave both empty"
-                min == null || max == null -> "Numbers only"
-                min < 0 || max < 0 -> "Reps must be 0 or more"
-                min > max -> "Minimum must not exceed maximum"
-                else -> null
-            }
-            if (error != null) {
-                _state.update { it.copy(repRangeError = error) }
-                return
-            }
-            // Duration-range rules (Task 7): same all-or-nothing shape, with the
-            // 1..86 400 s engineering band (repository validation boundary).
-            val durMinText = snapshot.defaultDurationMinText.trim()
-            val durMaxText = snapshot.defaultDurationMaxText.trim()
-            val durMin = durMinText.toIntOrNull()
-            val durMax = durMaxText.toIntOrNull()
-            val durationError = when {
-                durMinText.isEmpty() && durMaxText.isEmpty() -> null
-                durMinText.isEmpty() || durMaxText.isEmpty() ->
-                    "Enter both bounds or leave both empty"
-                durMin == null || durMax == null -> "Whole seconds only"
-                durMin !in MIN_DURATION_SECONDS..MAX_DURATION_SECONDS ||
-                    durMax !in MIN_DURATION_SECONDS..MAX_DURATION_SECONDS ->
-                    "Duration must be within $MIN_DURATION_SECONDS..$MAX_DURATION_SECONDS seconds"
-                durMin > durMax -> "Minimum must not exceed maximum"
-                else -> null
-            }
-            if (durationError != null) {
-                _state.update { it.copy(durationRangeError = durationError) }
-                return
-            }
+        val minText = snapshot.defaultRepMinText.trim()
+        val maxText = snapshot.defaultRepMaxText.trim()
+        val min = minText.toIntOrNull()
+        val max = maxText.toIntOrNull()
+        val error = when {
+            minText.isEmpty() && maxText.isEmpty() -> null
+            minText.isEmpty() || maxText.isEmpty() ->
+                "Enter both bounds or leave both empty"
+            min == null || max == null -> "Numbers only"
+            min < 0 || max < 0 -> "Reps must be 0 or more"
+            min > max -> "Minimum must not exceed maximum"
+            else -> null
+        }
+        if (error != null) {
+            _state.update { it.copy(repRangeError = error) }
+            return
+        }
+        // Duration-range rules (Task 7): same all-or-nothing shape, with the
+        // 1..86 400 s engineering band (repository validation boundary).
+        val durMinText = snapshot.defaultDurationMinText.trim()
+        val durMaxText = snapshot.defaultDurationMaxText.trim()
+        val durMin = durMinText.toIntOrNull()
+        val durMax = durMaxText.toIntOrNull()
+        val durationError = when {
+            durMinText.isEmpty() && durMaxText.isEmpty() -> null
+            durMinText.isEmpty() || durMaxText.isEmpty() ->
+                "Enter both bounds or leave both empty"
+            durMin == null || durMax == null -> "Whole seconds only"
+            durMin !in MIN_DURATION_SECONDS..MAX_DURATION_SECONDS ||
+                durMax !in MIN_DURATION_SECONDS..MAX_DURATION_SECONDS ->
+                "Duration must be within $MIN_DURATION_SECONDS..$MAX_DURATION_SECONDS seconds"
+            durMin > durMax -> "Minimum must not exceed maximum"
+            else -> null
+        }
+        if (durationError != null) {
+            _state.update { it.copy(durationRangeError = durationError) }
+            return
         }
         viewModelScope.launch {
             _state.update { it.copy(isSaving = true, errorMessage = null, message = null) }
@@ -267,12 +287,9 @@ class ExerciseEditorViewModel(application: Application) : AndroidViewModel(appli
                         updatedAt = 0L,
                     )
 
-                    snapshot.isBuiltIn -> existing.copy(
-                        // Built-in management rules: rename + archive only (D-T7-4).
-                        name = snapshot.name.trim(),
-                        isArchived = snapshot.isArchived,
-                    )
-
+                    // Built-in and custom alike: every field is written. A built-in keeps its
+                    // identity (isCustom stays false); changing measurement/load mode never
+                    // rewrites past workouts — session exercises keep their frozen snapshots.
                     else -> existing.copy(
                         name = snapshot.name.trim(),
                         category = snapshot.category,
@@ -293,17 +310,63 @@ class ExerciseEditorViewModel(application: Application) : AndroidViewModel(appli
                 // confirmation there; the draft baseline moves to the saved state so no discard
                 // prompt can appear on the way out.
                 _state.update { current ->
+                    val defaults = current.builtInDefaults
                     val savedState = current.copy(
                         isSaving = false,
                         saved = true,
                         savedConfirmation =
                             if (snapshot.isArchived) "Exercise archived" else "Exercise saved",
+                        canRestoreBuiltInDefaults =
+                            defaults != null && saved.differsFromBuiltInCatalog(defaults),
                     )
                     savedState.copy(initialDraft = exerciseDraftOf(savedState))
                 }
             } catch (error: Exception) {
                 _state.update {
                     it.copy(isSaving = false, message = error.message ?: "Unexpected error")
+                }
+            }
+        }
+    }
+
+    /**
+     * Resets an edited built-in exercise to its frozen catalog definition (the "Restore original
+     * values" action): name, category, equipment, load handling, measurement mode, weight
+     * convention and default targets. The archived state and workout history are untouched; the
+     * form reloads from the restored row and the dirty baseline moves with it, so leaving the
+     * editor never prompts. The action is hidden once the row equals its catalog definition.
+     */
+    fun restoreBuiltInDefaults() {
+        val snapshot = _state.value
+        val exerciseId = snapshot.exerciseId ?: return
+        if (!snapshot.isBuiltIn || snapshot.isSaving) return
+        viewModelScope.launch {
+            _state.update { it.copy(isSaving = true, errorMessage = null, message = null) }
+            try {
+                val restored = exerciseRepository.restoreBuiltInDefaults(exerciseId)
+                _state.update { current ->
+                    val restoredState = current.copy(
+                        isSaving = false,
+                        name = restored.name,
+                        category = restored.category,
+                        equipment = restored.equipment.orEmpty(),
+                        exerciseType = restored.exerciseType,
+                        loadMode = restored.loadMode,
+                        measurementMode = restored.measurementMode,
+                        weightConvention = restored.weightConvention,
+                        defaultRepMinText = restored.defaultRepMin?.toString().orEmpty(),
+                        defaultRepMaxText = restored.defaultRepMax?.toString().orEmpty(),
+                        defaultDurationMinText =
+                            restored.defaultDurationMinSeconds?.toString().orEmpty(),
+                        defaultDurationMaxText =
+                            restored.defaultDurationMaxSeconds?.toString().orEmpty(),
+                        canRestoreBuiltInDefaults = false,
+                    )
+                    restoredState.copy(initialDraft = exerciseDraftOf(restoredState))
+                }
+            } catch (error: Exception) {
+                _state.update {
+                    it.copy(isSaving = false, errorMessage = error.message ?: "Unexpected error")
                 }
             }
         }

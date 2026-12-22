@@ -1,22 +1,29 @@
 package com.liftlog.app.ui
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.liftlog.app.AppContainer
 import com.liftlog.app.MainActivity
+import com.liftlog.app.data.db.SeedExercises
 import com.liftlog.app.data.db.TestDatabaseHarness
 import com.liftlog.app.domain.model.ExerciseCategory
 import com.liftlog.app.domain.model.ExerciseType
+import com.liftlog.app.domain.model.LoadMode
 import com.liftlog.app.domain.model.WeightConvention
+import com.liftlog.app.domain.model.differsFromBuiltInCatalog
 import java.util.UUID
 import kotlinx.coroutines.runBlocking
 import org.junit.AfterClass
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.BeforeClass
 import org.junit.Rule
@@ -28,7 +35,7 @@ import org.junit.runner.RunWith
  * (plan §6.1/§6.2), running against an isolated encrypted test database (see
  * [UiTestSupport]). Real persisted data end-to-end: seeded catalog visibility, search +
  * category filtering composing, custom-exercise creation, edit + archive visibility, and
- * the built-in rename-only management rule.
+ * the built-in full-edit + restore-original-values flow.
  *
  * Design notes:
  * - The list is a LazyColumn: rows far down the alphabetical list are NOT composed on small
@@ -179,32 +186,80 @@ class ExerciseLibraryUiTest {
     }
 
     @Test
-    fun builtInExerciseAllowsRenameOnlyAndRestore() {
+    fun builtInExerciseOpensFullFormAndRestoresOriginals() {
         openExerciseLibrary()
 
         composeRule.setFieldText("library_search", "bench")
         composeRule.awaitText("Bench Press")
         composeRule.onNodeWithText("Bench Press").performClick()
 
-        // Built-in management rules: fixed fields shown read-only, rename allowed.
+        // Built-ins open in the SAME full form as custom exercises — the read-only
+        // "fixed by the catalog" card is gone; a small "Built-in" tag remains.
         composeRule.awaitText("Built-in exercise")
-        composeRule.onNodeWithText("Weight tracking").assertIsDisplayed()
-        composeRule.setFieldText("exercise_name", "Bench Press UI Renamed")
+        composeRule.onNodeWithText("Built-in").assertIsDisplayed()
+        assertTrue(
+            "The 'fixed by the catalog' wording must be gone",
+            composeRule.onAllNodes(hasText("fixed by the catalog", substring = true))
+                .fetchSemanticsNodes().isEmpty(),
+        )
+        // An unmodified built-in offers no restore action.
+        assertTrue(
+            "Restore must be hidden while the exercise equals its catalog definition",
+            composeRule.onAllNodesWithTag("restore_built_in_defaults")
+                .fetchSemanticsNodes().isEmpty(),
+        )
+
+        // The unsaved-changes guard applies to built-ins exactly like custom exercises.
+        composeRule.setFieldText("exercise_name", "Unsaved bench edit")
+        composeRule.onNodeWithContentDescription("Back").performClick()
+        composeRule.awaitText("Discard changes?")
+        composeRule.onNodeWithText("Keep editing").performClick()
+
+        // Full editing: rename + category + load handling, then save.
+        composeRule.setFieldText("exercise_name", "Bench Press UI Edited")
+        composeRule.onNodeWithText("Back").performClick()
+        composeRule.scrollListToText("Load handling", "exercise_editor_list")
+        composeRule.onNodeWithTag("load_mode_chip_BODYWEIGHT_PLUS_LOAD").performClick()
         composeRule.scrollListToText("Save changes", "exercise_editor_list")
         composeRule.onNodeWithText("Save changes").performClick()
 
-        // Back on the library; the retained "bench" query already lists the renamed row.
+        // Saving returns to the library; the edits persist and identity does not change.
         composeRule.awaitText("New custom exercise")
-        composeRule.awaitText("Bench Press UI Renamed")
+        composeRule.awaitText("Bench Press UI Edited")
+        val benchPressId = SeedExercises.catalog.first { it.name == "Bench Press" }.exerciseId
+        val edited = runBlocking {
+            liftLogAppUnderTest().container.exerciseRepository.getExercise(benchPressId)!!
+        }
+        assertEquals("Bench Press UI Edited", edited.name)
+        assertEquals(ExerciseCategory.BACK, edited.category)
+        assertEquals(LoadMode.BODYWEIGHT_PLUS_LOAD, edited.loadMode)
+        assertFalse("Editing must never change built-in identity", edited.isCustom)
 
-        // Restore the catalog name so sibling tests see the frozen catalog.
-        composeRule.onNodeWithText("Bench Press UI Renamed").performClick()
+        // Reopen: the row is modified, so "Restore original values" is offered.
+        composeRule.onNodeWithText("Bench Press UI Edited").performClick()
         composeRule.awaitText("Built-in exercise")
-        composeRule.setFieldText("exercise_name", "Bench Press")
-        composeRule.scrollListToText("Save changes", "exercise_editor_list")
-        composeRule.onNodeWithText("Save changes").performClick()
-        composeRule.awaitText("New custom exercise")
-        composeRule.awaitText("Bench Press")
+        composeRule.scrollListToText("Restore original values", "exercise_editor_list")
+        composeRule.onNodeWithTag("restore_built_in_defaults").performClick()
+        composeRule.awaitText("Restore original values?")
+        composeRule.onNodeWithTag("restore_built_in_confirm").performClick()
+
+        // The reset lands and the action hides again (the row equals its definition).
+        composeRule.awaitCondition {
+            composeRule.onAllNodesWithTag("restore_built_in_defaults")
+                .fetchSemanticsNodes().isEmpty()
+        }
+        val restored = runBlocking {
+            liftLogAppUnderTest().container.exerciseRepository.getExercise(benchPressId)!!
+        }
+        val defaults = runBlocking {
+            liftLogAppUnderTest().container.exerciseRepository.getBuiltInDefaults(benchPressId)!!
+        }
+        assertFalse(
+            "Restore must reset every catalog-owned field",
+            restored.differsFromBuiltInCatalog(defaults),
+        )
+        assertEquals(benchPressId, restored.exerciseId)
+        assertFalse("Restore must not change identity", restored.isCustom)
     }
 
     // ---- helpers ----

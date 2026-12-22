@@ -31,9 +31,27 @@ interface ExerciseRepository {
 
     /**
      * Insert-or-update. Validates invariants ([Validation]); assigns the record ID when blank
-     * and owns created_at/updated_at (an existing record keeps its created_at).
+     * and owns created_at/updated_at (an existing record keeps its created_at). Built-in
+     * exercises are fully editable like custom ones — identity ([Exercise.isCustom] = false)
+     * never changes on save.
      */
     suspend fun saveExercise(exercise: Exercise): Exercise
+
+    /**
+     * The frozen catalog definition of a built-in exercise as a domain object, or null when
+     * [exerciseId] is not a row of the frozen catalog. Backs the editor's "Restore original
+     * values" action and its visibility rule (hidden when the row equals its definition).
+     */
+    suspend fun getBuiltInDefaults(exerciseId: String): Exercise?
+
+    /**
+     * Resets an edited built-in exercise to its catalog definition: name, category, equipment,
+     * load handling, measurement mode, weight convention and default targets. The row keeps
+     * its identity (still built-in), its archived state, and its created_at; updated_at is
+     * bumped. Workout history is untouched — session exercises keep their frozen snapshots.
+     * Throws when [exerciseId] is not a built-in catalog row.
+     */
+    suspend fun restoreBuiltInDefaults(exerciseId: String): Exercise
 }
 
 class RoomExerciseRepository(private val exerciseDao: ExerciseDao) : ExerciseRepository {
@@ -67,6 +85,26 @@ class RoomExerciseRepository(private val exerciseDao: ExerciseDao) : ExerciseRep
         )
         exerciseDao.upsert(saved)
         return saved.toDomain()
+    }
+
+    override suspend fun getBuiltInDefaults(exerciseId: String): Exercise? =
+        SeedExercises.catalog.firstOrNull { it.exerciseId == exerciseId }?.toDomain()
+
+    override suspend fun restoreBuiltInDefaults(exerciseId: String): Exercise {
+        val existing = exerciseDao.getById(exerciseId)
+            ?: throw IllegalArgumentException("Exercise not found")
+        require(!existing.isCustom) { "Only built-in exercises can be restored" }
+        // The seed row IS the catalog definition — the same seed→entity builder that produced
+        // the frozen catalog, so restore never duplicates the mapping.
+        val seed = SeedExercises.catalog.firstOrNull { it.exerciseId == exerciseId }
+            ?: throw IllegalArgumentException("Exercise is not part of the frozen catalog")
+        val restored = seed.copy(
+            isArchived = existing.isArchived,
+            createdAt = existing.createdAt,
+            updatedAt = System.currentTimeMillis(),
+        )
+        exerciseDao.upsert(restored)
+        return restored.toDomain()
     }
 }
 
