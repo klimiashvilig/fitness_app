@@ -1,27 +1,24 @@
 # LiftLog — Architecture
 
-Historical section numbers (§) cited in source comments refer to
-`docs/archive/ARCHITECTURE_FULL.md`. This note describes the code as it exists today and is
-intentionally short; the archived full document preserves the design history and the only place
-those § numbers resolve.
+Historical section numbers (§) in source comments resolve in `docs/archive/ARCHITECTURE_FULL.md`;
+this note describes the code as it exists today and is intentionally short — the archived
+document preserves the design history.
 
 ## Layering and data flow
 
 Single `:app` module, package root `com.liftlog.app`, three layers:
 
 - `ui/` — Compose screens and ViewModels, one package per feature (`home`, `train`, `workout`,
-  `history`, `exerciselibrary`, `progress`, `bodyweight`, `settings`), plus `nav/` (type-safe
-  navigation-compose routes), `components/` (shared UI + Vico chart adapters), `theme/`
-  (colors, shapes, appearance resolution).
+  `history`, `exerciselibrary`, `progress`, `bodyweight`, `settings`), plus `nav/` (type-safe routes),
+  `components/` (shared UI + Vico chart adapters), and `theme/` (colors, shapes, appearance).
 - `domain/` — pure Kotlin: `model/` (domain types and enum helpers) and `analytics/`
   (records, 1RM estimates, chart aggregation, date-range filtering). No Android imports.
 - `data/` — `db/` (Room database, entities, DAOs, seed catalog), `repo/` (repository
   interfaces + Room implementations), `crypto/` (SQLCipher key lifecycle), `prefs/`
   (DataStore), `backup/` (export/restore).
 
-Data flow is unidirectional: screens render ViewModel state, user actions call ViewModel
-methods, ViewModels call suspend repository functions, repositories are the only code that
-touches DAOs, and entities never leak past the repository boundary.
+Data flow is unidirectional: screens render state, actions call ViewModel methods, ViewModels call
+suspend repositories (the only code touching DAOs), and entities never leak past the boundary.
 
 Dependencies are wired by `AppContainer` (in `LiftLogApp.kt`): a manual service locator, no DI
 framework; everything in it is `by lazy`, so the encrypted database opens only when a feature
@@ -37,6 +34,10 @@ database version 4):
 
 - `exercises` — the exercise catalog: predefined seeds plus user-created rows; name,
   category, equipment, legacy type, measurement/load mode, weight convention, archive flag.
+  Built-ins edit through the SAME full editor as custom rows (identity unchanged), with a
+  "Restore original values" action that re-copies the frozen seed; seeding never overwrites
+  edits, and conditional catalog corrections repair frozen seed rows (push-up → bodyweight
+  only) without touching owner edits or session snapshots.
 - `workout_routines` — routine name/description.
 - `routine_exercises` — ordered routine slots: target set count, target rep/duration ranges,
   optional rest seconds, the slot's `no_weights` flag. FK → `workout_routines` (CASCADE), `exercises` (RESTRICT).
@@ -76,18 +77,16 @@ Key modelling decisions (each verified in code):
 - Room schema export is on via the KSP arg `room.schemaLocation`; every exported schema under
   `app/schemas/com.liftlog.app.data.db.LiftLogDatabase/` (`1.json`–`4.json`) is committed and
   bundled into the instrumentation-test APK as assets for contract checks.
-- There is deliberately **no `fallbackToDestructiveMigration`** anywhere (`LiftLogDatabaseFactory`,
-  `LiftLogDatabase`): a schema mismatch must fail loudly, never destroy data. `SchemaMigrationTest`
-  (androidTest) builds real legacy v1/v2 databases with `MigrationTestHelper`, migrates them
-  against the committed schemas, and asserts byte-identical data preservation plus exact snapshot
-  backfill; v3/v4 add nullable columns (legacy rows land on NULL / `false` / null rest).
+- There is deliberately **no `fallbackToDestructiveMigration`** anywhere: a schema mismatch must
+  fail loudly, never destroy data. `SchemaMigrationTest` builds real legacy v1/v2 databases with
+  `MigrationTestHelper`, migrates them against the committed schemas, and asserts byte-identical
+  data preservation plus exact snapshot backfill; v3/v4 add nullable columns.
 
 ## Security and persistence
 
-- The Room database is SQLCipher-encrypted. The 32-byte key is generated on first launch,
-  wrapped with a non-exportable AES-GCM key from the Android Keystore (`KeystoreKeyManager`),
-  and the wrapped blob is stored app-private by `WrappedDbKeyStore`. Biometric enrollment
-  changes deliberately do NOT invalidate the key, so workout continuity never needs biometrics.
+- The Room database is SQLCipher-encrypted. The 32-byte key is generated on first launch, wrapped
+  with a non-exportable AES-GCM Keystore key (`KeystoreKeyManager`), and the wrapped blob is
+  stored app-private by `WrappedDbKeyStore`; biometric changes never invalidate it.
 - If the wrapped key is missing/unusable or the database file cannot be opened with the
   available key, the app throws `DatabaseUnusableException` (`KEY_LOST` / `DB_UNREADABLE`);
   LiftLog never creates a new database over inaccessible data — recovery is restoring a backup.
@@ -98,10 +97,11 @@ Key modelling decisions (each verified in code):
 
 High level (details in `SessionRepository` and `ActiveWorkoutViewModel`):
 
-- **Start**: three transactional flows — from a routine, empty, or repeating a previous
-  session (with opt-in prefill). Every start path checks `getInProgressSession()` inside one
-  serialized transaction, so **at most one active session exists**; a concurrent loser gets
-  `ActiveSessionConflictException` carrying the existing session (the UI offers resume).
+- **Start**: three transactional flows — from a routine, empty (asks for a workout name
+  first; blank keeps "Empty workout"), or repeating a previous session (with opt-in prefill).
+  Every start path checks `getInProgressSession()` inside one serialized transaction, so
+  **at most one active session exists**; a concurrent loser gets `ActiveSessionConflictException`
+  carrying the existing session (the UI offers resume).
 - **Autosave**: every mutation is written to the database as it happens — no "save" button, no
   in-memory-only state; the screen is reconstructed from the database after process death (the
   route carries only the session id).
@@ -109,8 +109,10 @@ High level (details in `SessionRepository` and `ActiveWorkoutViewModel`):
   while the user has an uncommitted edit in that field (`ui/workout/TextBufferMerge.kt`);
   otherwise text re-renders from the stored value in the row's own unit, so programmatic changes
   (prefill from previous, no-weights toggle, copy previous weight) show immediately.
-- **Finish** stamps `completed_at`; **discard** deletes the session rows (CASCADE); nothing is
-  ever abandoned or auto-deleted silently.
+- **Finish** stamps `completed_at`; **discard / abort** deletes the session rows (CASCADE) —
+  aborting confirms first (the live workout's overflow menu renames or aborts it), and the
+  Train resume card discards an unfinished workout without opening it; nothing is ever
+  abandoned or auto-deleted silently.
 - **Set-weight shortcuts** (`domain/model/SetRules.kt`, pure): "Add set" prefills the previous
   WORKING set's stored weight and unit (warm-ups are never a source; a prefilled weight alone
   never logs the set — reps are still required). An empty weight row whose previous set is the
@@ -124,16 +126,18 @@ High level (details in `SessionRepository` and `ActiveWorkoutViewModel`):
   is the status line, in BOTH modes; summary mode has no buttons. The adjust icon opens
   `ExerciseAdjustSheet.kt` (rules: `ExerciseAdjustRules.kt`): count, targets, no-weights and the
   stored-only rest field apply as ONE atomic `applyExerciseAdjustments` after buffers flush —
-  increases append common values, decreases drop the LAST working sets (confirm when they hold data).
+  increases append common values, decreases drop the LAST working sets (confirm when they hold
+  data). The card's previous-performance reference is ONE compact line
+  (`domain/model/PreviousSummary.kt`, pure): "4 sets · 100 kg · 5 reps", en-dash ranges where
+  the sets disagree, warm-ups excluded.
 
 ## Navigation and editors
 
 - **Editors return where they came from.** The routine and exercise editors are navigation
-  routes, not dialogs: saving closes the editor route (back stack pop), landing the user on
-  the screen that opened it (Train, Routines, the exercise library). The confirmation
-  ("Routine created" / "Routine saved" / "Exercise saved" / "Exercise archived") is a one-shot
-  event delivered by a SHELL-level snackbar host in `LiftLogAppShell`, never inside the popped
-  editor.
+  routes, not dialogs: saving pops the editor route, landing the user on the screen that opened
+  it (Train, Routines, the exercise library). The confirmation ("Routine created" / "Routine
+  saved" / "Exercise saved" / "Exercise archived") is a one-shot event delivered by a SHELL-level
+  snackbar host in `LiftLogAppShell`, never inside the popped editor.
 - **Unsaved changes are guarded.** Both editors compare the live form against a pure draft
   snapshot (`ui/common/UnsavedChanges.kt` — JVM-tested dirty checks); a dirty exit (top-bar
   back, in-app back, system back, or a BOTTOM-BAR TAB tap) asks "Discard changes?" with
@@ -153,29 +157,28 @@ The shared `ExercisePickerSheet` (routine editor + active workout; the Progress 
 it read-only) can offer an inline custom-exercise creation (`allowCreateCustom`). Its first row
 is always "＋ Custom exercise"; the form collects name, category, measures, load, and weight
 convention (weighted loads only) and saves through `ExerciseRepository.saveExercise` — the same
-validation boundary the library editor uses, with the legacy type column written as the load
-mode's frozen alias. As the name is typed, `similarExercises` (pure: normalized token, prefix,
-compact spaceless, and small-typo matching) offers up to five similar existing exercises.
-Both also match built-in exercises by COMMON ABBREVIATIONS (`domain/model/ExerciseAliases.kt`,
-frozen seed UUIDs; whole-alias or alias-prefix matches of ≥ 2 normalized characters, ignoring
-spaces/dots/hyphens — "RDL" finds Romanian Deadlift); a normalized duplicate name is rejected
-with an explicit error before the repository is touched.
-The created exercise is delivered to the picker's `onPick` exactly like choosing an existing one.
+validation boundary the library editor uses. As the name is typed, `similarExercises` (pure:
+normalized token, prefix, compact spaceless, and small-typo matching) offers up to five similar
+existing exercises, and both also match built-ins by COMMON ABBREVIATIONS
+(`domain/model/ExerciseAliases.kt`, frozen seed UUIDs; whole-alias or alias-prefix matches of
+≥ 2 normalized characters — "RDL" finds Romanian Deadlift); a normalized duplicate name is
+rejected before the repository is touched. The created exercise reaches the picker's `onPick`
+exactly like choosing an existing one.
 
 In the ACTIVE WORKOUT, every pick (existing or newly created) then opens the shared
 "Set up exercise" sheet (`ui/components/ExerciseSetupSheet.kt`): a set-count dropdown (1–10,
 default 3) and target rep min/max (dropdown, from the reps-options helper) or typed duration
 min/max, prefilled from the exercise's defaults. Confirming calls
 `SessionRepository.addExerciseWithSets`, creating the exercise row and all N sets WITH their
-targets in ONE transaction; cancelling adds nothing. The sheet's range validators are shared
-with the routine editor's slot sheet (`ui/components/TargetRangeValidation.kt`).
+targets in ONE transaction; cancelling adds nothing. On confirm the list scrolls to the new
+card and focuses its first input (`ui/workout/ExerciseAddedFocus.kt`). The sheet's range
+validators are shared with the routine editor's slot sheet (`ui/components/TargetRangeValidation.kt`).
 
 - Weight and duration are **typed** fields; reps are **chosen from a dropdown** (0–100 plus
   any stored value outside that range, and a "—" choice that clears the value).
-- A compact **kg/lb selector sits inside every weight field** (workout sets, bodyweight
-  sheet). It DECLARES the typed number's unit and stores it with the entry (`weight_unit`);
-  it never converts the digits and never writes the app-wide preference. Legacy NULL-unit
-  rows re-render when the app-wide preference changes; rows with a stored unit never do.
+- A compact **kg/lb selector sits inside every weight field**: it DECLARES the typed number's
+  unit and stores it with the entry (`weight_unit`), never converting digits or writing the
+  app-wide preference. NULL-unit rows re-render on preference changes; stored-unit rows never do.
 - The bodyweight date is three **year/month/day dropdowns** (day clamps when the month
   shrinks, e.g. Mar 31 → Feb 28/29); the time stays a typed `HH:mm` field.
 
@@ -201,28 +204,24 @@ All progress charts render through `ui/components/charts/LiftLogChart.kt` (Vico)
 receives ALL points for its series and windows them itself: for a 1M–1Y range chip it shows one
 calendar-length window (`ChartWindowMath`, built on `DateRangeFilter`'s month arithmetic) with
 the newest data at the right edge; a horizontal drag or the ◀ ▶ buttons move the window one
-step, and ALL shows the full history without scrolling. This own-window-state approach was chosen
-over Vico-native scrolling because Vico 3.4.0 exposes no pixel↔data mapping of the visible x
-range, so the y axis could not re-fit while scrolling natively. The y axis is fitted to the
-points inside the visible window by `chartYBounds` (padded ~12.5% per side, rounded outward to
-nice tick steps, never anchored at 0) via a fixed Y `CartesianLayerRangeProvider`; the X range
-stays intrinsic — pinning epoch-millis x bounds makes Vico's axis-step GCD collapse and hang. Every logged point is drawn as a filled circle marker, and a `chart_range_summary`
-text line under each chart reports the visible dates and y range for accessibility and tests.
-The y axis is styled explicitly: `chartYAxis` (in `ChartYBounds.kt`) derives a nice step
-(4–6 short numeric labels) from the visible window, and the axis renders theme-aware tick
-labels, tick marks, and divider-coloured guidelines (`LiftLogChart.kt`) — Vico's defaults are
-magnitude-based (too coarse) and NOT theme-aware (invisible in dark mode); tick labels are bare
-numbers, the unit stated once in the summary line.
+step, and ALL shows the full history. Own window state beats Vico-native scrolling because
+Vico 3.4.0 exposes no pixel↔data mapping of the visible x range, so the y axis could not re-fit
+while scrolling natively. The y axis is fitted to the points inside the visible window by
+`chartYBounds` (padded ~12.5% per side, rounded outward to nice tick steps, never anchored at
+0) via a fixed Y `CartesianLayerRangeProvider`; the X range stays intrinsic — pinning
+epoch-millis x bounds makes Vico's axis-step GCD collapse and hang. Every logged point is a
+filled circle marker, and a `chart_range_summary` line under each chart reports the visible
+dates and y range. `chartYAxis` (in `ChartYBounds.kt`) derives a nice step (4–6 short numeric
+labels) and renders theme-aware tick labels, tick marks, and divider-coloured guidelines —
+Vico's defaults are magnitude-based (too coarse) and NOT theme-aware (invisible in dark mode).
 
 ## Backup and restore
 
 See **BACKUP.md** — it is the source of truth. In short: Export writes a plain UNENCRYPTED JSON
 file (format version 1, schema version 4, all seven tables losslessly plus three portable
-preferences). Restore reads, validates, previews row counts, then applies in ONE all-or-nothing
-Room transaction (delete-all in reverse-FK order, insert in FK order; any exception rolls the
-whole restore back); it accepts backup schema versions 2, 3 and 4 (older refused; missing
-unit/no-weights/rest fields default to NULL / `false`; `restSeconds` must be null or 0..86,400)
-and, being replace-all with no merge, is refused while a workout is in progress.
+preferences). Restore validates, previews row counts, then applies in ONE all-or-nothing Room
+transaction (delete-all in reverse-FK order, insert in FK order); it accepts backup schema
+versions 2–4 and, being replace-all with no merge, is refused while a workout is in progress.
 
 ## Testing strategy
 
@@ -235,13 +234,13 @@ and, being replace-all with no merge, is refused while a workout is in progress.
   by `TestDatabaseHarness`, so production data and key material are never touched. Most
   ViewModel logic is verified on-device because ViewModels reach dependencies through the
   Application container rather than constructors.
-- Last verified (2026-12-16): **352/352 JVM unit tests**; **320/320 instrumentation tests**
+- Last verified (2026-12-22): **371/371 JVM unit tests**; **345/345 instrumentation tests**
   on both an API 24 and an API 31 emulator; lint clean (0 errors). Counts move as tests are
   added — treat them as "last verified", not current truth.
 
 ## Known limitations and technical debt
 
-- `ActiveWorkoutViewModel` is 1631 lines and `ActiveWorkoutScreen` is 1326 lines — by far
+- `ActiveWorkoutViewModel` is 1705 lines and `ActiveWorkoutScreen` is 1380 lines — by far
   the largest files; candidate for splitting.
 - ViewModels use `(application as LiftLogApp).container` instead of constructor injection,
   which is why most ViewModel behavior can only be tested on-device.

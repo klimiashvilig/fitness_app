@@ -9,12 +9,15 @@ data leaves the device is an explicit JSON backup export you choose to save.
 - **Routines** — create and edit workout routines: ordered exercises with target sets and
   target rep-range or duration ranges, plus a per-exercise "No weights" flag in the slot's
   defaults sheet (the slot records no external weight when a workout starts from it).
-- **Workouts** — start a session from a routine or repeat a previous session; one active
-  session at a time. Adding an exercise to a live workout opens a "Set up exercise" step
-  (set count 1–10, target rep or duration ranges) prefilled from the exercise's defaults;
-  confirming creates the exercise and all of its sets in one transaction, cancelling adds
-  nothing. Exercise names wrap in full — never truncated — in the workout card and the
-  routine editor.
+- **Workouts** — start a session from a routine, by repeating a previous session, or empty:
+  starting an empty workout asks for a name first (blank keeps "Empty workout"), and a live
+  workout's overflow menu renames it or aborts it outright (with confirmation); the resume
+  card discards an unfinished workout without opening it. One active session at a time.
+  Adding an exercise to a live workout opens a "Set up exercise" step (set count 1–10, target
+  rep or duration ranges) prefilled from the exercise's defaults; confirming creates the
+  exercise and all of its sets in one transaction, cancelling adds nothing — and the list then
+  scrolls to the new card and focuses its first input (weight, reps dropdown, or duration).
+  Exercise names wrap in full — never truncated — in the workout card and the routine editor.
 - **Set entry** — log weight, reps, RIR, and duration per set, with warm-up sets (an
   "Add warm-up set" row inserts one above the first working set): weight and duration are
   typed (weight has a kg/lb selector right in the field that declares the typed number's
@@ -33,15 +36,21 @@ data leaves the device is an explicit JSON backup export you choose to save.
   line ("N of M sets logged", failed count, common target) — in BOTH summary and
   individual-sets modes. The summary row types weight/reps (or duration) once for every
   working set; mixed channels show a "Mixed" placeholder that expands on tap; warm-ups appear
-  as a count line. An adjust icon at the end of the "All N sets" / "Hide individual sets" row
+  as a count line. Each card also carries ONE compact previous-performance line — a single
+  summary of the last completed session's working sets ("4 sets · 100 kg · 5 reps", ranges
+  with an en dash, warm-ups excluded) — next to the "Prefill from previous" action. An adjust
+  icon at the end of the "All N sets" / "Hide individual sets" row
   opens the Adjust sheet: working-set count (1–10), target rep/duration ranges, rest between
   sets (seconds — stored only, no timer) and the No-weights switch, applied atomically —
   increasing appends sets carrying the common values, decreasing removes the last working sets
   (confirming when they hold data).
 - **History** — browse completed sessions and edit a finished session (sets, targets, notes).
-- **Exercise library** — 56 predefined exercises (seeded at first launch, never overwritten),
-  custom exercises, and archive-only removal (exercises are never deleted, so history stays
-  intact).
+- **Exercise library** — 56 predefined exercises (seeded at first launch, never overwritten by
+  seeding), custom exercises, and archive-only removal (exercises are never deleted, so history
+  stays intact). Built-in exercises edit through the same full editor as custom ones (their
+  identity never changes), with a "Restore original values" action that re-copies the frozen
+  seed; push-ups are bodyweight-only, and installs carrying the old seed get a one-time
+  conditional correction that never touches owner edits.
 - **Exercise picker** — adding an exercise to a routine or an active workout offers a
   "＋ Custom exercise" row first: an inline create form (name, category, measures, load, and
   the weight convention when weighted) with live duplicate-aware suggestions — typing a name
