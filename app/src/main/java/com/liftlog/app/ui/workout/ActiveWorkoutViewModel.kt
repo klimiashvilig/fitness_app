@@ -971,7 +971,40 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
     }
 
     /**
-     * Test-only seam (instrumentation; never called by production code — the same role
+     * Aborts the live workout. Every pending edit is DISCARDED — never flushed: the user
+     * explicitly chose to throw the workout away, so the debounced jobs are cancelled and the
+     * pending-edit maps cleared before the session is deleted (its exercises and sets CASCADE
+     * via foreign keys). Invalid text does NOT block an abort (nothing is being saved). The
+     * exit gate ([isExiting]) locks the editor while the delete runs; on success [onAborted]
+     * navigates back (the screen delivers the "Workout aborted" confirmation through the
+     * shell-level channel before popping). A completed session is never aborted here.
+     */
+    fun abortWorkout(onAborted: () -> Unit) {
+        val snapshot = _state.value
+        val sessionId = snapshot.sessionId ?: return
+        if (snapshot.isExiting || snapshot.isFinishing || snapshot.completedAt != null) return
+        _state.update { it.copy(isExiting = true) }
+        viewModelScope.launch {
+            try {
+                commitJobs.values.forEach { it.cancel() }
+                commitJobs.clear()
+                writeMutex.withLock {
+                    // Discard, don't flush: nothing pending may write to a session being
+                    // deleted, and no job can fire after the delete either.
+                    pendingWeightKg.clear()
+                    pendingDurationSeconds.clear()
+                    uncommittedSetFields.clear()
+                    sessionRepository.deleteSession(sessionId)
+                }
+                onAborted()
+            } catch (error: Exception) {
+                _state.update { it.copy(isExiting = false) }
+                emitSnackbarEvent(error.message ?: "Could not abort the workout")
+            }
+        }
+    }
+
+    /** Test-only seam (instrumentation; never called by production code — the same role
      * [LiftLogApp.replaceContainerForTesting] plays for the database): takes/releases
      * [writeMutex] so a test can hold the exit flush suspended mid-flight and observe the
      * locked editor deterministically instead of racing the real flush.

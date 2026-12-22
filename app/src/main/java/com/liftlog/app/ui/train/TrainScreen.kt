@@ -52,6 +52,7 @@ import com.liftlog.app.ui.components.LoadingState
 import com.liftlog.app.ui.theme.LiftLogSpacing
 import com.liftlog.app.ui.theme.LocalLiftLogColors
 import com.liftlog.app.ui.theme.tabular
+import com.liftlog.app.ui.workout.WorkoutAbortDialog
 import java.text.DateFormat
 import java.util.Date
 
@@ -74,6 +75,7 @@ fun TrainScreen(
     val colors = LocalLiftLogColors.current
     val snackbarHostState = remember { SnackbarHostState() }
     var previousSessionPickerOpen by rememberSaveable { mutableStateOf(false) }
+    var discardDialogOpen by rememberSaveable { mutableStateOf(false) }
 
     // Refresh on every entry: the ViewModel is retained per back-stack entry, so the list may be
     // stale after editing/creating a routine, finishing a workout, or starting one elsewhere.
@@ -138,6 +140,14 @@ fun TrainScreen(
                                 color = colors.textSecondary,
                             )
                         }
+                    }
+                    // Throwing the unfinished workout away — confirmed through the same
+                    // destructive dialog the live workout's abort action uses.
+                    TextButton(
+                        onClick = { discardDialogOpen = true },
+                        modifier = Modifier.testTag("discard_workout"),
+                    ) {
+                        Text("Discard", color = colors.error)
                     }
                 } else {
                     Text(
@@ -258,6 +268,19 @@ fun TrainScreen(
             },
             dismissButton = {
                 TextButton(onClick = viewModel::dismissBlockedStart) { Text("Not now") }
+            },
+        )
+    }
+
+    if (discardDialogOpen) {
+        WorkoutAbortDialog(
+            title = "Discard workout?",
+            confirmLabel = "Discard",
+            confirmTag = "discard_workout_confirm",
+            onDismiss = { discardDialogOpen = false },
+            onConfirm = {
+                discardDialogOpen = false
+                viewModel.discardUnfinished()
             },
         )
     }

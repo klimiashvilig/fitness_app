@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.HighlightOff
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -109,6 +110,7 @@ private val SetSheetMaxHeight = 560.dp
 fun ActiveWorkoutScreen(
     sessionId: String,
     onBack: () -> Unit,
+    onConfirmation: (String) -> Unit = {},
     viewModel: ActiveWorkoutViewModel = viewModel(),
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -124,6 +126,7 @@ fun ActiveWorkoutScreen(
     var removeExerciseIndex by rememberSaveable { mutableStateOf<Int?>(null) }
     var removeSetIndex by rememberSaveable { mutableStateOf<Pair<Int, Int>?>(null) }
     var adjustIndex by rememberSaveable { mutableStateOf<Int?>(null) }
+    var abortDialogOpen by rememberSaveable { mutableStateOf(false) }
     val collapsedExercises = rememberSaveable { mutableStateListOf<String>() }
     // Individual-sets visibility per session exercise: UI-only, survives rotation, defaults
     // per the mixed/uniform rule until the user toggles.
@@ -157,6 +160,7 @@ fun ActiveWorkoutScreen(
             removeExerciseIndex = null
             removeSetIndex = null
             adjustIndex = null
+            abortDialogOpen = false
         }
     }
 
@@ -165,6 +169,9 @@ fun ActiveWorkoutScreen(
             BackTopBar(
                 title = state.sessionName.ifBlank { "Workout" },
                 onBack = requestExit,
+                actions = if (!state.isLoading && state.completedAt == null && !state.showSummary) {
+                    { WorkoutOverflowActions(onAbort = { abortDialogOpen = true }) }
+                } else null,
             )
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -360,6 +367,22 @@ fun ActiveWorkoutScreen(
                 },
             )
         }
+    }
+
+    // Aborting discards the workout for good: confirm first, then the ViewModel deletes the
+    // session and hands back — the confirmation rides the shell-level channel so it survives
+    // the pop, exactly like an editor save's.
+    if (abortDialogOpen) {
+        WorkoutAbortDialog(
+            title = "Abort workout?",
+            confirmLabel = "Abort",
+            confirmTag = "workout_abort_confirm",
+            onDismiss = { abortDialogOpen = false },
+            onConfirm = {
+                abortDialogOpen = false
+                viewModel.abortWorkout { onConfirmation("Workout aborted"); onBack() }
+            },
+        )
     }
 }
 

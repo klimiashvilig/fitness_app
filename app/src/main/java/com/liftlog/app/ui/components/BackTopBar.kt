@@ -14,11 +14,16 @@ import com.liftlog.app.ui.theme.LocalLiftLogColors
 /**
  * Top app bar for sub-destinations with a back affordance (Task 3 screens). The bar is
  * themed through the Material 3 ColorScheme derived from LiftLog tokens (ARCHITECTURE.md
- * §4.3); the back icon is the maintained AutoMirrored set (plan §3.2: no emoji).
+ * §4.3); the back icon is the maintained AutoMirrored set (plan §3.2: no emoji). [actions]
+ * is an optional trailing slot (overflow menus, …); callers without actions are unaffected.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun BackTopBar(title: String, onBack: () -> Unit) {
+fun BackTopBar(
+    title: String,
+    onBack: () -> Unit,
+    actions: (@Composable () -> Unit)? = null,
+) {
     val colors = LocalLiftLogColors.current
     TopAppBar(
         title = {
@@ -37,5 +42,6 @@ fun BackTopBar(title: String, onBack: () -> Unit) {
                 )
             }
         },
+        actions = { actions?.invoke() },
     )
 }

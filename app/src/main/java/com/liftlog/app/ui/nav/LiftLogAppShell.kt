@@ -150,6 +150,7 @@ fun LiftLogAppShell() {
                 ActiveWorkoutScreen(
                     sessionId = entry.toRoute<WorkoutDestination>().sessionId,
                     onBack = { navController.navigateUp() },
+                    onConfirmation = onEditorSaved,
                 )
             }
             // Create mode replaces itself with the edit entry after the first save

@@ -159,6 +159,24 @@ class TrainViewModel(application: Application) : AndroidViewModel(application) {
         _state.update { it.copy(openWorkoutId = unfinished.sessionId, blockedStart = null) }
     }
 
+    /**
+     * Discards the unfinished workout from the resume card: the session is deleted (its
+     * exercises and sets CASCADE) and the card disappears on the following refresh — that is
+     * the confirmation. Failures surface through the same one-shot message channel errors
+     * use elsewhere on this screen.
+     */
+    fun discardUnfinished() {
+        val unfinished = _state.value.unfinished ?: return
+        viewModelScope.launch {
+            try {
+                sessionRepository.deleteSession(unfinished.sessionId)
+                refresh()
+            } catch (error: Exception) {
+                _state.update { it.copy(message = error.message ?: "Could not discard the workout") }
+            }
+        }
+    }
+
     fun dismissBlockedStart() {
         _state.update { it.copy(blockedStart = null) }
     }
