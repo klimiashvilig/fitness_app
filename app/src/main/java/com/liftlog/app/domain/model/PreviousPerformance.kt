@@ -20,12 +20,7 @@ data class PreviousPerformance(
     val completedAt: Long,
     val exerciseId: String,
     val sets: List<SetEntry>,
-) {
-    /** Per-set history summaries in the selected display unit, e.g. "6 reps · 70 kg · target 6–8"
-     *  or "45 s · target 30–45" for duration sets. Sets with no value at all are skipped. */
-    fun setSummaries(unit: WeightUnit = WeightUnit.KG): List<String> =
-        sets.mapNotNull { it.historySummary(unit) }
-}
+)
 
 /**
  * Compact, unit-explicit rendering of one historical set for the history line

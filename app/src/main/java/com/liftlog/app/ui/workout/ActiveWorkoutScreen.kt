@@ -80,6 +80,7 @@ import com.liftlog.app.domain.model.copyPreviousWeightKg
 import com.liftlog.app.domain.model.copyPreviousWeightDescription
 import com.liftlog.app.domain.model.copyPreviousWeightLabel
 import com.liftlog.app.domain.model.previousSameKindSet
+import com.liftlog.app.domain.model.previousSummary
 
 import com.liftlog.app.ui.components.BackTopBar
 import com.liftlog.app.ui.components.EmptyState
@@ -713,8 +714,7 @@ private fun ExerciseBlock(
             ) {
                 Text(
                     text = "Previous (${formatDay(previous.completedAt)}): " +
-                        previous.setSummaries(weightUnit).joinToString(" · ")
-                            .ifBlank { "no logged values" },
+                        (previousSummary(previous.sets, weightUnit) ?: "no logged values"),
                     style = MaterialTheme.typography.bodySmall.tabular(),
                     color = colors.textSecondary,
                 )
