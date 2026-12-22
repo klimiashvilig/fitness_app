@@ -7,6 +7,7 @@ import com.liftlog.app.domain.model.ExerciseType
 import com.liftlog.app.domain.model.LoadMode
 import com.liftlog.app.domain.model.MeasurementMode
 import com.liftlog.app.domain.model.WeightConvention
+import com.liftlog.app.domain.model.allowsExternalWeight
 import com.liftlog.app.domain.model.legacyLoadMode
 import com.liftlog.app.domain.model.legacyMeasurementMode
 import java.util.UUID
@@ -181,5 +182,52 @@ class SeedCatalogTest {
     fun frozenTimestampIsTheDocumentedCatalogFreezeInstant() {
         // 2026-12-05T00:00:00Z — the Task 3 catalog freeze date.
         assertEquals(1_796_428_800_000L, SeedExercises.CATALOG_FROZEN_AT)
+    }
+
+    @Test
+    fun pushUpIsSeededAsBodyweightOnly() {
+        // Push-up is a bodyweight-only movement: no external weight, no weight convention.
+        val pushUp = SeedExercises.catalog.first { it.name == "Push-up" }
+        assertEquals("2417a0c4-0157-481b-bbf4-ecb5836a8189", pushUp.exerciseId)
+        assertEquals(ExerciseType.BODYWEIGHT_ONLY, pushUp.exerciseType)
+        assertEquals(LoadMode.BODYWEIGHT_ONLY, pushUp.loadMode)
+        assertEquals(WeightConvention.NONE, pushUp.weightConvention)
+        assertEquals(MeasurementMode.REPS, pushUp.measurementMode)
+        assertFalse("Push-up must not offer a weight field", pushUp.loadMode.allowsExternalWeight)
+    }
+
+    @Test
+    fun catalogCorrectionsTargetFrozenRowsAndLandOnValidConfigurations() {
+        SeedExercises.catalogCorrections.forEach { correction ->
+            // The target is a frozen built-in catalog row …
+            val row = SeedExercises.catalog.firstOrNull { it.exerciseId == correction.exerciseId }
+            assertNotNull("Correction target must exist in the frozen catalog", row)
+            assertFalse("Correction target must be a built-in", row!!.isCustom)
+            // … the correction actually changes something …
+            assertNotEquals(correction.oldExerciseType, correction.newExerciseType)
+            assertNotEquals(correction.oldLoadMode, correction.newLoadMode)
+            assertNotEquals(correction.oldWeightConvention, correction.newWeightConvention)
+            // … and the corrected configuration passes the repository validation boundary.
+            Validation.requireExercise(
+                Exercise(
+                    exerciseId = correction.exerciseId,
+                    name = row.name,
+                    category = row.category,
+                    equipment = row.equipment,
+                    exerciseType = correction.newExerciseType,
+                    loadMode = correction.newLoadMode,
+                    measurementMode = row.measurementMode,
+                    weightConvention = correction.newWeightConvention,
+                    defaultRepMin = row.defaultRepMin,
+                    defaultRepMax = row.defaultRepMax,
+                    defaultDurationMinSeconds = row.defaultDurationMinSeconds,
+                    defaultDurationMaxSeconds = row.defaultDurationMaxSeconds,
+                    isCustom = false,
+                    isArchived = false,
+                    createdAt = row.createdAt,
+                    updatedAt = row.updatedAt,
+                ),
+            )
+        }
     }
 }

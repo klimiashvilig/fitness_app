@@ -5,11 +5,13 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.liftlog.app.data.db.LiftLogDatabase
 import com.liftlog.app.data.db.SeedExercises
 import com.liftlog.app.data.db.TestDatabaseHarness
+import com.liftlog.app.data.db.entity.ExerciseEntity
 import com.liftlog.app.data.repo.RoomAnalyticsRepository
 import com.liftlog.app.data.repo.RoomExerciseRepository
 import com.liftlog.app.domain.model.ExerciseCategory
 import com.liftlog.app.domain.model.ExerciseType
 import com.liftlog.app.domain.model.LoadMode
+import com.liftlog.app.domain.model.MeasurementMode
 import com.liftlog.app.domain.model.WeightConvention
 import java.io.File
 import kotlinx.coroutines.runBlocking
@@ -189,5 +191,56 @@ class BackupRoundTripTest {
         assertEquals(LoadMode.BODYWEIGHT_PLUS_LOAD, afterReseed.loadMode)
         assertEquals(5, afterReseed.defaultRepMin)
         assertEquals(12, afterReseed.defaultRepMax)
+    }
+
+    @Test
+    fun restoreOfOldPushUpRowIsCorrectedByReseeding() = runBlocking {
+        // An install from before the bodyweight-only fix: the source library holds the SHIPPED
+        // Push-up row (BODYWEIGHT_PLUS_LOAD + COMBINED_TOTAL). The backup carries it across …
+        val pushUpId = "2417a0c4-0157-481b-bbf4-ecb5836a8189"
+        sourceDb.backupDao().insertExercises(
+            listOf(
+                ExerciseEntity(
+                    exerciseId = pushUpId,
+                    name = "Push-up",
+                    category = ExerciseCategory.CHEST,
+                    equipment = "Bodyweight",
+                    exerciseType = ExerciseType.BODYWEIGHT_PLUS_LOAD,
+                    loadMode = LoadMode.BODYWEIGHT_PLUS_LOAD,
+                    measurementMode = MeasurementMode.REPS,
+                    weightConvention = WeightConvention.COMBINED_TOTAL,
+                    defaultRepMin = null,
+                    defaultRepMax = null,
+                    defaultDurationMinSeconds = null,
+                    defaultDurationMaxSeconds = null,
+                    isCustom = false,
+                    isArchived = false,
+                    createdAt = SeedExercises.CATALOG_FROZEN_AT,
+                    updatedAt = SeedExercises.CATALOG_FROZEN_AT,
+                ),
+            ),
+        )
+        val exporter = BackupExporter(sourceDb, sourceDb.backupDao(), sourceSettings.port, "0.1.0")
+        exporter.export(
+            openDestination = { backupFile.outputStream() },
+            openForVerification = { backupFile.inputStream() },
+        )
+        BackupRestorer(targetDb, targetDb.backupDao(), targetSettings.port).restore {
+            backupFile.inputStream()
+        }
+
+        val targetRepo = RoomExerciseRepository(targetDb.exerciseDao())
+        // … and the frozen correction runs when the restored library is re-seeded.
+        targetRepo.ensureCatalogSeeded()
+        val pushUp = targetRepo.getExercise(pushUpId)
+        assertNotNull("The restored Push-up row must survive", pushUp)
+        assertEquals(ExerciseType.BODYWEIGHT_ONLY, pushUp!!.exerciseType)
+        assertEquals(LoadMode.BODYWEIGHT_ONLY, pushUp.loadMode)
+        assertEquals(WeightConvention.NONE, pushUp.weightConvention)
+        assertEquals(
+            "The correction must not duplicate the row",
+            1,
+            targetDb.backupDao().getAllExercises().count { it.exerciseId == pushUpId },
+        )
     }
 }

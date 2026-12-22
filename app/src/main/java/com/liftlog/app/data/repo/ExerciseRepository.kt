@@ -61,9 +61,34 @@ class RoomExerciseRepository(private val exerciseDao: ExerciseDao) : ExerciseRep
     private val seeded = AtomicBoolean(false)
 
     override suspend fun ensureCatalogSeeded() {
-        if (seeded.get()) return
-        exerciseDao.insertIfAbsent(SeedExercises.catalog)
-        seeded.set(true)
+        if (!seeded.getAndSet(true)) {
+            exerciseDao.insertIfAbsent(SeedExercises.catalog)
+        }
+        applyCatalogCorrections()
+    }
+
+    /**
+     * Idempotent frozen-catalog corrections (see [SeedExercises.catalogCorrections]): each
+     * conditional UPDATE rewrites a built-in row ONLY while it still holds the shipped values
+     * the correction targets — owner edits in those dimensions, custom exercises, and
+     * already-corrected rows never match. Runs on every [ensureCatalogSeeded] call (outside
+     * the once-per-instance seeding flag) so a restore or a later launch re-checks cheaply;
+     * the statements are no-ops once applied. Past workouts keep their frozen snapshots.
+     */
+    private suspend fun applyCatalogCorrections() {
+        val now = System.currentTimeMillis()
+        SeedExercises.catalogCorrections.forEach { correction ->
+            exerciseDao.applyCatalogCorrection(
+                exerciseId = correction.exerciseId,
+                oldExerciseType = correction.oldExerciseType,
+                oldLoadMode = correction.oldLoadMode,
+                oldWeightConvention = correction.oldWeightConvention,
+                newExerciseType = correction.newExerciseType,
+                newLoadMode = correction.newLoadMode,
+                newWeightConvention = correction.newWeightConvention,
+                updatedAt = now,
+            )
+        }
     }
 
     override suspend fun getExercises(includeArchived: Boolean): List<Exercise> =

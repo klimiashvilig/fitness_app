@@ -3,6 +3,7 @@ package com.liftlog.app.data.db
 import com.liftlog.app.data.db.entity.ExerciseEntity
 import com.liftlog.app.domain.model.ExerciseCategory
 import com.liftlog.app.domain.model.ExerciseType
+import com.liftlog.app.domain.model.LoadMode
 import com.liftlog.app.domain.model.WeightConvention
 import com.liftlog.app.domain.model.legacyLoadMode
 import com.liftlog.app.domain.model.legacyMeasurementMode
@@ -55,7 +56,7 @@ object SeedExercises {
         seed("4ec93fbd-26f9-4bd9-a8fb-18299ae186d6", "Dumbbell Fly", ExerciseCategory.CHEST, "Dumbbell", ExerciseType.WEIGHTED, WeightConvention.PER_ITEM),
         seed("307ba003-116c-43cb-aadd-414cfe3c9561", "Incline Dumbbell Press", ExerciseCategory.CHEST, "Dumbbell", ExerciseType.WEIGHTED, WeightConvention.PER_ITEM),
         seed("5662d28e-b45a-4cc8-844f-768aa0864f96", "Cable Crossover", ExerciseCategory.CHEST, "Cable", ExerciseType.WEIGHTED, WeightConvention.COMBINED_TOTAL),
-        seed("2417a0c4-0157-481b-bbf4-ecb5836a8189", "Push-up", ExerciseCategory.CHEST, "Bodyweight", ExerciseType.BODYWEIGHT_PLUS_LOAD, WeightConvention.COMBINED_TOTAL),
+        seed("2417a0c4-0157-481b-bbf4-ecb5836a8189", "Push-up", ExerciseCategory.CHEST, "Bodyweight", ExerciseType.BODYWEIGHT_ONLY, WeightConvention.NONE),
         seed("49f1c592-5c10-4556-b797-9d8523662feb", "Dip", ExerciseCategory.CHEST, "Bodyweight", ExerciseType.BODYWEIGHT_PLUS_LOAD, WeightConvention.COMBINED_TOTAL),
         // ---- Back ----
         seed("97a418b6-0152-49dc-b1e7-c6366e1b2adc", "Pull-ups", ExerciseCategory.BACK, "Bodyweight", ExerciseType.BODYWEIGHT_PLUS_LOAD, WeightConvention.COMBINED_TOTAL),
@@ -118,6 +119,34 @@ object SeedExercises {
         seed("92e9aa69-0eca-4f37-b438-0d7c4ea1d078", "Sled Push", ExerciseCategory.OTHER, "Sled", ExerciseType.WEIGHTED, WeightConvention.COMBINED_TOTAL),
     )
 
+    /**
+     * Frozen catalog CORRECTIONS for EXISTING installs — built-in rows whose shipped
+     * configuration was wrong. [com.liftlog.app.data.repo.ExerciseRepository.ensureCatalogSeeded]
+     * applies each one as a CONDITIONAL update that rewrites the row ONLY while it still holds
+     * the old shipped values (legacy type + load mode + weight convention): a row the user has
+     * already edited in those dimensions keeps the owner's value, a custom exercise that merely
+     * shares the name never matches, and an already-corrected row is a no-op. The update bumps
+     * `updated_at`. Frozen session-exercise snapshots in past workouts are NEVER changed — an
+     * in-progress workout keeps its snapshot; the correction only affects the library row and
+     * future sessions.
+     *
+     * Currently one entry — Push-up shipped as BODYWEIGHT_PLUS_LOAD + COMBINED_TOTAL (a weight
+     * field) but is a bodyweight-only movement, corrected to BODYWEIGHT_ONLY + NONE. Future
+     * corrections append NEW entries here; existing entries stay frozen (one-shot, conditional,
+     * idempotent).
+     */
+    val catalogCorrections: List<CatalogCorrection> = listOf(
+        CatalogCorrection(
+            exerciseId = "2417a0c4-0157-481b-bbf4-ecb5836a8189", // Push-up
+            oldExerciseType = ExerciseType.BODYWEIGHT_PLUS_LOAD,
+            oldLoadMode = LoadMode.BODYWEIGHT_PLUS_LOAD,
+            oldWeightConvention = WeightConvention.COMBINED_TOTAL,
+            newExerciseType = ExerciseType.BODYWEIGHT_ONLY,
+            newLoadMode = LoadMode.BODYWEIGHT_ONLY,
+            newWeightConvention = WeightConvention.NONE,
+        ),
+    )
+
     private fun seed(
         exerciseId: String,
         name: String,
@@ -147,3 +176,17 @@ object SeedExercises {
         updatedAt = CATALOG_FROZEN_AT,
     )
 }
+
+/**
+ * One frozen-catalog correction: the shipped values a built-in row must STILL hold for the
+ * correction to apply, and the values it is corrected to. See [SeedExercises.catalogCorrections].
+ */
+data class CatalogCorrection(
+    val exerciseId: String,
+    val oldExerciseType: ExerciseType,
+    val oldLoadMode: LoadMode,
+    val oldWeightConvention: WeightConvention,
+    val newExerciseType: ExerciseType,
+    val newLoadMode: LoadMode,
+    val newWeightConvention: WeightConvention,
+)

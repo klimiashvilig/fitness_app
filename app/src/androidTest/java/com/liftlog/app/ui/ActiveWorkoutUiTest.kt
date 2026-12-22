@@ -24,6 +24,7 @@ import com.liftlog.app.MainActivity
 import com.liftlog.app.data.db.TestDatabaseHarness
 import com.liftlog.app.domain.model.Exercise
 import com.liftlog.app.domain.model.ExerciseCategory
+import com.liftlog.app.domain.model.ExerciseSetupPlan
 import com.liftlog.app.domain.model.ExerciseType
 import com.liftlog.app.domain.model.RoutineExercise
 import com.liftlog.app.domain.model.WeightConvention
@@ -559,6 +560,42 @@ class ActiveWorkoutUiTest {
         assertEquals(activeSessionId, inProgressSession()!!.sessionId)
         assertEquals(65.0, committedSets().first().weightKg!!, 0.0)
         assertEquals(1, runBlocking { sessionRepository().getSessions() }.size)
+    }
+
+    @Test
+    fun pushUpIsBodyweightOnlyInWorkout() {
+        // Fresh installs seed the built-in Push-up bodyweight-only. Start a workout with it
+        // through the repository, open it from the train resume card, and check the block:
+        // reps offered, NO weight field (bodyweight-only, no weight convention).
+        runBlocking {
+            val sessions = sessionRepository()
+            val session = sessions.startEmptyWorkout("Push-up check", System.currentTimeMillis())
+            val pushUp = liftLogAppUnderTest().container.exerciseRepository
+                .getExercises().first { it.name == "Push-up" }
+            assertEquals(LoadMode.BODYWEIGHT_ONLY, pushUp.loadMode)
+            sessions.addExerciseWithSets(
+                session.sessionId,
+                pushUp.exerciseId,
+                ExerciseSetupPlan(setCount = 3, targetRepMin = null, targetRepMax = null, targetDurationMinSeconds = null, targetDurationMaxSeconds = null),
+            )
+        }
+
+        openTrain()
+        composeRule.onNodeWithTag("resume_workout").performClick()
+
+        composeRule.awaitCondition {
+            composeRule.onAllNodesWithTag("exercise_reps_all_0").fetchSemanticsNodes().isNotEmpty()
+        }
+        assertEquals(
+            "Bodyweight-only push-ups must not offer a weight field",
+            0,
+            composeRule.onAllNodesWithTag("exercise_weight_all_0").fetchSemanticsNodes().size,
+        )
+        assertEquals(
+            "Bodyweight-only push-ups must not offer a duration field",
+            0,
+            composeRule.onAllNodesWithTag("exercise_duration_all_0").fetchSemanticsNodes().size,
+        )
     }
 
     // ---- helpers ----
