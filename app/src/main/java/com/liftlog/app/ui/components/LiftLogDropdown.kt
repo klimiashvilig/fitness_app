@@ -17,6 +17,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.testTag
 import com.liftlog.app.ui.theme.LocalLiftLogColors
 
@@ -35,7 +37,8 @@ data class LiftLogDropdownOption(
  * small screens (API 24 included) and every item is a normal, directly clickable node.
  *
  * Test tags: the field carries [testTag]; the menu is tagged `"${testTag}_menu"`; every menu
- * item carries `"${testTag}_option_${key}"`.
+ * item carries `"${testTag}_option_${key}"`. [focusRequester] optionally lets a caller focus
+ * the field programmatically (the field stays read-only — focus never opens the menu).
  */
 @Composable
 fun LiftLogDropdown(
@@ -46,6 +49,7 @@ fun LiftLogDropdown(
     testTag: String,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    focusRequester: FocusRequester? = null,
 ) {
     var expanded by remember { mutableStateOf(false) }
     val colors = LocalLiftLogColors.current
@@ -70,7 +74,8 @@ fun LiftLogDropdown(
             ),
             modifier = Modifier
                 .fillMaxWidth()
-                .testTag(testTag),
+                .testTag(testTag)
+                .then(focusRequester?.let { Modifier.focusRequester(it) } ?: Modifier),
         )
         if (enabled) {
             // Transparent tap layer: any tap on the field opens the menu (the field itself

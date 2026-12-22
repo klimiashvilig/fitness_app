@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDownward
@@ -132,6 +134,8 @@ fun ActiveWorkoutScreen(
     // per the mixed/uniform rule until the user toggles.
     val setsOverrides = rememberSaveable { mutableStateOf(mapOf<String, Boolean>()) }
     val focusManager = LocalFocusManager.current
+    val listState = rememberLazyListState()
+    var pendingFocusExerciseId by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(sessionId) { viewModel.load(sessionId) }
 
@@ -149,6 +153,18 @@ fun ActiveWorkoutScreen(
             }
         }
     }
+
+    LaunchedEffect(viewModel) {
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            viewModel.exerciseAdded.collect { pendingFocusExerciseId = it }
+        }
+    }
+    ExerciseAddedFocusHandler(
+        pendingExerciseId = pendingFocusExerciseId,
+        currentExercises = { state.exercises },
+        listState = listState,
+        onFocused = { pendingFocusExerciseId = null },
+    )
 
     // Transient overlays are dismissed as soon as `isExiting` is set; the ViewModel's callback
     // guards remain the authoritative second line of defense.
@@ -198,6 +214,9 @@ fun ActiveWorkoutScreen(
                 state = state,
                 padding = padding,
                 focusManager = focusManager,
+                listState = listState,
+                pendingFocusExerciseId = pendingFocusExerciseId,
+                onFirstInputFocused = { pendingFocusExerciseId = null },
                 collapsedExercises = collapsedExercises,
                 viewModel = viewModel,
                 setsOverrides = setsOverrides.value,
@@ -391,6 +410,9 @@ private fun ActiveWorkoutList(
     state: ActiveWorkoutUiState,
     padding: PaddingValues,
     focusManager: FocusManager,
+    listState: LazyListState,
+    pendingFocusExerciseId: String?,
+    onFirstInputFocused: (String) -> Unit,
     collapsedExercises: List<String>,
     viewModel: ActiveWorkoutViewModel,
     setsOverrides: Map<String, Boolean>,
@@ -424,6 +446,7 @@ private fun ActiveWorkoutList(
     // control below is disabled. Exit routes (Done/Back) stay active on purpose.
     val editable = !state.isExiting
     LazyColumn(
+        state = listState,
         modifier = Modifier
             .fillMaxWidth()
             .padding(padding)
@@ -491,6 +514,8 @@ private fun ActiveWorkoutList(
                     onNotes = { value -> onExerciseNotes(index, value) },
                     onNotesCommit = { onExerciseNotesCommit(index) },
                     focusManager = focusManager,
+                    pendingFirstInputFocus = pendingFocusExerciseId == exercise.sessionExerciseId,
+                    onFirstInputFocused = { onFirstInputFocused(exercise.sessionExerciseId) },
                 )
             }
         }
@@ -596,6 +621,8 @@ private fun ExerciseBlock(
     onNotes: (String) -> Unit,
     onNotesCommit: () -> Unit,
     focusManager: FocusManager,
+    pendingFirstInputFocus: Boolean,
+    onFirstInputFocused: () -> Unit,
 ) {
     val colors = LocalLiftLogColors.current
     Column(
@@ -768,6 +795,8 @@ private fun ExerciseBlock(
                     onShowIndividualSets = { onSetsOverride(true) },
                     onAdjust = onAdjust,
                     focusManager = focusManager,
+                    pendingFirstInputFocus = pendingFirstInputFocus,
+                    onFirstInputFocused = onFirstInputFocused,
                 )
             }
         }

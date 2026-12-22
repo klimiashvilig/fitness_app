@@ -25,9 +25,13 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusManager
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -61,10 +65,37 @@ fun ExerciseSummaryView(
     onShowIndividualSets: () -> Unit,
     onAdjust: () -> Unit,
     focusManager: FocusManager,
+    pendingFirstInputFocus: Boolean = false,
+    onFirstInputFocused: () -> Unit = {},
 ) {
     val colors = LocalLiftLogColors.current
     val summary = summarizeWorkingSets(exercise.sets)
     val warmUpCount = exercise.sets.count { it.isWarmup }
+
+    // One-shot focus after an exercise is added: the FIRST input the exercise offers, in
+    // layout order, takes focus. A MIXED channel is a placeholder, not an input — skipped.
+    val weightFocusRequester = remember { FocusRequester() }
+    val repsFocusRequester = remember { FocusRequester() }
+    val durationFocusRequester = remember { FocusRequester() }
+    LaunchedEffect(pendingFirstInputFocus) {
+        if (pendingFirstInputFocus) {
+            val target = when {
+                exercise.allowsWeight && summary.weight.state != ChannelState.MIXED -> weightFocusRequester
+                exercise.showsReps && summary.reps.state != ChannelState.MIXED -> repsFocusRequester
+                exercise.showsDuration && summary.duration.state != ChannelState.MIXED -> durationFocusRequester
+                else -> null
+            }
+            if (target != null) {
+                // Focusing the new input IS the hand-off: the previously focused field loses
+                // focus here, so no separate clear can race it.
+                target.requestFocus()
+            } else {
+                // Nothing focusable on this card — clear the stale focus instead.
+                focusManager.clearFocus()
+            }
+            onFirstInputFocused()
+        }
+    }
 
     Column(
         modifier = Modifier.fillMaxWidth().testTag("exercise_summary_view_$exerciseIndex"),
@@ -132,7 +163,8 @@ fun ExerciseSummaryView(
                         },
                         modifier = Modifier
                             .weight(1f)
-                            .testTag("exercise_weight_all_$exerciseIndex"),
+                            .testTag("exercise_weight_all_$exerciseIndex")
+                            .focusRequester(weightFocusRequester),
                     )
                 }
             }
@@ -161,6 +193,7 @@ fun ExerciseSummaryView(
                         testTag = "exercise_reps_all_$exerciseIndex",
                         enabled = editable,
                         modifier = Modifier.weight(1f),
+                        focusRequester = repsFocusRequester,
                     )
                 }
             }
@@ -193,7 +226,8 @@ fun ExerciseSummaryView(
                         ),
                         modifier = Modifier
                             .weight(1f)
-                            .testTag("exercise_duration_all_$exerciseIndex"),
+                            .testTag("exercise_duration_all_$exerciseIndex")
+                            .focusRequester(durationFocusRequester),
                     )
                 }
             }

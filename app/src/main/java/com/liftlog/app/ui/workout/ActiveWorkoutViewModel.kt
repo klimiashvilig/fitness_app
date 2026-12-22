@@ -208,6 +208,10 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
     /** Screen-side view of [snackbarEvents]: one event per snackbar, in emission order. */
     val snackbarMessages: Flow<String> = snackbarEvents.asSharedFlow()
 
+    /** One-shot: the screen scrolls to a just-added card and focuses its first input. */
+    private val exerciseAddedEvents = MutableSharedFlow<String>(extraBufferCapacity = 1)
+    val exerciseAdded: Flow<String> = exerciseAddedEvents.asSharedFlow()
+
     private val commitJobs = mutableMapOf<String, Job>()
 
     /**
@@ -523,7 +527,8 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
         if (isEditorLocked) return
         val sessionId = _state.value.sessionId ?: return
         runMutation("Could not add the exercise") {
-            sessionRepository.addExerciseWithSets(sessionId, exercise.exerciseId, plan)
+            val added = sessionRepository.addExerciseWithSets(sessionId, exercise.exerciseId, plan)
+            exerciseAddedEvents.tryEmit(added.sessionExerciseId)
         }
     }
 
