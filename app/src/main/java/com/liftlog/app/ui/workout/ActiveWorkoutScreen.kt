@@ -56,10 +56,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -141,6 +143,21 @@ fun ActiveWorkoutScreen(
 
     LaunchedEffect(sessionId) { viewModel.load(sessionId) }
 
+    // Recreation re-attaches the window and the framework's one-time initial-focus pass then
+    // lands on the first focusable input. The workout ViewModel survives recreation, so the
+    // cards would already be composed and that pass would park focus on the first card — a
+    // jump-back the user never asked for. Hold the cards back until the host window has focus
+    // (the pass fires then) plus a couple of frames of slack, so the pass finds nothing to
+    // focus; the add-exercise choreography stays the only legitimate card-input focus.
+    val hostView = LocalView.current
+    var cardsReady by remember { mutableStateOf(false) }
+    LaunchedEffect(sessionId) {
+        var frames = 0
+        while (!hostView.hasWindowFocus() && frames++ < 300) { withFrameNanos { } }
+        repeat(2) { withFrameNanos { } }
+        cardsReady = true
+    }
+
     // EVERY exit path routes through the ViewModel's flush gate, so no route can bypass the
     // flush. Invalid text blocks the exit and stays visible in the editor.
     val requestExit = { viewModel.requestExit(onBack) }
@@ -217,6 +234,8 @@ fun ActiveWorkoutScreen(
                 onNotesCommit = viewModel::commitSessionNotes,
                 onDone = requestExit,
             )
+
+            !cardsReady -> LoadingState(Modifier.padding(padding))
 
             else -> ActiveWorkoutList(
                 state = state,

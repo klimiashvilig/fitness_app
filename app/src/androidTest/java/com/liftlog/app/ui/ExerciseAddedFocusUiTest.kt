@@ -113,6 +113,53 @@ class ExerciseAddedFocusUiTest {
         )
     }
 
+    @Test
+    fun addedTimedExerciseFocusesItsDurationField() {
+        // A timed, no-load exercise: no weight field and no reps dropdown — the duration
+        // field is the card's FIRST (and only) input. The query differs from the row text so
+        // the picker's search field never collides with the row it must tap.
+        val name = "Focus Timed ${UUID.randomUUID().toString().take(8)}"
+        saveTimedExercise(name)
+        startEmptyWorkoutViaRepo()
+        openTrainAndResumeWorkout()
+
+        addExerciseThroughPicker("Focus Timed", name)
+
+        composeRule.awaitCondition { isNodeFocused("exercise_duration_all_0") }
+        composeRule.onNodeWithTag("exercise_duration_all_0").assertIsDisplayed()
+    }
+
+    @Test
+    fun recreatingTheActivityDoesNotJumpFocusBackToTheAddedExercise() {
+        val name = "Focus Recreate ${UUID.randomUUID().toString().take(8)}"
+        saveWeightedExercise(name)
+        startEmptyWorkoutViaRepo()
+        openTrainAndResumeWorkout()
+
+        addExerciseThroughPicker("Focus Recreate", name)
+        composeRule.awaitCondition { isNodeFocused("exercise_weight_all_0") }
+
+        // Move the focus off the added card: the session notes field takes it.
+        composeRule.scrollUntilVisible("session_notes", "workout_list")
+        composeRule.onNodeWithTag("session_notes").performClick()
+        composeRule.awaitCondition { !isNodeFocused("exercise_weight_all_0") }
+
+        // Recreate the activity: the workout route is restored and the ViewModel is rebuilt
+        // from the database, so the one-shot focus target is gone — focus must NOT jump back.
+        composeRule.runOnUiThread { composeRule.activity.recreate() }
+        composeRule.awaitCondition {
+            composeRule.onAllNodesWithTag("workout_list").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.awaitCondition {
+            composeRule.onAllNodesWithTag("exercise_weight_all_0").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.waitForIdle()
+        assertFalse(
+            "Recreation must not jump focus back to the added exercise",
+            isNodeFocused("exercise_weight_all_0"),
+        )
+    }
+
     // ---- helpers ----
 
     private fun sessionRepository() = liftLogAppUnderTest().container.sessionRepository
@@ -155,6 +202,28 @@ class ExerciseAddedFocusUiTest {
                 loadMode = LoadMode.EXTERNAL_WEIGHT,
                 measurementMode = MeasurementMode.REPS,
                 weightConvention = WeightConvention.COMBINED_TOTAL,
+                defaultRepMin = null,
+                defaultRepMax = null,
+                isCustom = true,
+                isArchived = false,
+                createdAt = 0L,
+                updatedAt = 0L,
+            ),
+        )
+    }
+
+    /** A timed, bodyweight-only exercise — duration is its only recorded channel. */
+    private fun saveTimedExercise(name: String): Exercise = runBlocking {
+        liftLogAppUnderTest().container.exerciseRepository.saveExercise(
+            Exercise(
+                exerciseId = "",
+                name = name,
+                category = ExerciseCategory.CORE,
+                equipment = null,
+                exerciseType = ExerciseType.BODYWEIGHT_ONLY,
+                loadMode = LoadMode.BODYWEIGHT_ONLY,
+                measurementMode = MeasurementMode.DURATION,
+                weightConvention = WeightConvention.NONE,
                 defaultRepMin = null,
                 defaultRepMax = null,
                 isCustom = true,
