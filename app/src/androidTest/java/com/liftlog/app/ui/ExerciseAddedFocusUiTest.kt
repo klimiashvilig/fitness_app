@@ -7,6 +7,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.liftlog.app.AppContainer
 import com.liftlog.app.MainActivity
@@ -131,32 +132,50 @@ class ExerciseAddedFocusUiTest {
 
     @Test
     fun recreatingTheActivityDoesNotJumpFocusBackToTheAddedExercise() {
-        val name = "Focus Recreate ${UUID.randomUUID().toString().take(8)}"
-        saveWeightedExercise(name)
+        // The workout already holds a first exercise when the second is added, so the
+        // added exercise is not the first input: the framework's initial-focus pass on
+        // recreation may land on the first exercise's input, but the add-exercise focus
+        // event must not replay and re-focus the added (second) exercise's input.
+        val firstName = "Focus Recreate First ${UUID.randomUUID().toString().take(8)}"
+        val secondName = "Focus Recreate Second ${UUID.randomUUID().toString().take(8)}"
+        saveWeightedExercise(firstName)
+        saveWeightedExercise(secondName)
         startEmptyWorkoutViaRepo()
         openTrainAndResumeWorkout()
 
-        addExerciseThroughPicker("Focus Recreate", name)
+        addExerciseThroughPicker("Focus Recreate First", firstName)
         composeRule.awaitCondition { isNodeFocused("exercise_weight_all_0") }
+
+        addExerciseThroughPicker("Focus Recreate Second", secondName)
+        composeRule.awaitCondition { isNodeFocused("exercise_weight_all_1") }
 
         // Move the focus off the added card: the session notes field takes it.
         composeRule.scrollUntilVisible("session_notes", "workout_list")
         composeRule.onNodeWithTag("session_notes").performClick()
-        composeRule.awaitCondition { !isNodeFocused("exercise_weight_all_0") }
+        composeRule.awaitCondition { !isNodeFocused("exercise_weight_all_1") }
 
-        // Recreate the activity: the workout route is restored and the ViewModel is rebuilt
-        // from the database, so the one-shot focus target is gone — focus must NOT jump back.
+        // Scroll back to the top so the first exercise's input is the first focusable
+        // input the framework can land on when the window re-attaches after recreation.
+        // With the list scrolled to the notes, the added card is the first composed
+        // input and the framework's initial-focus pass would take it — that would say
+        // nothing about the one-shot event. At the top, only a replayed event can
+        // move focus to the added (second) exercise.
+        composeRule.onNodeWithTag("workout_list").performScrollToIndex(0)
+        composeRule.awaitCondition { !isNodeFocused("exercise_weight_all_1") }
+
+        // Recreate the activity: the workout route is restored from the database. The
+        // one-shot add-exercise event from before recreation must not be replayed.
         composeRule.runOnUiThread { composeRule.activity.recreate() }
         composeRule.awaitCondition {
             composeRule.onAllNodesWithTag("workout_list").fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.awaitCondition {
-            composeRule.onAllNodesWithTag("exercise_weight_all_0").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithTag("exercise_weight_all_1").fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.waitForIdle()
         assertFalse(
-            "Recreation must not jump focus back to the added exercise",
-            isNodeFocused("exercise_weight_all_0"),
+            "Recreation must not replay the add-exercise focus to the added exercise",
+            isNodeFocused("exercise_weight_all_1"),
         )
     }
 
